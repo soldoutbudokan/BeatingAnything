@@ -430,10 +430,111 @@ class Season(unittest.TestCase):
         self.assertEqual([g["b2b"] for g in left], [0, 1, 0])                              # LAL at home on the second night
         self.assertEqual(left[2]["neutral"], 1)
 
+    def test_played_games_prefers_the_ledger(self):
+        day = timedelta(days=1)
+        a, b, c = row("LAL", "LAC", NOW - 3 * day, home_score="3", away_score="2"), row("GS", "PHI", NOW - 2 * day), row("POR", "SAC", NOW + day)
+        other = row("MIN", "MTL", NOW - 5 * day, home_score="1", away_score="0")           # not in this season's schedule
+        schedule = [[a["event_id"], a["start_utc"], "LAL", "LAC", 0, 1.0, 2.0, "SO"], [b["event_id"], b["start_utc"], "GS", "PHI", 0, 4.0, 1.0, ""],
+                    [c["event_id"], c["start_utc"], "POR", "SAC", 0, None, None, ""]]
+        got = pw.played_games(schedule, [a, c, other])
+        self.assertEqual([(g["home"], g["home_pts"], g["away_pts"], g["extra"]) for g in got], [("LAL", 3.0, 2.0, "SO"), ("GS", 4.0, 1.0, "")])
+
+    def test_beyond_regulation(self):
+        self.assertEqual([pw.beyond_regulation({"shortDetail": d}) for d in ("Final", "Final/OT", "Final/SO", "Final/2OT")], ["", "OT", "SO", "OT"])
+
+    def test_head_to_head_settles_a_finished_division(self):
+        abbrs, stand, _, model = self.league("nfl")
+        for t in ("E00", "E01"):
+            stand[t].update(w=12, l=5)
+        stand["E01"].update(div_rec=(5, 1), conf_rec=(10, 2))                              # better everywhere but head to head
+        played = [dict(home=h, away=a, start=NOW - timedelta(days=d), home_pts=20.0, away_pts=10.0, extra="") for h, a, d in (("E00", "E01", 30), ("E00", "E01", 9))]
+        sim = pw.simulate("nfl", abbrs, stand, [], model, 0.1, NOW, n=50, played=played)
+        self.assertEqual((sim["E00"]["div"], sim["E01"]["div"], sim["E01"]["seeds"][4]), (1.0, 0.0, 1.0))
+
     def test_overtime_rate(self):
         self.assertAlmostEqual(pw.overtime_rate({i: dict(w=10, l=8, otl=2) for i in range(20)}), 0.2)   # 40 of 200 games
         self.assertEqual(pw.overtime_rate({i: dict(w=10, l=4, otl=6) for i in range(20)}), 0.28)         # clipped
         self.assertEqual(pw.overtime_rate({0: dict(w=1, l=0, otl=0)}), 0.23)
+
+
+class TieBreaks(unittest.TestCase):
+    @staticmethod
+    def tables(n, results):
+        """(beat, met) from (winner, loser, games)."""
+        beat, met = [[0.0] * n for _ in range(n)], [[0.0] * n for _ in range(n)]
+        for w, l, k in results:
+            beat[w][l] += k
+            met[w][l] += k
+            met[l][w] += k
+        return beat, met
+
+    def test_nfl_wild_card_sweep_then_conference_record(self):
+        divs, coin = [[0, 1], [2, 3], [4, 5]], [0.5, 0.9, 0.5, 0.1, 0.5, 0.2]
+        pct, conf = [0.9, 0.5, 0.85, 0.5, 0.8, 0.5], [0, 0.4, 0, 0.6, 0, 0.1]
+        beat, met = self.tables(6, [(5, 1, 1), (5, 3, 1)])                 # 5 beat both; 1 and 3 never met
+        seeds, winners = pw.nfl_seed(divs, pct, [0] * 6, conf, [0] * 6, [0] * 6, coin, beat, met)
+        self.assertEqual((seeds, winners), ([0, 2, 4, 5, 3, 1], [0, 2, 4]))
+        seeds, _ = pw.nfl_seed(divs, pct, [0] * 6, conf, [0] * 6, [0] * 6, coin, *self.tables(6, [(5, 1, 1)]))
+        self.assertEqual(seeds[3:], [3, 5, 1])                             # no sweep: conference record, then 5 over 1 head to head
+
+    def test_nfl_one_club_a_division_before_the_wild_card_steps(self):
+        divs, pct = [[0, 1, 2], [3, 4]], [0.9, 0.5, 0.5, 0.8, 0.5]
+        conf = [0, 0.3, 0.9, 0, 0.5]                                       # 2 has the best conference record but trails 1 in its division
+        beat, met = self.tables(5, [(1, 2, 2), (2, 4, 1)])
+        seeds, _ = pw.nfl_seed(divs, pct, [0] * 5, conf, [0] * 5, [0] * 5, [0.5] * 5, beat, met)
+        self.assertEqual(seeds, [0, 3, 4, 1, 2])
+
+    def test_nfl_common_games_and_strength_of_victory(self):
+        divs, pct = [[0, 1], [2, 3]], [0.6, 0.6, 0.5, 0.4]
+        beat, met = self.tables(4, [(0, 1, 1), (1, 0, 1), (0, 2, 1), (2, 1, 1), (3, 0, 1), (1, 3, 1)])
+        flat = [0] * 4
+        self.assertEqual(pw.nfl_seed(divs, pct, flat, flat, flat, flat, [0, 1, 0, 0], beat, met)[1][0], 1)   # 1-1 each against 2 and 3: the coin
+        beat[0][3], beat[3][0] = 1, 0                                      # now 2-0 against the common opponents
+        self.assertEqual(pw.nfl_seed(divs, pct, flat, flat, flat, flat, [0, 1, 0, 0], beat, met)[1][0], 0)
+        beat, met = self.tables(4, [(0, 1, 1), (1, 0, 1)])
+        self.assertEqual(pw.nfl_seed(divs, pct, flat, flat, [0.4, 0.5, 0, 0], [0.9, 0.1, 0, 0], [1, 0, 0, 0], beat, met)[1][0], 1)
+
+    def test_nba_two_teams_head_to_head_comes_before_the_division_winner(self):
+        divs, pct = [[0, 1, 2], [3, 4, 5]], [0.9, 0.6, 0.3, 0.6, 0.5, 0.2]
+        beat, met = self.tables(12, [(1, 3, 2), (3, 1, 1)])
+        got = pw.nba_seed(divs, list(range(6, 12)), pct + [0.5] * 6, [0] * 12, [0] * 12, [0.5] * 12, beat, met, need=6)
+        self.assertEqual(got[:3], [0, 1, 3])                               # 3 leads its division, 1 won the season series
+        beat, met = self.tables(12, [(1, 3, 1), (3, 1, 1)])
+        got = pw.nba_seed(divs, list(range(6, 12)), pct + [0.5] * 6, [0] * 12, [0] * 12, [0.5] * 12, beat, met, need=6)
+        self.assertEqual(got[:3], [0, 3, 1])                               # series split: the division winner
+
+    def test_nba_three_teams_division_winner_first_then_the_rest_start_again(self):
+        divs, pct = [[0, 1, 2], [3, 4, 5]], [0.9, 0.6, 0.3, 0.6, 0.6, 0.2]
+        beat, met = self.tables(12, [(3, 4, 3), (4, 1, 2), (1, 3, 2)])     # 3 takes the division from 4 head to head
+        conf = [0, 0.9, 0, 0.1, 0.2, 0] + [0] * 6
+        got = pw.nba_seed(divs, list(range(6, 12)), pct + [0.5] * 6, [0] * 12, conf, [0.5] * 12, beat, met, need=6)
+        self.assertEqual(got[:4], [0, 3, 4, 1])
+
+    def test_nba_record_against_playoff_teams(self):
+        divs, pct = [[0, 1, 2], [3, 4, 5]], [0.9, 0.5, 0.2, 0.8, 0.5, 0.1]
+        beat, met = self.tables(12, [(1, 4, 1), (4, 1, 1), (1, 0, 2), (0, 4, 2), (4, 2, 4), (2, 1, 4)])
+        got = pw.nba_seed(divs, list(range(6, 12)), pct + [0.5] * 6, [0] * 12, [0] * 12, [0.5] * 12, beat, met, need=4)
+        self.assertEqual(got[:4], [0, 3, 1, 4])                            # 1 beat the top side twice; wins over 2, outside the cut, do not count
+
+    def test_nhl_odd_game_is_left_out(self):
+        idx, day = {"A": 0, "B": 1}, timedelta(days=1)
+        played = [dict(home="A", away="B", start=NOW - 9 * day, home_pts=1.0, away_pts=4.0, extra=""),      # first game in the city with two: left out
+                  dict(home="B", away="A", start=NOW - 5 * day, home_pts=2.0, away_pts=3.0, extra="OT")]
+        games = [dict(home="A", away="B", start=NOW + 3 * day)]
+        beat, met, pts, avail, counts = pw.pair_tables("nhl", idx, games, played)
+        self.assertEqual((pts.tolist(), avail.tolist(), met.tolist(), counts.tolist()), ([[0, 2], [1, 0]], [[0, 4], [4, 0]], [[0, 3], [3, 0]], [True]))
+        self.assertEqual(beat.tolist(), [[0, 1], [1, 0]])
+        _, _, pts, avail, counts = pw.pair_tables("nhl", idx, [dict(home="A", away="B", start=NOW + k * day) for k in (1, 2, 3)],
+                                                  [dict(home="B", away="A", start=NOW - day, home_pts=2.0, away_pts=1.0, extra="")])
+        self.assertEqual((counts.tolist(), avail[0][1]), ([False, False, True], 4.0))
+
+    def test_nhl_wins_columns_then_points_among_the_tied_clubs(self):
+        divs = [[0, 1, 2, 3], [4, 5, 6, 7]]
+        key = [100e9 + 40e6, 100e9 + 40e6, 100e9 + 41e6, 90e9, 95e9, 94e9, 93e9, 92e9]
+        pts, avail = [[0.0] * 8 for _ in range(8)], [[4.0] * 8 for _ in range(8)]
+        pts[1][0], pts[0][1] = 3.0, 2.0
+        firsts, wild, first = pw.nhl_seed(divs, key, [0.9, 0.1] + [0.5] * 6, pts, avail)
+        self.assertEqual((firsts, wild, first), ([[2, 1, 0], [4, 5, 6]], [7, 3], 2))
 
 
 class Cli(unittest.TestCase):

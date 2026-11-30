@@ -26,17 +26,18 @@ every other game uses the ratings, with each team's strength drifting week to we
 drift (log-odds: NFL 0.09, NBA 0.15, NHL 0.08) sits between two estimates: how fast the stored ratings have
 moved week to week (0.09, 0.17, 0.05) and the value at which simulated playoff odds best match Kalshi's playoff
 prices (flat for the NFL, 0.15, about 0.11); `calibrate` re-checks the second. Final standings are seeded by
-each league's rules with simplified tie-breaks, giving projected records and the odds of each seed.
+each league's rules, tie-breaks included (nfl_seed, nba_seed, nhl_seed), giving projected records and the odds of each
+seed. The tie-break steps that need scores or goals are not simulated; a tie that reaches them is settled at random.
 
 Key players out. ESPN's season statistics pick each team's key players: its passing and rushing leaders and top
 two receivers (NFL), its top three scorers per game (NBA), its top three point scorers and its busiest goalie
 (NHL). Those names are matched against ESPN's injury report.
 
 State kept between runs (all committed, all small):
-    data/markets/power/games.csv     one row per game: schedule, result, last pre-game price per source
+    data/markets/power/games.csv     one row per game: schedule, result (extra: OT or SO), last pre-game price per source
     data/markets/power/history.csv   one row per team per day: the rating
     data/markets/power/state.json    which schedule dates have been read
-    data/markets/power/schedule.json the full regular-season schedule, re-read once a day
+    data/markets/power/schedule.json the full regular-season schedule with results, re-read once a day
 Prices are only written before the scheduled start. Once the game is final, the Kalshi price is replaced by the
 last hourly candle before the start and the DraftKings price by ESPN's stored close, and the row is frozen.
 """
@@ -120,7 +121,7 @@ MAYBE_STATUSES = ("day-to-day", "questionable")
 
 FIELDS = ["league", "event_id", "start_utc", "season_type", "home", "away", "neutral", "state", "home_score", "away_score", "closed",
           "kalshi_home_ticker", "kalshi_away_ticker", "kalshi_p", "kalshi_ts", "polymarket_p", "polymarket_ts",
-          "pinnacle_home", "pinnacle_away", "pinnacle_ts", "draftkings_home", "draftkings_away", "draftkings_spread", "draftkings_ts"]
+          "pinnacle_home", "pinnacle_away", "pinnacle_ts", "draftkings_home", "draftkings_away", "draftkings_spread", "draftkings_ts", "extra"]
 HISTORY_FIELDS = ["date", "league", "team", "game_wp", "wp"]
 
 
@@ -302,6 +303,7 @@ def fetch_standings(cfg, teams):
                     conf=conf.get("abbreviation") or conf.get("name"), div=div.get("name"),
                     record="-".join(f"{num(k):.0f}" for k in ("wins", "losses", "ties", "otLosses") if k in ("wins", "losses") or num(k) or (k == "otLosses" and k in st)),
                     w=num("wins"), l=num("losses"), t=num("ties"), otl=num("otLosses"), pts=num("points") if "otLosses" in st else 0.0, rw=num("regWins"),
+                    row=num("rotWins") if "rotWins" in st else num("wins"), so=num("shootoutWins"),
                     div_rec=record(st.get("vs. Div.")), conf_rec=record(st.get("vs. Conf.")))
     return out
 
@@ -328,6 +330,12 @@ def dk_from_odds(o):
     return (h, a, o.get("spread")) if h and a else None
 
 
+def beyond_regulation(status_type):
+    """"OT" or "SO" from a finished game's status ("Final/OT", "Final/SO", "Final/2OT"), else ""."""
+    m = re.search(r"/\s*\d*(OT|SO)", status_type.get("shortDetail") or status_type.get("detail") or "")
+    return m.group(1) if m else ""
+
+
 def espn_day(cfg, day, teams):
     """Regular-season and playoff games on one Eastern date."""
     d = get_json(f"{ESPN}/site/v2/sports/{cfg['espn']}/scoreboard?dates={day:%Y%m%d}&limit=200") or {}
@@ -346,7 +354,8 @@ def espn_day(cfg, day, teams):
         odds = c.get("odds") or []
         out.append(dict(event_id=e["id"], start=parse_time(e["date"]), season_type=e["season"]["type"], home=home, away=away,
                         neutral=int(bool(c.get("neutralSite"))), state=state, home_score=side["home"].get("score", ""),
-                        away_score=side["away"].get("score", ""), dk=dk_from_odds(odds[0]) if odds else None))
+                        away_score=side["away"].get("score", ""), extra=beyond_regulation(st) if state == "final" else "",
+                        dk=dk_from_odds(odds[0]) if odds else None))
     return out
 
 
@@ -413,7 +422,16 @@ def key_injuries(players, injuries):
 
 
 def fetch_schedule(cfg, teams):
-    """Every regular-season game, from each team's schedule: [event_id, start, home, away, neutral]."""
+    """Every regular-season game, from each team's schedule:
+    [event_id, start, home, away, neutral, home score, away score, "" | "OT" | "SO"], the scores None until it is final."""
+    def score(t):
+        v = t.get("score")
+        v = v.get("value") if isinstance(v, dict) else v
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
     def one(abbr):
         return (get_json(f"{ESPN}/site/v2/sports/{cfg['espn']}/teams/{teams.info[abbr]['id']}/schedule?seasontype=2") or {}).get("events", [])
     games = {}
@@ -423,7 +441,11 @@ def fetch_schedule(cfg, teams):
                 c = e["competitions"][0]
                 side = {t["homeAway"]: teams.espn(t["team"]) for t in c["competitors"]}
                 if side.get("home") and side.get("away"):
-                    games[e["id"]] = [e["id"], iso(parse_time(e["date"])), side["home"], side["away"], int(bool(c.get("neutralSite")))]
+                    st = (c.get("status") or {}).get("type") or {}
+                    pts = {t["homeAway"]: score(t) for t in c["competitors"]} if st.get("completed") else {}
+                    done = pts.get("home") is not None and pts.get("away") is not None
+                    games[e["id"]] = [e["id"], iso(parse_time(e["date"])), side["home"], side["away"], int(bool(c.get("neutralSite"))),
+                                      pts["home"] if done else None, pts["away"] if done else None, beyond_regulation(st) if done else ""]
     return sorted(games.values(), key=lambda g: (g[1], g[0]))
 
 
@@ -468,6 +490,7 @@ def upsert(ledger, lg, g, now):
     row = ledger.setdefault((lg, g["event_id"]), {k: "" for k in FIELDS})
     row.update(league=lg, event_id=g["event_id"], start_utc=iso(g["start"]), season_type=g["season_type"], home=g["home"], away=g["away"],
                neutral=g["neutral"], state=g["state"], home_score=g["home_score"], away_score=g["away_score"])
+    row["extra"] = g.get("extra") or row["extra"]
     if g["dk"] and open_for_quotes(row, now):
         set_book(row, "draftkings", g["dk"], now)
     return row
@@ -800,12 +823,12 @@ def remaining_games(schedule, rows, now):
     """Regular-season games still to be decided, with the market's log-odds where a game is priced."""
     by_id = {r["event_id"]: r for r in rows}
     starts = defaultdict(list)
-    for _, start, home, away, _ in schedule:
+    for _, start, home, away, *_ in schedule:
         t = parse_time(start)
         starts[home].append(t)
         starts[away].append(t)
     out = []
-    for eid, start, home, away, neutral in schedule:
+    for eid, start, home, away, neutral, *_ in schedule:
         row, t = by_id.get(eid), parse_time(start)
         if row:
             if row["state"] == "final" or int(row["season_type"] or 2) != 2:
@@ -818,23 +841,245 @@ def remaining_games(schedule, rows, now):
     return out
 
 
-def rank_desc(key):
-    """Rank within each row, 0 = largest."""
-    order = np.argsort(-key, axis=1)
-    rank = np.empty_like(order)
-    np.put_along_axis(rank, order, np.broadcast_to(np.arange(key.shape[1]), key.shape), axis=1)
-    return rank
+def played_games(schedule, rows):
+    """Finished regular-season games of the scheduled season: [{home, away, start, home_pts, away_pts, extra}].
+    The ledger's result is used where it has one (it is read hourly), the stored schedule's otherwise."""
+    out = {}
+    for g in schedule:
+        if len(g) >= 8 and g[5] is not None and g[6] is not None:
+            out[g[0]] = dict(home=g[2], away=g[3], start=parse_time(g[1]), home_pts=float(g[5]), away_pts=float(g[6]), extra=g[7] or "")
+    ids = {g[0] for g in schedule}
+    for r in rows:
+        if r["event_id"] in ids and r["state"] == "final" and int(r["season_type"] or 2) == 2:
+            try:
+                pts = float(r["home_score"]), float(r["away_score"])
+            except (TypeError, ValueError):
+                continue
+            out[r["event_id"]] = dict(home=r["home"], away=r["away"], start=parse_time(r["start_utc"]), home_pts=pts[0], away_pts=pts[1],
+                                      extra=r.get("extra") or out.get(r["event_id"], {}).get("extra", ""))
+    return sorted(out.values(), key=lambda g: g["start"])
 
 
-def simulate(lg, abbrs, stand, games, model, drift, now, n=SIMS, seed=SIM_SEED, p_ot=0.23):
-    """Play out the remaining regular season n times and seed each conference.
+def pair_tables(lg, idx, games, played):
+    """Head-to-head tables from the games already played, and the season series each pair plays.
+
+    beat[i, j]   games i has won against j (a tie is half a win to each)
+    met[i, j]    games between i and j over the whole season, played or not
+    pts[i, j]    NHL: points i has earned against j in the games that count
+    avail[i, j]  NHL: points on offer between i and j in the games that count, played or not
+    counts[g]    NHL: False for a remaining game left out of head-to-head
+    The NHL leaves out the "odd game": when two clubs meet more often in one city than the other, the first game in
+    the city with the extra one."""
+    T = len(idx)
+    beat, met, pts, avail = (np.zeros((T, T)) for _ in range(4))
+    counts = np.ones(len(games), bool)
+    series = defaultdict(list)
+    for p in played:
+        if p["home"] in idx and p["away"] in idx:
+            series[frozenset((p["home"], p["away"]))].append((p["start"], p, None))
+    for k, g in enumerate(games):
+        series[frozenset((g["home"], g["away"]))].append((g["start"], g, k))
+    for meetings in series.values():
+        meetings.sort(key=lambda m: m[0])
+        odd = set()
+        if lg == "nhl":
+            hosts = defaultdict(list)
+            for pos, (_, g, _) in enumerate(meetings):
+                hosts[g["home"]].append(pos)
+            few, many = sorted(hosts.values(), key=len)[0], sorted(hosts.values(), key=len)[-1]
+            odd = set(many[:len(many) - len(few)]) if len(hosts) == 2 else set()
+        for pos, (_, g, k) in enumerate(meetings):
+            i, j = idx[g["home"]], idx[g["away"]]
+            met[i, j] += 1
+            met[j, i] += 1
+            if pos in odd:
+                if k is not None:
+                    counts[k] = False
+            elif lg == "nhl":
+                avail[i, j] += 2
+                avail[j, i] += 2
+            if k is not None:
+                continue
+            won, lost = (i, j) if g["home_pts"] > g["away_pts"] else (j, i)
+            if g["home_pts"] == g["away_pts"]:
+                beat[i, j] += 0.5
+                beat[j, i] += 0.5
+            else:
+                beat[won, lost] += 1
+            if lg == "nhl" and pos not in odd:
+                pts[won, lost] += 2
+                pts[lost, won] += 1 if g["extra"] else 0
+    return beat, met, pts, avail, counts
+
+
+# %% tie-breaks. Teams are indices; every table is one simulated season's, indexed by team.
+def tiers(teams, key):
+    """Teams grouped by key, best first; teams level on the key stay together."""
+    out = {}
+    for t in teams:
+        out.setdefault(key[t], []).append(t)
+    return [out[k] for k in sorted(out, reverse=True)]
+
+
+def keep_best(group, value):
+    vals = [value(t) for t in group]
+    return [t for t, v in zip(group, vals) if v == max(vals)]
+
+
+def share(t, others, won, of):
+    """t's return from its games against `others`, as a share of what was on offer; None when they have not met."""
+    n = sum(of[t][u] for u in others if u != t)
+    return sum(won[t][u] for u in others if u != t) / n if n else None
+
+
+def pick(group, steps, coin):
+    """One club from a tied group, the NFL's way: the first step that separates the clubs drops those behind, and the
+    survivors start again at the first step. `steps(group)` lists the steps for a group; a step returns who survives."""
+    group = list(group)
+    while len(group) > 1:
+        for step in steps(group):
+            keep = step(group)
+            if len(keep) < len(group):
+                group = keep
+                break
+        else:
+            return max(group, key=coin.__getitem__)
+    return group[0]
+
+
+def nfl_seed(divs, pct, div_pct, conf_pct, sov, sos, coin, beat, met):
+    """One conference: (seeds in order, division winners). divs lists each division's teams.
+
+    Division: head-to-head, division record, common games, conference record, strength of victory, strength of
+    schedule. Wild card and the order of division winners: one club a division (the division order stands),
+    head-to-head (two clubs that met) or a head-to-head sweep (three or more), conference record, common games
+    (four at least), strength of victory, strength of schedule. The steps that need scores are not simulated; a tie
+    that survives the rest goes to the coin."""
+    def among(g):
+        vals = {t: share(t, g, beat, met) for t in g}
+        return g if None in vals.values() else keep_best(g, vals.__getitem__)
+
+    def common(g, least=0):
+        opp = [c for c in range(len(met)) if c not in g and all(met[t][c] for t in g)]
+        if not opp or min(sum(met[t][c] for c in opp) for t in g) < least:
+            return g
+        return keep_best(g, lambda t: share(t, opp, beat, met))
+
+    def sweep(g):
+        for t in g:
+            if all(met[t][u] and beat[t][u] == met[t][u] for u in g if u != t):
+                return [t]
+        for t in g:
+            if all(met[t][u] and beat[u][t] == met[t][u] for u in g if u != t):
+                return [u for u in g if u != t]
+        return g
+
+    def by(table):
+        return lambda g: keep_best(g, table.__getitem__)
+
+    def ranked(teams, steps):
+        out = []
+        for group in tiers(teams, pct):
+            while group:
+                out.append(pick(group, steps, coin))
+                group.remove(out[-1])
+        return out
+
+    def leaders(g):
+        first = {}
+        for t in sorted(g, key=place.__getitem__):
+            first.setdefault(home[t], t)
+        return [t for t in g if first[home[t]] == t]
+
+    def division(g):
+        return [among, by(div_pct), common, by(conf_pct), by(sov), by(sos)]
+
+    def wild(g):
+        return [leaders, among if len(g) == 2 else sweep, by(conf_pct), lambda x: common(x, 4), by(sov), by(sos)]
+
+    home = {t: k for k, d in enumerate(divs) for t in d}
+    orders = [ranked(d, division) for d in divs]
+    place = {t: k for o in orders for k, t in enumerate(o)}
+    winners = [o[0] for o in orders]
+    seeds = ranked(winners, wild)
+    rest = [t for o in orders for t in o[1:]]
+    while rest and len(seeds) < len(SEEDS["nfl"]):
+        best = max(pct[t] for t in rest)
+        seeds.append(pick([t for t in rest if pct[t] == best], wild, coin))
+        rest.remove(seeds[-1])
+    return seeds, winners
+
+
+def nba_seed(divs, other, pct, div_pct, conf_pct, coin, beat, met, need=10):
+    """One conference's order, settled down to place `need`. divs lists each division's teams; other is the other
+    conference's teams.
+
+    Two teams: head-to-head, division winner, division record (same division), conference record, record against
+    own-conference teams in the playoffs or play-in, the same against the other conference's. Three or more: division
+    winner, record among the tied teams, division record (all in one division), conference record, record against
+    own-conference playoff and play-in teams. Teams a criterion leaves level start again from the top as a group.
+    Point differential is not simulated: a tie that survives the rest is drawn at random. Division winners are
+    settled first, by the same criteria."""
+    def cut(teams):
+        line = sorted((pct[t] for t in teams), reverse=True)[min(need, len(teams)) - 1]
+        return [t for t in teams if pct[t] >= line]    # teams level with the last place count too
+
+    def versus(g, opp):
+        return {t: share(t, opp, beat, met) or 0.0 for t in g}
+
+    def order(g, lead):
+        if len(g) < 2:
+            return list(g)
+        led = lead and {t: t in lead for t in g}
+        same_div = len({home[t] for t in g}) == 1 and {t: div_pct[t] for t in g}
+        if len(g) == 2:
+            criteria = [met[g[0]][g[1]] and versus(g, g), led, same_div, conf_pct, versus(g, own), versus(g, away)]
+        else:
+            criteria = [led, versus(g, g), same_div, conf_pct, versus(g, own)]
+        for vals in criteria:
+            if vals and len({vals[t] for t in g}) > 1:
+                return [t for part in tiers(g, vals) for t in order(part, lead)]
+        return sorted(g, key=coin.__getitem__, reverse=True)
+
+    home = {t: k for k, d in enumerate(divs) for t in d}
+    teams = [t for d in divs for t in d]
+    own, away = cut(teams), cut(other)
+    lead = {order(tiers(d, pct)[0], None)[0] for d in divs}
+    out = []
+    for group in tiers(teams, pct):
+        out += order(group, lead) if len(out) < need else group
+    return out
+
+
+def nhl_seed(divs, key, coin, pts, avail):
+    """One conference: (each division's top three, the two wild cards, the conference's first seed).
+
+    key orders clubs by points, regulation wins, regulation and overtime wins, then all wins. Clubs level on all four
+    go to the share of points taken in the games among them, without the odd games (pair_tables). Goal difference
+    and goals scored are not simulated: a tie that survives the rest goes to the coin."""
+    def level(g):
+        if len(g) < 2:
+            return list(g)
+        vals = {t: share(t, g, pts, avail) or 0.0 for t in g}
+        if len(set(vals.values())) > 1:
+            return [t for part in tiers(g, vals) for t in level(part)]
+        return sorted(g, key=coin.__getitem__, reverse=True)
+
+    def order(teams):
+        return [t for group in tiers(teams, key) for t in level(group)]
+
+    orders = [order(d) for d in divs]
+    return [o[:3] for o in orders], order([t for o in orders for t in o[3:]])[:2], order([o[0] for o in orders])[0]
+
+
+def simulate(lg, abbrs, stand, games, model, drift, now, n=SIMS, seed=SIM_SEED, p_ot=0.23, played=(), p_so=0.33):
+    """Play out the remaining regular season n times and seed each conference by the league's tie-breaking rules.
 
     Strength: rating + a random walk with one step of sd `drift` (log-odds) per week, the first step now. A priced
-    game uses the market's probability unchanged. Tie-breaks are simplified, with no head-to-head:
-        nfl  division: record, division record, conference record, coin. Seeds 1-4 are the division winners
-             and 5-7 the wild cards, each ordered by record, conference record, coin.
-        nba  record, conference record, coin; seeds 7-10 then play the play-in for the last two places.
-        nhl  points, regulation wins, coin. D1-D3 are a division's top three, WC1-WC2 the next two in the conference.
+    game uses the market's probability unchanged. `played` (played_games) supplies the results so far for
+    head-to-head, common games and strength of victory and schedule. The rules are in nfl_seed, nba_seed and
+    nhl_seed. An NHL game goes past regulation with probability p_ot, and from there to a shootout with p_so.
+    Seeds 7-10 in the NBA then play the play-in for the last two places.
     Returns {abbr: {w, l, otl, pts, playoff, seeds, div, top, playin}} with means and probabilities."""
     rng = np.random.default_rng(seed)
     T, G = len(abbrs), len(games)
@@ -860,66 +1105,90 @@ def simulate(lg, abbrs, stand, games, model, drift, now, n=SIMS, seed=SIM_SEED, 
     left = H.sum(0) + A.sum(0)
     add = tally(one)
     wins, losses = col(lambda x: x["w"]) + add, col(lambda x: x["l"]) + left - add
-    share = lambda won, lost, mask: (won + tally(mask)) / np.maximum(1, won + lost + mask @ H + mask @ A)  # noqa: E731
-    conf_pct = share(col(lambda x: x["conf_rec"][0]), col(lambda x: x["conf_rec"][1]), in_conf)
-    div_pct = share(col(lambda x: x["div_rec"][0]), col(lambda x: x["div_rec"][1]), in_div)
+    share_of = lambda won, lost, mask: (won + tally(mask)) / np.maximum(1, won + lost + mask @ H + mask @ A)  # noqa: E731
+    conf_pct = share_of(col(lambda x: x["conf_rec"][0]), col(lambda x: x["conf_rec"][1]), in_conf)
+    div_pct = share_of(col(lambda x: x["div_rec"][0]), col(lambda x: x["div_rec"][1]), in_div)
     ties = col(lambda x: x["t"])
-    pct = (wins + 0.5 * ties) / np.maximum(1, wins + losses + ties)
+    credit, played_n = wins + 0.5 * ties, col(lambda x: x["w"] + x["l"] + x["t"]) + left
+    pct = credit / np.maximum(1, played_n)
     coin = rng.random((n, T))
+    beat0, met, pts0, avail, counts = pair_tables(lg, idx, games, played)
+    rows_ = np.arange(n)
+
+    def season(start, home_gain, away_gain, use=None):
+        """A head-to-head table for every simulation: the table so far plus what each side takes from each game left."""
+        out = np.tile(start.astype(np.float32), (n, 1, 1))
+        for g in range(G):
+            if use is None or use[g]:
+                out[:, h[g], a[g]] += home_gain[:, g]
+                out[:, a[g], h[g]] += away_gain[:, g]
+        return out
+
     otl = pts = None
     if lg == "nhl":
         overtime = (rng.random((n, G), dtype=np.float32) < p_ot).astype(np.float32)
+        shootout = overtime * (rng.random((n, G), dtype=np.float32) < p_so)
         extra = ((1 - home_win) * overtime) @ H + (home_win * overtime) @ A   # losses that earn a point
         otl, losses = col(lambda x: x["otl"]) + extra, losses - extra
         pts = 2 * wins + otl
         reg_wins = col(lambda x: x["rw"]) + (home_win * (1 - overtime)) @ H + ((1 - home_win) * (1 - overtime)) @ A
+        row_wins = col(lambda x: x.get("row", x["w"])) + (home_win * (1 - shootout)) @ H + ((1 - home_win) * (1 - shootout)) @ A
+        key = (1e9 * pts + 1e6 * reg_wins + 1e3 * row_wins + wins).tolist()
+        earned = season(pts0, 2 * home_win + (1 - home_win) * overtime, 2 * (1 - home_win) + home_win * overtime, counts)
+    else:
+        beat = season(beat0, home_win, 1 - home_win)
+    if lg == "nfl":
+        met32, weight = met.astype(np.float32), played_n.astype(np.float32)
+        sov = ((beat @ credit.astype(np.float32)[:, :, None])[:, :, 0].astype(float) / np.maximum(1, beat @ weight)).tolist()
+        sos = ((credit.astype(np.float32) @ met32).astype(float) / np.maximum(1, met32 @ weight)).tolist()
 
     slots = len(SEEDS[lg])
     slot = np.full((n, T), -1, dtype=int)          # seed index, -1 = out
     playoff, div_win, top = np.zeros((n, T), bool), np.zeros((n, T), bool), np.zeros((n, T), bool)
-    rows_ = np.arange(n)
+    confs = []                                     # each conference's divisions, as lists of team indices
     for c in sorted({x["conf"] for x in st if x["conf"]}):
-        ci = np.array([i for i, x in enumerate(st) if x["conf"] == c])
-        divs = [np.array([k for k, i in enumerate(ci) if st[i]["div"] == d]) for d in sorted({st[i]["div"] for i in ci})]
-        if lg == "nfl":
-            wild = pct[:, ci] + 1e-3 * conf_pct[:, ci] + 1e-6 * coin[:, ci]
-            title = pct[:, ci] + 1e-3 * div_pct[:, ci] + 1e-6 * conf_pct[:, ci] + 1e-9 * coin[:, ci]
-            won = np.zeros((n, len(ci)), bool)
-            for d in divs:
-                won[rows_, d[np.argmax(title[:, d], axis=1)]] = True
-            rank = rank_desc(wild + 10 * won)
-            div_win[:, ci] = won
-        elif lg == "nba":
-            rank = rank_desc(pct[:, ci] + 1e-4 * conf_pct[:, ci] + 1e-7 * coin[:, ci])
-        else:
-            key = pts[:, ci] + 1e-3 * reg_wins[:, ci] + 1e-6 * coin[:, ci]
-            rank = np.full((n, len(ci)), 99)
-            top3 = np.zeros((n, len(ci)), bool)
-            for d in divs:
-                in_div_rank = rank_desc(key[:, d])
-                rank[:, d] = np.where(in_div_rank < 3, in_div_rank, 99)
-                top3[:, d] = in_div_rank < 3
-            rank = np.where(top3, rank, 3 + rank_desc(key - 1e6 * top3))   # the rest are ranked across the conference
-            div_win[:, ci] = rank == 0
-            top[:, ci] = rank_desc(key) == 0
-        slot[:, ci] = np.where(rank < slots, rank, -1)
-        if lg == "nba":
-            # play-in: 7 hosts 8 for the 7th place; 9 hosts 10; the loser of the first hosts the winner of the second for the 8th
-            order = np.argsort(rank, axis=1)
-            t7, t8, t9, t10 = (ci[order[:, k]] for k in (6, 7, 8, 9))
-            power = r[None, :] + walk[:, -1, :]
-            beats = lambda x, y: rng.random(n) < 1 / (1 + np.exp(-(power[rows_, x] - power[rows_, y] + model["home"])))  # noqa: E731
+        confs.append([[i for i, x in enumerate(st) if x["conf"] == c and x["div"] == d] for d in sorted({x["div"] for x in st if x["conf"] == c}, key=str)])
+    flat = [[t for d in divs for t in d] for divs in confs]
+    order = [np.zeros((n, slots), dtype=int) for _ in confs]   # nba: the conference's first ten, for the play-in
+    pct_l, div_l, conf_l, coin_l, met_l, avail_l = pct.tolist(), div_pct.tolist(), conf_pct.tolist(), coin.tolist(), met.tolist(), avail.tolist()
+    for s in range(n):
+        table = (earned if lg == "nhl" else beat)[s].tolist()
+        for k, divs in enumerate(confs):
+            if lg == "nfl":
+                seeds, winners = nfl_seed(divs, pct_l[s], div_l[s], conf_l[s], sov[s], sos[s], coin_l[s], table, met_l)
+                slot[s, seeds] = range(len(seeds))
+                div_win[s, winners] = True
+                top[s, seeds[0]] = True
+            elif lg == "nba":
+                others = [t for j, ts in enumerate(flat) if j != k for t in ts]
+                seeds = nba_seed(divs, others, pct_l[s], div_l[s], conf_l[s], coin_l[s], table, met_l, need=slots)[:slots]
+                slot[s, seeds] = range(len(seeds))
+                order[k][s, :len(seeds)] = seeds
+                top[s, seeds[0]] = True
+            else:
+                firsts, wild, first = nhl_seed(divs, key[s], coin_l[s], table, avail_l)
+                for three in firsts:
+                    slot[s, three] = range(len(three))
+                    div_win[s, three[0]] = True
+                slot[s, wild] = range(3, 3 + len(wild))
+                top[s, first] = True
+    playoff = slot >= 0
+    if lg == "nba":
+        # play-in: 7 hosts 8 for the 7th place; 9 hosts 10; the loser of the first hosts the winner of the second for the 8th
+        playoff = (slot >= 0) & (slot < 6)
+        power = r[None, :] + walk[:, -1, :]
+        beats = lambda x, y: rng.random(n) < 1 / (1 + np.exp(-(power[rows_, x] - power[rows_, y] + model["home"])))  # noqa: E731
+        for k, ts in enumerate(flat):
+            if len(ts) < 10:
+                playoff[:, ts] = slot[:, ts] >= 0
+                continue
+            t7, t8, t9, t10 = (order[k][:, j] for j in (6, 7, 8, 9))
             first = beats(t7, t8)
             seventh, loser = np.where(first, t7, t8), np.where(first, t8, t7)
             ninth = np.where(beats(t9, t10), t9, t10)
             eighth = np.where(beats(loser, ninth), loser, ninth)
-            playoff[:, ci] = rank < 6
             playoff[rows_, seventh] = True
             playoff[rows_, eighth] = True
-        else:
-            playoff[:, ci] = rank < slots
-        if lg != "nhl":
-            top[:, ci] = rank == 0
 
     out = {}
     for i, t in enumerate(abbrs):
@@ -928,6 +1197,12 @@ def simulate(lg, abbrs, stand, games, model, drift, now, n=SIMS, seed=SIM_SEED, 
                       seeds=[float((slot[:, i] == k).mean()) for k in range(slots)], div=float(div_win[:, i].mean()) if lg != "nba" else None,
                       top=float(top[:, i].mean()), playin=float(((slot[:, i] >= 6) & (slot[:, i] <= 9)).mean()) if lg == "nba" else None)
     return out
+
+
+def shootout_share(stand):
+    """Share of this season's NHL games past regulation that reached a shootout."""
+    past = sum(x["otl"] for x in stand.values())
+    return min(0.45, max(0.2, sum(x.get("so", 0) for x in stand.values()) / past)) if past >= 100 else 0.33
 
 
 def overtime_rate(stand):
@@ -1018,7 +1293,7 @@ def collect(lg, cfg, ledger, state, now, status, schedules):
     players = attempt("espn", "key players", lambda: fetch_key_players(lg, cfg, teams), {}) or {}
     injuries = attempt("espn", "injuries", lambda: fetch_injuries(cfg, teams), {}) or {}
     stored = schedules.get(lg) or {}
-    if not stored.get("games") or parse_time(stored["fetched_utc"]) < now - timedelta(hours=SCHEDULE_HOURS):
+    if not stored.get("games") or len(stored["games"][0]) < 8 or parse_time(stored["fetched_utc"]) < now - timedelta(hours=SCHEDULE_HOURS):
         season = attempt("espn", "season games", lambda: fetch_schedule(cfg, teams))
         if season:
             schedules[lg] = dict(fetched_utc=iso(now), games=season)
@@ -1090,7 +1365,8 @@ def league_block(lg, cfg, rows, teams, standings, boards, playoff, hist, now, pl
     sim, left, drift = None, [], cfg["drift"] if drift is None else drift
     if schedule and all((standings.get(t) or {}).get("conf") for t in teams.abbrs):
         left = remaining_games(schedule, rows, now)
-        sim = simulate(lg, teams.abbrs, standings, left, final_model, drift, now, p_ot=overtime_rate(standings) if lg == "nhl" else 0.23)
+        sim = simulate(lg, teams.abbrs, standings, left, final_model, drift, now, played=played_games(schedule, rows),
+                       p_ot=overtime_rate(standings) if lg == "nhl" else 0.23, p_so=shootout_share(standings) if lg == "nhl" else 0.33)
 
     sigma = points_scale(rows) if cfg["points"] else None
     nd = statistics.NormalDist()
