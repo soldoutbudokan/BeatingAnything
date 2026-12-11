@@ -5,6 +5,7 @@ the player swapped in (as batter or bowler), keeping the real opponent, ground, 
 """
 # %% imports
 import json
+import os
 import pickle
 import sys
 
@@ -30,6 +31,9 @@ ENV_BLOCKS = ["comp", "comp_spin", "comp_ph", "cs", "cs_spin", "venue", "venue_l
 BAT_BLOCKS += ["bat_recent", "ts_bat"]
 BOWL_BLOCKS += ["bowl_recent", "ts_bowl"]
 REF_ROWS = 40000
+# Unrated-player priors from the age and other-format mix of real debutants (see debut_priors). Off by default:
+# the published priors use the 'unknown' age bucket. Switch on with INTL_DEBUT_PRIOR=1 or main(..., debut_prior=True).
+DEBUT_PRIOR = os.environ.get("INTL_DEBUT_PRIOR") == "1"
 
 
 def r3(x, d=3):
@@ -187,7 +191,7 @@ def xf_term(blk, xb, xa, xo):
     return lvl[np.asarray(xb, int)] + np.asarray(xa)[:, None] * blk[XF_LEVELS - 1] + np.asarray(xo)[:, None] * blk[XF_LEVELS]
 
 
-def folded_players(M, f, styles, proj_date):
+def folded_players(M, f, styles, proj_date, debut_prior=False):
     """Projection logit vectors per batter / bowler: individual deviation (decayed after long inactivity) plus the
     prior mean at today's covariates. Splits are decayed the same way."""
     fmt = M.fmt
@@ -245,7 +249,37 @@ def folded_players(M, f, styles, proj_date):
     pri_b = {r: M.blk("bat_role")[i] + M.blk("bat_exp")[i * ne] + M.blk("bat_age")[au] for i, r in enumerate(ROLES_BAT)}
     pri_w = {r: M.blk("bowl_role")[i] + M.blk("bowl_exp")[i * ne] + M.blk("bowl_age")[int(i >= 3) * na + au]
              for i, r in enumerate(ROLES_BOWL)}
+    if debut_prior:
+        pri_b, pri_w = debut_priors(M, f)
     return BAT, BOWL, pri_b, pri_w
+
+
+def debut_priors(M, f, since=None):
+    """Priors for unrated players as the fit sees a debutant: role and least-experienced bucket as before, plus the
+    age and other-format terms averaged over the balls real debutants (experience bucket 0) received since
+    `since` (default: the format's reference window), by role. The 'unknown' age bucket the plain priors use has
+    a coefficient near zero because almost no ball carries it, while every known age carries about -0.3 on the
+    wicket class, so the plain prior overstates a newcomer's dismissal rate."""
+    fmt = M.fmt
+    ne, na = len(fmt.exp_edges), len(AGE_LABELS)
+    r = f[f["date"] >= (since or fmt.ref_since)]
+    out = []
+    for side, roles, rcol, ecol, acol, pre in (("bat", ROLES_BAT, "role_bat_row", "exp_bat_row", "age_bat_b", "xb"),
+                                               ("bowl", ROLES_BOWL, "role_bowl_row", "exp_bowl_row", "age_bowl_b", "xw")):
+        d = r[r[ecol] == 0]
+        age = M.blk(side + "_age")
+        ai = d[acol].to_numpy().astype(int)
+        if side == "bowl":
+            ai = (d[rcol].to_numpy() >= 3).astype(int) * na + ai
+        extra = age[ai] + xf_term(M.blk(side + "_xf"), d[pre + "_b"], d[pre + "_a"], d[pre + "_o"])
+        rr = d[rcol].to_numpy().astype(int)
+        allm = extra.mean(0) if len(d) else np.zeros(K)
+        pri = {}
+        for i, role in enumerate(roles):
+            k = rr == i
+            pri[role] = M.blk(side + "_role")[i] + M.blk(side + "_exp")[i * ne] + (extra[k].mean(0) if k.sum() >= 200 else allm)
+        out.append(pri)
+    return out[0], out[1]
 
 
 # %% reference sample and player substitution
@@ -463,14 +497,14 @@ def pool_players(f, fmt, M):
     return sorted(p for p in ids if p in M.pos["bat"] or p in M.pos["bowl"])
 
 
-def main(key):
+def main(key, debut_prior=None):
     fmt = FORMATS[key]
     M = Model(key)
     f = load(key)
     styles = pd.read_parquet(fmt.proc / "styles.parquet")
     names, _ = load_people()
     proj_date = (pd.Timestamp(M.m["ref_date"]) + pd.Timedelta(days=90)).date()
-    BAT, BOWL, pri_b, pri_w = folded_players(M, f, styles, proj_date)
+    BAT, BOWL, pri_b, pri_w = folded_players(M, f, styles, proj_date, DEBUT_PRIOR if debut_prior is None else debut_prior)
     ex, exs = extras_dists(f, fmt.ref_since)
     ref = reference_rows(f, fmt)
     R = Ref(M, ref, BAT, BOWL)

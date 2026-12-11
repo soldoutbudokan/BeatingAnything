@@ -47,6 +47,28 @@ class SimOptions(unittest.TestCase):
         self.assertGreater(short["p_draw"], base["p_draw"])
         self.assertLess(run(availQ=[150, 160], overs=400)["p_draw"], short["p_draw"])   # overs wins over availQ
 
+    def test_unrated_bowler_subtype_and_calib(self):
+        p = simcheck.synthetic_params("test")
+        job = dict(simcheck.fixtures("test")[1], n=400)      # side B has an unrated pace bowler
+
+        def runs(params, roles_sub=None):
+            j = json_copy(job)
+            if roles_sub:
+                j["B"]["roles"]["Ynew"]["sub"] = roles_sub
+            return simcheck.run_cli(params, [j], hists=[])["neutral"]["summary"]["A"]["t1_mean"]
+
+        base = runs(p)
+        q = json_copy(p)
+        q["sub"]["pace_X"] = [v - 1.0 if k != 5 else 0.0 for k, v in enumerate(q["sub"]["pace_R"])]
+        q["sub_lhb"]["pace_X"], q["sub_phase"]["pace_X"] = q["sub_lhb"]["pace_R"], q["sub_phase"]["pace_R"]
+        q["sub_unrated"] = {"pace": "pace_X"}
+        self.assertNotEqual(runs(q), base)
+        self.assertEqual(runs(q, "pace_U"), base)            # roles[id].sub wins over sub_unrated
+        self.assertEqual(runs(p, "nonsense"), base)          # an unknown subtype falls back
+        c = json_copy(p)
+        c["calib"] = {"wk": [[0.2, -0.3]] * 10}
+        self.assertGreater(runs(c), base + 30)
+
     def test_diag_records(self):
         job = dict(simcheck.fixtures("test")[0], n=50)
         r = simcheck.run_cli(simcheck.synthetic_params("test"), [dict(job, opts=dict(job["opts"], diag=True))], hists=[])["home"]
@@ -144,3 +166,16 @@ class Sizing(unittest.TestCase):
 def json_copy(x):
     import json
     return json.loads(json.dumps(x))
+
+
+class Unrated(unittest.TestCase):
+    def test_blend(self):
+        from models.intl.uncertainty import unrated
+        sp = simcheck.synthetic_params("test")
+        for s in ("pace_L", "LB", "SLA", "SLW"):
+            for k in ("sub", "sub_lhb", "sub_phase"):
+                sp[k][s] = sp[k]["pace_R" if s == "pace_L" else "OB"]
+        out = unrated.add_blend(json_copy(sp), {"pace": {"pace_R": 0.75, "pace_L": 0.25}, "spin": {"OB": 0.5, "LB": 0.2, "SLA": 0.3, "SLW": 0.0}})
+        np.testing.assert_allclose(out["sub"]["pace_X"], sp["sub"]["pace_R"], atol=1e-4)
+        np.testing.assert_allclose(out["sub_phase"]["spin_X"], sp["sub_phase"]["OB"], atol=1e-4)
+        self.assertEqual(out["sub_unrated"], {"pace": "pace_X", "spin": "spin_X"})

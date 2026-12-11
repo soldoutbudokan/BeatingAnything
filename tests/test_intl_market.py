@@ -9,7 +9,8 @@ import pandas as pd
 
 try:
     from models.intl.market.collect import kalshi_start, nation, poly_test, sides
-    from models.intl.market.prices import COLS, kalshi_candle, key, load_prices, normalise, odds_series, price
+    from models.intl.market.prices import (COLS, kalshi_candle, key, load_prices, normalise, odds_series, poly_series,
+                                           price)
 except ImportError:
     price = None
 
@@ -163,6 +164,20 @@ class Names(unittest.TestCase):
         self.assertAlmostEqual(kalshi_candle(live)[1], 0.38)
         self.assertEqual(kalshi_candle(one_sided)[1], 0.52)   # no bid: last trade
         self.assertIsNone(kalshi_candle({"end_period_ts": 1778120580, "yes_ask": {"close": "0.6"}}))
+
+    def test_polymarket_v2_history(self):
+        t0 = int(START.timestamp())
+        rows = [{"timestamp": t0 - 900, "price": 0.40, "resolution_seconds": 300},
+                {"timestamp": t0 - 300, "price": 0.42, "resolution_seconds": 300},   # ends at the first ball
+                {"timestamp": t0, "price": 0.55, "resolution_seconds": 300},         # in play
+                {"timestamp": t0 + 3600, "price": 1.0, "resolution_seconds": 0}]     # the price now, not history
+        s = poly_series(rows)
+        self.assertEqual(len(s), 3)
+        self.assertEqual(s["ts"].iloc[0], START - timedelta(minutes=10))             # dated at the bucket's end
+        legs = {"a": s, "b": s.assign(price=1 - s["price"] - 0.1), "d": s.assign(price=0.1)}
+        q = price(market("polymarket", "three_binary", legs), START)
+        self.assertAlmostEqual(q["p_a"], 0.42)                                        # never the in-play bucket
+        self.assertTrue(price(market("polymarket", "three_binary", legs), START + timedelta(hours=13)) is None)
 
     def test_kalshi_start(self):
         ev = {"event_ticker": "KXTESTMATCH-26NOV261700INDNZ"}

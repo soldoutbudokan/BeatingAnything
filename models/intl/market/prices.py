@@ -6,10 +6,10 @@ Sources and how a price is read (checked against live responses on 2026-12-11):
               side A, side B and Tie or Draw/Tie. KXCRICKETTESTMATCH in May 2026 and KXTESTMATCH from 27 May to
               3 July 2026: two contracts, and a draw settles both at $0.50. A leg's price is the mid of its
               one-minute candle's closing bid and ask when both are quoted, else the last trade.
-  polymarket  Since June 2025: one event with three Yes/No markets (side A, side B, Draw); the Yes token's minute
-              price history would be the leg's price, but the CLOB history endpoint now answers 410 (moved to
-              data-api.polymarket.com, which this container cannot reach), so no Polymarket history is held.
-              Two earlier Tests (Jan and Jun 2025) were one two-outcome market that settles 50-50 on a draw.
+  polymarket  Since June 2025: one event with three Yes/No markets (side A, side B, Draw). A leg's price is the
+              Yes token's book midpoint per bucket from data-api.polymarket.com/v2/prices-history (one to five
+              minute buckets for recent Tests, three to twelve hours for 2025), dated at the bucket's end. Two
+              earlier Tests (Jan and Jun 2025) were one two-outcome market that settles 50-50 on a draw.
   pinnacle,   Through OddsPapi from January 2026: decimal odds on the two sides only. The draw is not carried,
   betfair     so only the two-way price is available. Betfair prices are the best back price and its size.
 
@@ -95,6 +95,16 @@ def kalshi_markets():
     return out
 
 
+def poly_series(rows):
+    """One token's price series from data-api v2 prices-history rows. Each row is the book midpoint of a bucket
+    that starts at `timestamp` and lasts `resolution_seconds`; it is dated at the bucket's end, so it is never read
+    before it was known. The row with resolution 0 at the requested end is the price now (the settlement value
+    for a closed market), not history, and is dropped."""
+    rows = [x for x in rows if x.get("resolution_seconds")]
+    return pd.DataFrame({"ts": pd.to_datetime([x["timestamp"] + x["resolution_seconds"] for x in rows], unit="s", utc=True),
+                         "price": [float(x["price"]) for x in rows], "spread": np.nan, "volume": np.nan})
+
+
 def poly_markets():
     out = []
     for p in sorted((RAW / "polymarket").glob("event_*.json.gz")):
@@ -115,9 +125,7 @@ def poly_markets():
             else:
                 pairs = [({a: "a", b: "b"}.get(nation(o)), tk) for o, tk in zip(outs, toks)]
             for leg, tk in pairs:
-                h = rec["history"].get(tk, [])
-                legs[leg] = pd.DataFrame({"ts": pd.to_datetime([x["t"] for x in h], unit="s", utc=True),
-                                          "price": [float(x["p"]) for x in h], "spread": np.nan, "volume": np.nan})
+                legs[leg] = poly_series(rec["history"].get(tk, []))
         out.append(dict(source="polymarket", market_id=str(ev["id"]), a=a, b=b, start=pd.Timestamp(rec["start"]),
                         structure=structure, legs=legs, volume_total=float(ev.get("volume") or 0), volume_unit="usd"))
     return out
@@ -266,9 +274,11 @@ def normalise(markets=None, fx=None):
                              p_draw=q["p_d"], p_team1_two_way=two, p_team1_half=half, raw_team1=ra, raw_team2=rb,
                              raw_draw=q["raw_d"], overround=q["overround"],
                              spread=q["spread"],
-                             liquidity=q["liquidity"] if m["source"] in ("pinnacle", "betfair") else q["volume_pre"],
+                             liquidity=(q["liquidity"] if m["source"] in ("pinnacle", "betfair") else
+                                        m["volume_total"] if m["source"] == "polymarket" else q["volume_pre"]),
                              liquidity_unit={"pinnacle": "max stake at price", "betfair": "back size at best price (smaller side)",
-                                             "kalshi": "contracts traded in the captured window to the price time"}.get(m["source"]),
+                                             "kalshi": "contracts traded in the captured window to the price time",
+                                             "polymarket": "event volume in USD over its whole life (no pre-match split)"}.get(m["source"]),
                              volume_total=m["volume_total"], volume_unit=m["volume_unit"]))
     out = pd.DataFrame(rows, columns=COLS)
     return out.sort_values(["start", "match_id", "source", "state"]).reset_index(drop=True), pd.DataFrame(unmatched)
@@ -394,7 +404,8 @@ def current():
 #   kalshi      taker fee KALSHI_FEE * price * (1 - price) per contract; buy at the ask = mid + spread / 2.
 #   betfair     BETFAIR_COMMISSION on net winnings; the two-way price here is from best back prices already.
 #   pinnacle    none beyond the quoted odds (the margin is in the price; back at 1 / implied).
-#   polymarket  POLY_HALF_SPREAD as the cost of crossing when only a mid is known (no history captured yet).
+#   polymarket  the history is a midpoint, so buying costs half the spread on top: POLY_HALF_SPREAD (0.5 cent)
+#               is the IPL assumption; Test books seen on 11 December had 1 to 2 cent spreads (half: 0.5 to 1).
 # Pinnacle and Betfair prices here leave out the draw, and a bet on a side loses if the Test is drawn: a bet
 # simulation must compare the model's P(side wins), not its two-way probability, with 1 / odds.
 from models.ipl.market.score import BETFAIR_COMMISSION, KALSHI_FEE, POLY_HALF_SPREAD  # noqa: E402,F401

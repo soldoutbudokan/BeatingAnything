@@ -3,7 +3,7 @@
     python -m models.intl.strength residuals VARIANT       held-out and in-sample innings residual tables (cached)
     python -m models.intl.strength diag VARIANT            the four hypothesis tests and the team view
     python -m models.intl.strength grid VARIANT            offset settings scored leave one fold out
-    python -m models.intl.strength build VARIANT           per-match simulator options of every candidate
+    python -m models.intl.strength build VARIANT [--prefix s7f]   per-match simulator options of every candidate
     python -m models.intl.strength score VARIANT SIM [SIM ...] [--ref SIM]
 """
 # %% imports
@@ -23,6 +23,7 @@ def main(argv=None):
     ap.add_argument("variant")
     ap.add_argument("sims", nargs="*")
     ap.add_argument("--ref")
+    ap.add_argument("--prefix", default="s7f")
     a = ap.parse_args(argv)
     v = a.variant
     if a.cmd == "residuals":
@@ -49,7 +50,7 @@ def main(argv=None):
         print(sc.sum().sort_values(ascending=False).round(1).to_string())
         print(f"leave-one-fold-out gain {g.sum():.1f}; picks {picks}")
     elif a.cmd == "build":
-        build.build(v)
+        build.build(v, a.prefix)
     elif a.cmd == "score":
         score.show(v, a.sims, a.ref)
 

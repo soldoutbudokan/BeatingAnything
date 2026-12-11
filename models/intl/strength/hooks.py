@@ -75,12 +75,30 @@ def elolevel(job, row, fold):
     return _apply("elolevel", job, row)
 
 
-# %% sim_params edit
+# %% sim_params edits
 def heldout_shocks(sp, fold):
-    """The conditions stream's held-out match and innings shock sizes (no side shock): the fair comparison."""
+    """The conditions stream's held-out match and innings shock sizes (no side shock), without the unrated-bowler fix
+    (superseded: kept to reproduce the first, pre-fix runs)."""
     rec = json.loads(SHOCKS.read_text())["recommended"]
     sp["shock"]["L_match"], sp["shock"]["L_inn"] = rec["L_match"], rec["L_inn"]
     return sp
+
+
+def fixed(sp, fold):
+    """Stream 6's unrated-bowler fix only (models/intl/uncertainty/unrated.py): the reference raw simulator."""
+    from models.intl.uncertainty import unrated
+    return unrated.edit(sp, fold)
+
+
+def fixed_shocks(sp, fold):
+    """The unrated-bowler fix, then the conditions stream's held-out L_match and L_inn (no side shock)."""
+    return heldout_shocks(fixed(sp, fold), fold)
+
+
+def fixed_unc(sp, fold):
+    """The unrated-bowler fix plus stream 6's own leave-one-fold-out shock sizes (unrated.edit_all)."""
+    from models.intl.uncertainty import unrated
+    return unrated.edit_all(sp, fold)
 
 
 def home0(job, row, fold):
@@ -94,3 +112,7 @@ def elolevel0(job, row, fold):
 
 def shrink(job, row, fold):
     return _apply("shrink", job, row)
+
+
+def blend2(job, row, fold):
+    return _apply("blend2", job, row)

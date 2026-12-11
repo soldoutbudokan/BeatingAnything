@@ -37,6 +37,7 @@ RAW = ROOT / "data" / "raw" / "markets" / "test"
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
 GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
+POLY_HISTORY = "https://data-api.polymarket.com/v2/prices-history"
 ODDSPAPI = "https://api.oddspapi.io/v4"
 KALSHI_SERIES = ("KXCRICKETTESTMATCH", "KXTESTMATCH")   # Dec 2025 - May 2026, then May 2026 on
 POLY_SEARCH = ("cricket test", "test match", "world test championship", "test series")
@@ -306,39 +307,49 @@ def poly_start(ev, mk):
     return None
 
 
+def poly_history(token, start=None, end=None):
+    """Price history of one outcome token from data-api.polymarket.com/v2/prices-history (the CLOB endpoint was
+    retired in 2026). Rows are {timestamp, price, resolution_seconds}: the book midpoint per bucket, buckets of
+    one to five minutes for recent markets and three to twelve hours for 2025 ones. Paged by cursor."""
+    p = {"token_id": token, **({"start": start, "end": end} if start else {"interval": "max"})}
+    rows, cursor = [], None
+    while True:
+        r = get(POLY_HISTORY, dict(p, cursor=cursor))
+        rows += r.get("data", [])
+        cursor = (r.get("pagination") or {}).get("next_cursor")
+        if not cursor or not (r.get("pagination") or {}).get("has_more"):
+            return rows
+
+
 def polymarket(refresh=False):
-    events = poly_events()
-    tests = [e for e in events if poly_test(e)]
-    save("polymarket", "events", f"{GAMMA}/events/keyset?tag_slug=cricket + /public-search?q={'|'.join(POLY_SEARCH)}",
-         tests)   # only the Test events are kept: the full cricket list is about 180 MB
-    n, retired = 0, None
+    p = RAW / "polymarket" / "events.json.gz"
+    if p.exists() and not refresh:
+        tests = load(p)["payload"]   # the event search takes minutes (about 11,000 cricket events)
+    else:
+        events = poly_events()
+        tests = [e for e in events if poly_test(e)]
+        save("polymarket", "events", f"{GAMMA}/events/keyset?tag_slug=cricket + /public-search?q={'|'.join(POLY_SEARCH)}",
+             tests)   # only the Test events are kept: the full cricket list is about 180 MB
+    n = 0
     for ev in tests:
         path = RAW / "polymarket" / f"event_{ev['id']}.json.gz"
-        if path.exists() and not refresh and ev.get("closed") and load(path)["payload"].get("history"):
+        if path.exists() and not refresh and ev.get("closed") and load(path)["payload"].get("history_source") == POLY_HISTORY:
             continue
         ms = ev["markets"]
         start = poly_start(ev, ms[0])
-        hist, err = {}, retired
+        hist = {}
         for mk in ms:
             for tok in json.loads(mk.get("clobTokenIds") or "[]"):
-                if err:
-                    break
                 if start is None:
-                    a, b = epoch(ev["startDate"]), int(time.time())
+                    hist[tok] = poly_history(tok)
                 else:
                     a, b = int(start.timestamp()) - PRE, min(int(start.timestamp()) + POST, int(time.time()))
-                try:
-                    hist[tok] = get(f"{CLOB}/prices-history", {"market": tok, "startTs": a, "endTs": b,
-                                                               "fidelity": 1}).get("history", [])
-                except urllib.error.HTTPError as e:
-                    # 410 since late 2026: "CLOB price history has been retired", moved to data-api.polymarket.com,
-                    # which this container cannot reach
-                    err = retired = {"status": e.code, "body": e.read()[:300].decode(errors="replace")}
-        save("polymarket", f"event_{ev['id']}", f"{CLOB}/prices-history (fidelity 1 minute)",
-             {"event": ev, "start": start.isoformat() if start else None, "history": hist, "history_error": err})
+                    hist[tok] = poly_history(tok, a, b)
+        save("polymarket", f"event_{ev['id']}", f"{POLY_HISTORY}?token_id=<each outcome token>&start&end",
+             {"event": ev, "start": start.isoformat() if start else None, "history": hist,
+              "history_source": POLY_HISTORY})
         n += 1
-    print(f"polymarket: {len(events)} events searched, {len(tests)} men's Tests, {n} saved"
-          + (f"; price history unavailable: {retired}" if retired else ""))
+    print(f"polymarket: {len(tests)} men's Tests, {n} saved")
 
 
 # %% OddsPapi: counted catalogue requests (logged and budgeted), then uncounted historical odds

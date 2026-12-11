@@ -12,6 +12,7 @@ Candidates (teamAdj in shock coordinates for the side batting; homeScale on the 
                   log-odds gap into a shift.
   shrink          the model's gap between the sides scaled by the lead slope of earlier folds
   elolevel0       level from results only: the sides' gap set to the margin rating's
+  blend2          the blend after one secant step on the first blend run's achieved log-odds
   elolevel        level from results: the sides' gap in log runs per wicket set to the margin rating's (tuned before
                   2022-07), the XI on the day kept by the model's own gap relative to the side's usual one
 """
@@ -57,7 +58,7 @@ def residual_rows(variant, d, settings=SETTINGS):
 
 
 # %% blend candidate
-def sensitivity(variant, base="s7_shk", step="s7_dx_shk"):
+def sensitivity(variant, base="s7f_shk", step="s7f_dx_shk"):
     """Per match d(two-way log-odds)/d(log runs-per-wicket gap) from the sensitivity run; pooled median where
     a match's own estimate is unusable (near-certain forecasts)."""
     a, b = simulate.load_sims(variant, base), simulate.load_sims(variant, step)
@@ -93,6 +94,25 @@ def blend_rows(variant, d, k):
         rows.append(dict(cand="blend", match_id=r.match_id, tA_s=x / 2 * hooks.U[0], tA_w=x / 2 * hooks.U[1],
                          tB_s=-x / 2 * hooks.U[0], tB_w=-x / 2 * hooks.U[1], homeScale=1.0, target=tgt, w_model=a, w_elo=b))
     return rows
+
+
+def refine_rows(variant, d, rows, first="s7f_blend_shk", base="s7f_shk", cand="blend2", cap=1.0):
+    """One secant step on the blend: with the first run's achieved log-odds, rescale each match's shift so the
+    simulator lands on the target (ratio kept in [0.5, 2], shift capped at |x| <= cap log runs per wicket)."""
+    a, b = simulate.load_sims(variant, base).set_index("match_id"), simulate.load_sims(variant, first).set_index("match_id")
+    la = pd.Series(scoring.logit(scoring.two_way(a["p_A"], a["p_B"])), index=a.index)
+    lb = pd.Series(scoring.logit(scoring.two_way(b["p_A"], b["p_B"])), index=b.index)
+    out = []
+    for r in rows:
+        if r["cand"] != "blend":
+            continue
+        m = r["match_id"]
+        x1 = r["tA_s"] * 2 / hooks.U[0]
+        want, got = r["target"] - la[m], lb[m] - la[m]
+        ratio = want / got if abs(got) > 0.05 and want * got > 0 else 1.0
+        x = float(np.clip(x1 * np.clip(ratio, 0.5, 2.0), -cap, cap))
+        out.append(dict(r, cand=cand, tA_s=x / 2 * hooks.U[0], tA_w=x / 2 * hooks.U[1], tB_s=-x / 2 * hooks.U[0], tB_w=-x / 2 * hooks.U[1]))
+    return out
 
 
 # %% level from results
@@ -155,17 +175,26 @@ def shrink_rows(variant, d):
 
 
 # %% write
-def build(variant, base_sim="s7_shk", step_sim="s7_dx_shk"):
+def build(variant, prefix="s7f"):
+    """prefix names the simulator runs the sim-based candidates lean on: <prefix>_shk (reference with held-out
+    shocks), <prefix>_dx_shk (sensitivity run), <prefix>_blend_shk (first blend run, for blend2)."""
+    base_sim, step_sim = f"{prefix}_shk", f"{prefix}_dx_shk"
     d = facts(variant, base_sim)
     rows = residual_rows(variant, d) + shrink_rows(variant, d)
     try:
         k, med = sensitivity(variant, base_sim, step_sim)
         rows += blend_rows(variant, d, k)
+        try:
+            rows += refine_rows(variant, d, rows, first=f"{prefix}_blend_shk", base=base_sim)
+        except FileNotFoundError:
+            pass
         rows += elolevel_rows(variant, d) + elolevel_rows(variant, d, xi=False)
     except FileNotFoundError:
         print("no sensitivity run yet: blend and elolevel skipped", flush=True)
     t = pd.DataFrame(rows)
     p = hooks.opts_path(variant)
-    t.to_parquet(p, index=False)
+    tmp = p.with_suffix(".tmp")
+    t.to_parquet(tmp, index=False)
+    tmp.replace(p)
     print(f"{p}: {t.groupby('cand').size().to_dict()}", flush=True)
     return t
