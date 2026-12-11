@@ -14,7 +14,14 @@
  * opts = { venue, country, home: 'A'|'B'|null, batFirst: 'A'|'B'|null (null = half the sims each way),
  *          conditions: {pitch, dew}, n, seed,
  *          overs: fixed overs available in the Test (default: drawn per sim from the host country's curve),
- *          oversAdj: overs added to (or, negative, taken from) each drawn value }
+ *          oversAdj: overs added to (or, negative, taken from) each drawn value,
+ *          availQ: equally likely overs-available values for this match that replace the host country's curve
+ *                  (what a weather feed would supply; oversAdj still applies, overs still wins),
+ *          teamAdj: {A: [s, w], B: [s, w]} fixed shift on the shock axes (scoring, wicket; log-odds) added to every
+ *                  innings the side bats, e.g. its batting strength offset minus the bowling side's,
+ *          homeScale: multiplier on the home-advantage terms (default 1),
+ *          diag: true to return per-innings records in raw.diag (diagnostics; costs memory) }
+ * Every opts key and sim_params.shock.L_side are optional: left out, the output is bit-identical for the same seed.
  *
  * Per-ball probabilities are a softmax over 11 outcome classes. The logits are the sum of the exported
  * tables: match situation, settling, environment (year, host country, season, ground), bowling type, bowler,
@@ -76,6 +83,9 @@
     var sh = raw.shock || {};
     P.dirR = sh.dir_r || ZERO; P.dirW = sh.dir_w || ZERO;
     P.Lm = sh.L_match || [[0, 0], [0, 0]]; P.Li = sh.L_inn || [[0, 0], [0, 0]];
+    // batting-side shock (optional): one draw per side per match. Absent or all zero, no extra random numbers are drawn.
+    var Ls = sh.L_side;
+    P.Ls = Ls && (Ls[0][0] || Ls[1][0] || Ls[1][1]) ? Ls : null;
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
       P.flow = raw.flow;
@@ -184,7 +194,7 @@
 
   /** Static logits for every (batter, bowler, phase) of one side batting against the other's attack. */
   function buildSide(P, bat, bowl, C, batHome, bowlHome) {
-    var order = bat.order.slice(0, NBAT), nb = order.length, i, j, p, c;
+    var order = bat.order.slice(0, NBAT), nb = order.length, i, j, p, c, hs = C.homeScale;
     var ids = [];
     bowl.plan.forEach(function (x) { if (ids.indexOf(x.id) < 0) ids.push(x.id); });
     var nw = ids.length, raw = P.raw, ha = raw.ha;
@@ -202,8 +212,10 @@
             (bowlHome ? 0 : w.aw[c]) + (batHome ? 0 : b.aw[c]) +
             (ty ? ty[c] : 0) + lh * (subl[c] + w.lh[c]);
           // home advantage: Tests carry one signed edge (batting side at home +1, bowling side -1), ODIs a term each way
-          if (ha.edge) v += edge * (ha.edge[c] + (spin ? ha.edge_spin[c] : 0));
-          else v += (batHome ? ha.bat_home[c] + (spin ? ha.bat_home_spin[c] : 0) : 0) + (bowlHome ? ha.bowl_home[c] + (spin ? ha.bowl_home_spin[c] : 0) : 0);
+          // homeScale (opts) multiplies the home terms; when it is absent the arithmetic is exactly the original
+          if (ha.edge) v += hs === null ? edge * (ha.edge[c] + (spin ? ha.edge_spin[c] : 0)) : hs * edge * (ha.edge[c] + (spin ? ha.edge_spin[c] : 0));
+          else if (hs === null) v += (batHome ? ha.bat_home[c] + (spin ? ha.bat_home_spin[c] : 0) : 0) + (bowlHome ? ha.bowl_home[c] + (spin ? ha.bowl_home_spin[c] : 0) : 0);
+          else v += hs * ((batHome ? ha.bat_home[c] + (spin ? ha.bat_home_spin[c] : 0) : 0) + (bowlHome ? ha.bowl_home[c] + (spin ? ha.bowl_home_spin[c] : 0) : 0));
           if (spin) v += C.env.spin[c] + C.V.spin[c] + b.sp[c] + C.cond.spin[c];
           else v += C.cond.pace[c];
           S[off + c] = v;
@@ -455,10 +467,11 @@
     var country = opts.country || V.country || null;
     var env = raw.env[country] || raw.env._default;
     var cond = conditionTerms(P, opts.conditions);
-    var C = { env: env, V: V, cond: cond, country: country };
+    var C = { env: env, V: V, cond: cond, country: country, homeScale: opts.homeScale != null ? +opts.homeScale : null };
     var hA = opts.home === 'A', hB = opts.home === 'B';
     C.sides = { A: buildSide(P, A, B, C, hA, hB), B: buildSide(P, B, A, C, hB, hA) };  // sides[X]: X batting
     C.avail = raw.avail_q ? (raw.avail_q[country] || raw.avail_q._pooled) : null;
+    if (opts.availQ && opts.availQ.length) C.avail = opts.availQ.map(Number);
     return C;
   }
 
@@ -467,11 +480,16 @@
     var n = opts.n || 10000, rng = makeRng(opts.seed || 1), C = context(P, A, B, opts), raw = newRaw(P.fmt, A, B);
     var SA = C.sides.A, SB = C.sides.B, nwMax = Math.max(SA.nw, SB.nw);
     var I = newInnings(nwMax), shock = new Float64Array(NC), innAdd = new Float64Array(NC), isTest = P.isTest, c;
-    var late0 = isTest ? 2 : 1;
+    var late0 = isTest ? 2 : 1, Ls = P.Ls, tAdj = opts.teamAdj || null, zs = null, er, ew;
+    var dg = opts.diag ? (raw.diag = { inn: [], match: [] }) : null;
     for (var s = 0; s < n; s++) {
       var first = opts.batFirst === 'A' || opts.batFirst === 'B' ? opts.batFirst : (s < n / 2 ? 'A' : 'B');
       var second = first === 'A' ? 'B' : 'A';
       var g1 = gauss(rng), g2 = gauss(rng), zr = P.Lm[0][0] * g1, zw = P.Lm[1][0] * g1 + P.Lm[1][1] * g2;
+      if (Ls) {  // batting-side shocks, drawn only when L_side is given (keeps the random stream otherwise)
+        var t1 = gauss(rng), t2 = gauss(rng), t3 = gauss(rng), t4 = gauss(rng);
+        zs = { A: [Ls[0][0] * t1, Ls[1][0] * t1 + Ls[1][1] * t2], B: [Ls[0][0] * t3, Ls[1][0] * t3 + Ls[1][1] * t4] };
+      }
       var M = { balls: 0, avail: 0 };
       if (isTest) {
         M.avail = opts.overs != null ? +opts.overs : C.avail[Math.min(C.avail.length - 1, Math.floor(rng() * C.avail.length))] + (+opts.oversAdj || 0);
@@ -499,10 +517,16 @@
           if (target <= 0) { result = batting; raw.match.inns_win++; break; }   // the side yet to bat again already leads
         }
         var g3 = gauss(rng), g4 = gauss(rng);
-        shockVec(P, shock, zr + P.Li[0][0] * g3, zw + P.Li[1][0] * g3 + P.Li[1][1] * g4);
+        er = zr + P.Li[0][0] * g3; ew = zw + P.Li[1][0] * g3 + P.Li[1][1] * g4;
+        if (zs) { er += zs[batting][0]; ew += zs[batting][1]; }
+        if (tAdj && tAdj[batting]) { er += +tAdj[batting][0] || 0; ew += +tAdj[batting][1] || 0; }
+        shockVec(P, shock, er, ew);
+        var b0 = M.balls;
         var late = k > late0 ? C.V.late : null, ci = C.cond.inn[k - 1];
         for (c = 0; c < NC; c++) innAdd[c] = (late ? late[c] : 0) + ci[c];
         playInnings(P, S, rng, I, { inn: k, target: target, shock: shock, innAdd: innAdd, lead0: agg[batting] - agg[fielding], M: M });
+        if (dg) dg.inn.push([k, batting === 'A' ? 1 : 0, I.score, I.wk, I.legal, ['allout', 'declared', 'target', 'time', 'overs'].indexOf(I.end),
+                             target === null ? -1 : target, agg[batting] - agg[fielding], b0]);
         var snap = snapshot(I, C.sides[batting].nw);
         digs[batting].push(snap); bowl[fielding].push(snap); agg[batting] += I.score;
         if (I.end === 'time') { result = 'draw'; break; }
@@ -511,6 +535,7 @@
         if (isTest && k === 4) result = agg[batting] === agg[fielding] ? 'tie' : fielding;
       }
       if (!result) result = 'draw';
+      if (dg) dg.match.push([M.avail, M.balls, ['A', 'B', 'draw', 'tie'].indexOf(result), fo ? 1 : 0, first === 'A' ? 1 : 0]);
       // ---- accumulate
       raw.n++; raw.res[result]++;
       var F = raw.first[first]; F.n++; F[result]++; hadd(F.inn1, digs[first][0].score);
