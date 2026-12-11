@@ -84,3 +84,10 @@ def fingerprint(spec):
     """The parts of a spec that change a fit (cache key check)."""
     H, lam = hyper_of(spec)
     return json.dumps({"half_life": H, "lam": lam, "fmt": spec.get("fmt") or {}}, sort_keys=True)
+
+
+def stack(base, note, **lam):
+    """A variant on top of another: the base's half-life and penalties plus the given ones, warm from the base's
+    fit of the same fold."""
+    b = VARIANTS[base]
+    return {"note": note, "warm": base, "maxiter": 300, "half_life": b.get("half_life"), "lam": dict(b.get("lam") or {}, **lam)}

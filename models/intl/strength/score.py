@@ -109,3 +109,20 @@ def show(variant, sims, ref=None):
           f"first-innings lead variance")
     print(t.round(3).to_string(index=False))
     return t
+
+
+def totals_paired(variant, a, b, levels=(0.05, 0.25, 0.5, 0.75, 0.95)):
+    """Paired bootstrap (by match) of the first-innings pinball loss of run a against run b (negative: a better)."""
+    d = frame(variant, [a, b])
+    out = {}
+    for s in (a, b):
+        per = []
+        for side in ("A", "B"):
+            q = d[[f"{s}|q{int(100 * l):02d}_t1{side}" for l in levels]].to_numpy()
+            y = d[f"t1{side}"].to_numpy()
+            ok = np.isfinite(y)
+            v = np.full(len(d), np.nan)
+            v[ok] = scoring.pinball(q[ok], levels, y[ok])
+            per.append(v)
+        out[s] = np.nansum(per, 0)
+    return scoring.paired_bootstrap(out[a], out[b])

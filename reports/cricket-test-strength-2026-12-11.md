@@ -5,16 +5,18 @@ variant name, so it can be re-run on stream 8's fits.
 
 ## Summary
 
-* Elo beats the model's ranking because the model's **team levels**, set at each cut-off from summed player
-  ratings, are wrong in a way that does not show up as a persistent team residual. The model's gaps between sides
-  are too wide (expected first-innings lead slope 0.69) and, beside Elo, carry nothing. The failure sits in matches
-  between established XIs: there the model's expected lead explains 2% of the actual lead and its log loss is
-  0.788 against Elo's 0.614. In matches with many thin-record players the model is calibrated (slope 1.0).
-* Thin records, the home edge and "results beyond margins" are not the reason (tests below).
-* Team offsets estimated from residuals do not help the match price. A home scale from residuals does not either.
-* The price blend (stack of model and Elo, weights from earlier folds) scores RESULT_BLEND; Elo 0.607. The model
-  adds nothing to Elo: its stack coefficient stays at or below zero in every candidate.
-* Putting a results-based level into the simulator (the blend target, or a margin rating's gap) is the only change
-  that moves the simulator towards Elo. RESULT_INSIM.
+* After stream 6's fix for unrated bowlers, the model is level with Elo on matches with many thin-record players
+  and on the middle third, and loses to Elo only on matches between **established XIs** (two-way log loss 0.641
+  after rescaling, Elo 0.614). There its expected first-innings lead explains 6% of the actual lead (Elo 7%) and
+  its gaps are about twice too wide (lead slope 0.45 ± 0.26). The model's team levels, set at each cut-off from
+  summed player ratings, correlate 0.42 to 0.98 with Elo across folds; beside Elo they add nothing.
+* What Elo knows is not in the model's residuals. Team residuals barely persist from match to match (slope 0.05
+  ± 0.05 at gaps under 60 days), so team offsets built from residuals cannot recover it. The likeliest cause is
+  stale ratings of established players (the 14-year half-life), which is stream 8's to test.
+* Rejected: thin records (no bias, no extra noise), the home edge (held-out scale 0.32 ± 0.27 of the model's,
+  but cutting it does not improve the rescaled price), results beyond run margins (a margin Elo equals the
+  win/loss Elo before 2023; held out it is 0.022 worse, interval through zero).
+* Candidates: CANDIDATES_SUMMARY
+* None gives the model a positive stack coefficient beside Elo.
 
-SECTIONS_BELOW
+TABLES_BELOW
