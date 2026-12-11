@@ -21,7 +21,12 @@
  *                  innings the side bats, e.g. its batting strength offset minus the bowling side's,
  *          homeScale: multiplier on the home-advantage terms (default 1),
  *          diag: true to return per-innings records in raw.diag (diagnostics; costs memory) }
- * Every opts key and sim_params.shock.L_side are optional: left out, the output is bit-identical for the same seed.
+ * sim_params.sub_unrated (optional): {pace: subtype key, spin: subtype key} for bowlers without a rating and
+ * without roles[id].sub (default: the fit's unknown types pace_U / spin_U, whose terms are near zero).
+ * team.roles[id].sub (optional): a bowler's known subtype (pace_R, OB, ...), used when he has no rating.
+ * sim_params.calib.wk (optional): ten [scoring, wicket] log-odds shifts by wickets fallen in the innings (0-9),
+ * along the shock axes; held-out calibration offsets from models/intl/uncertainty/calib.py.
+ * Every opts key, sim_params.shock.L_side and sim_params.calib are optional: left out, the output is bit-identical for the same seed.
  *
  * Per-ball probabilities are a softmax over 11 outcome classes. The logits are the sum of the exported
  * tables: match situation, settling, environment (year, host country, season, ground), bowling type, bowler,
@@ -86,6 +91,11 @@
     // batting-side shock (optional): one draw per side per match. Absent or all zero, no extra random numbers are drawn.
     var Ls = sh.L_side;
     P.Ls = Ls && (Ls[0][0] || Ls[1][0] || Ls[1][1]) ? Ls : null;
+    // calibration offsets (optional): calib.wk = ten [scoring, wicket] log-odds shifts, by wickets fallen (0-9)
+    P.calWk = null;
+    if (raw.calib && raw.calib.wk) {
+      P.calWk = raw.calib.wk.map(function (z) { var v = new Float64Array(NC); for (var c = 0; c < NC; c++) v[c] = z[0] * P.dirR[c] + z[1] * P.dirW[c]; return v; });
+    }
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
       P.flow = raw.flow;
@@ -133,7 +143,11 @@
     var v = (P.raw.bowler_priors[role] || P.raw.bowler_priors.pace_part).slice();
     add(v, (P.raw.team_prior[team.name] || {}).bowl);
     var spin = role.indexOf('spin') === 0 ? 1 : 0;
-    return { b: v, pp: ZERO, de: ZERO, lh: ZERO, aw: ZERO, sub: spin ? 'spin_U' : 'pace_U', spin: spin };
+    // bowling subtype: the role's own if given and known, else sim_params.sub_unrated (optional), else the unknown type
+    var sub = spin ? 'spin_U' : 'pace_U', su = P.raw.sub_unrated, rs = team.roles && team.roles[id] && team.roles[id].sub;
+    if (rs && P.raw.sub[rs]) sub = rs;
+    else if (su && su[spin ? 'spin' : 'pace'] && P.raw.sub[su[spin ? 'spin' : 'pace']]) sub = su[spin ? 'spin' : 'pace'];
+    return { b: v, pp: ZERO, de: ZERO, lh: ZERO, aw: ZERO, sub: sub, spin: spin };
   }
 
   // ---------------------------------------------------------------- bowling plans
@@ -337,6 +351,7 @@
           for (c = 0; c < NC; c++) lg[c] += tbl[dOff + c];
           if (wk >= 7 && !S.tl[stk]) { var tOff = (wk - 7 > 2 ? 2 : wk - 7) * NC; for (c = 0; c < NC; c++) lg[c] += P.tail[tOff + c]; }
         }
+        if (P.calWk) { var cv = P.calWk[wk < 9 ? wk : 9]; for (c = 0; c < NC; c++) lg[c] += cv[c]; }
         if (step >= 14) { lg[WIDE] = -50; lg[NOBALL] = -50; }  // pathological run of extras: force a legal ball
         var mx = -1e9, tot2 = 0;
         for (c = 0; c < NC; c++) if (lg[c] > mx) mx = lg[c];
@@ -368,6 +383,7 @@
           if (cls === RUNOUT && rng() >= P.qRoStriker) victim = (stk === faced) ? nst : stk;
           I.out[victim] = 1;
           if (fow1 < 0) fow1 = score;
+          if (I.fowB) { I.fowB[wk] = legal; I.fowR[wk] = score; }   // diagnostics only
           wk++;
           if (nxt < nb) { if (stk === victim) stk = nxt; else nst = nxt; I.batted[nxt] = 1; }
           nxt++;
@@ -481,7 +497,8 @@
     var SA = C.sides.A, SB = C.sides.B, nwMax = Math.max(SA.nw, SB.nw);
     var I = newInnings(nwMax), shock = new Float64Array(NC), innAdd = new Float64Array(NC), isTest = P.isTest, c;
     var late0 = isTest ? 2 : 1, Ls = P.Ls, tAdj = opts.teamAdj || null, zs = null, er, ew;
-    var dg = opts.diag ? (raw.diag = { inn: [], match: [] }) : null;
+    var dg = opts.diag ? (raw.diag = { inn: [], match: [], fowB: [], fowR: [] }) : null;
+    if (dg) { I.fowB = new Int32Array(10); I.fowR = new Int32Array(10); }
     for (var s = 0; s < n; s++) {
       var first = opts.batFirst === 'A' || opts.batFirst === 'B' ? opts.batFirst : (s < n / 2 ? 'A' : 'B');
       var second = first === 'A' ? 'B' : 'A';
@@ -525,6 +542,7 @@
         var late = k > late0 ? C.V.late : null, ci = C.cond.inn[k - 1];
         for (c = 0; c < NC; c++) innAdd[c] = (late ? late[c] : 0) + ci[c];
         playInnings(P, S, rng, I, { inn: k, target: target, shock: shock, innAdd: innAdd, lead0: agg[batting] - agg[fielding], M: M });
+        if (dg) { dg.fowB.push(Array.prototype.slice.call(I.fowB, 0, I.wk)); dg.fowR.push(Array.prototype.slice.call(I.fowR, 0, I.wk)); }
         if (dg) dg.inn.push([k, batting === 'A' ? 1 : 0, I.score, I.wk, I.legal, ['allout', 'declared', 'target', 'time', 'overs'].indexOf(I.end),
                              target === null ? -1 : target, agg[batting] - agg[fielding], b0]);
         var snap = snapshot(I, C.sides[batting].nw);

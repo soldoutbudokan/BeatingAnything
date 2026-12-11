@@ -14,7 +14,7 @@ import pandas as pd
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, PEOPLE, REF, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
                                 RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, SUBTYPES, TYPES6)
-from models.intl.fit import XF_LEVELS, build_design, load
+from models.intl.fit import XF_LEVELS, build_design, load, step_defs
 from models.intl.prep import age_bucket, xfmt_current
 
 C = {c: i for i, c in enumerate(CLASSES)}
@@ -25,6 +25,10 @@ BOWL_BLOCKS = ["bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bowl_away", "bowl_r
                "bowl_xf", "sub", "sub_lhb", "sub_ph", "bat_spin", "bat_type", "venue_spin", "comp_spin", "cs_spin",
                "gs_spin", "mo_spin", "spell"]
 ENV_BLOCKS = ["comp", "comp_spin", "comp_ph", "cs", "cs_spin", "venue", "venue_late", "venue_spin"]
+# optional blocks (models/intl/fit.py): player recent shifts and team x year walks go with the player; named
+# steps go with the batting or bowling team, or with the host's environment
+BAT_BLOCKS += ["bat_recent", "ts_bat"]
+BOWL_BLOCKS += ["bowl_recent", "ts_bowl"]
 REF_ROWS = 40000
 
 
@@ -52,6 +56,32 @@ class Model:
         self.blocks = m["blocks"]
         self.idx = m["idx"]
         self.pos = {k: {v: i for i, v in enumerate(self.idx[k])} for k in ("bat", "bowl", "venues", "comps", "comp_seasons", "years", "teams")}
+        sd = step_defs() if any(b.startswith("step_") for b in self.blocks) else {}
+        self.steps = {b: sd[b[5:]] for b in self.blocks if b.startswith("step_")}
+
+    def ha(self):
+        """Home edge (edge, edge_spin) at the forecast date: the fixed term, or the last fitted year of the walk."""
+        if "ha_y" in self.blocks:
+            return self.blk("ha_y")[-2:]
+        return self.blk("ha")
+
+    def team_terms(self, side):
+        """Team-level logit shifts at the forecast date for side 'bat' or 'bowl': named team steps (open-ended,
+        so on at any date after the fit) plus the team x year walk at its last fitted year. {team: 11-vector}."""
+        out = {t: np.zeros(K) for t in self.idx["teams"]}
+        for b, s in self.steps.items():
+            if s["kind"] == side and s["who"] in out:
+                out[s["who"]] = out[s["who"]] + self.blk(b)[0]
+        ts = self.blk("ts_" + side)
+        if ts is not None:
+            ny = len(self.idx["years"])
+            for t, i in self.pos["teams"].items():
+                out[t] = out[t] + ts[i * ny + ny - 1]
+        return out
+
+    def block_names(self, side):
+        """Step blocks that belong with the batting side, bowling side or environment ('host')."""
+        return [b for b, s in self.steps.items() if s["kind"] == side]
 
     def blk(self, name, sd=False):
         if name not in self.blocks:
@@ -89,6 +119,10 @@ class Model:
                 k = self.pos["comp_seasons"][season]
                 allv += self.blk("cs")[k]
                 spin += self.blk("cs_spin")[k]
+            for b in self.block_names("host"):   # host steps are open-ended: on at any date after the fit
+                if self.steps[b]["who"] == country:
+                    allv += self.blk(b)[0]
+                    spin += self.blk(b)[1]
         return {"all": allv, "spin": spin, "ph": [ph0, z, ph2], "season": season}
 
 
@@ -171,12 +205,15 @@ def folded_players(M, f, styles, proj_date):
     role = c["role"].fillna(3).astype(int).to_numpy()
     ti = c["team"].map(M.pos["teams"]).fillna(-1).astype(int).to_numpy()
     team_b = np.where((ti >= 0)[:, None], M.blk("bat_team")[np.maximum(ti, 0)], 0.0)
+    tt = M.team_terms("bat")
+    team_b = team_b + np.array([tt.get(t, np.zeros(K)) for t in c["team"].astype(str)])
     prior = (M.blk("bat_role")[role] + M.blk("bat_exp")[role * ne + c["exp"].fillna(0).astype(int).to_numpy()]
              + M.blk("bat_age")[c["age_b"].fillna(na - 1).astype(int).to_numpy()] + team_b
              + xf_term(M.blk("bat_xf"), c["xb"].fillna(0), c["xa"].fillna(0.0), c["xo"].fillna(0.0)))
     fb = inact(ids)[:, None]
     nbat = len(ids)
-    BAT = {"b": M.blk("bat") * fb + prior, "pp": M.blk("bat_pp") * fb, "de": M.blk("bat_death") * fb,
+    rb_ = M.blk("bat_recent")
+    BAT = {"b": (M.blk("bat") + (0 if rb_ is None else rb_)) * fb + prior, "pp": M.blk("bat_pp") * fb, "de": M.blk("bat_death") * fb,
            "sp": M.blk("bat_spin") * fb, "ea": M.blk("bat_early") * fb, "aw": M.blk("bat_away") * fb,
            "ty": M.blk("bat_type").reshape(nbat, len(TYPES6), K) * fb[:, :, None], "prior": prior, "inact": fb[:, 0],
            "role": role, "team": c["team"].to_numpy(), "lhb": styles["bat_hand"].reindex(ids).eq("L").to_numpy(),
@@ -189,11 +226,14 @@ def folded_players(M, f, styles, proj_date):
     role = c["role"].fillna(pd.Series(spin.astype(int) * 3, index=ids)).astype(int).to_numpy()
     ti = c["team"].map(M.pos["teams"]).fillna(-1).astype(int).to_numpy()
     team_w = np.where((ti >= 0)[:, None], M.blk("bowl_team")[np.maximum(ti, 0)], 0.0)
+    tt = M.team_terms("bowl")
+    team_w = team_w + np.array([tt.get(t, np.zeros(K)) for t in c["team"].astype(str)])
     prior = (M.blk("bowl_role")[role] + M.blk("bowl_exp")[role * ne + c["exp"].fillna(0).astype(int).to_numpy()]
              + M.blk("bowl_age")[spin.astype(int) * na + c["age_b"].fillna(na - 1).astype(int).to_numpy()] + team_w
              + xf_term(M.blk("bowl_xf"), c["xb"].fillna(0), c["xa"].fillna(0.0), c["xo"].fillna(0.0)))
     fw = inact(ids)[:, None]
-    BOWL = {"b": M.blk("bowl") * fw + prior, "pp": M.blk("bowl_pp") * fw, "de": M.blk("bowl_death") * fw,
+    rw_ = M.blk("bowl_recent")
+    BOWL = {"b": (M.blk("bowl") + (0 if rw_ is None else rw_)) * fw + prior, "pp": M.blk("bowl_pp") * fw, "de": M.blk("bowl_death") * fw,
             "lh": M.blk("bowl_lhb") * fw, "aw": M.blk("bowl_away") * fw, "prior": prior, "inact": fw[:, 0], "role": role,
             "team": c["team"].to_numpy(), "spin": spin, "opm": c["opm"].to_numpy(), "cov": c,
             "sub": styles["bowl_subtype"].reindex(ids).fillna("pace_U").map({s: i for i, s in enumerate(SUBTYPES)}).to_numpy()}
@@ -220,13 +260,15 @@ class Ref:
         D, X = build_design(f, M.idx, fmt, M.lam)
         X = X.tocsc()
         self.eta = np.asarray(X @ M.W)
-        cb, cw = M.cols(BAT_BLOCKS), M.cols(BOWL_BLOCKS)
-        ha_o = M.blocks["ha"][0]
-        signed = len(M.blocks["ha"][1]) == 2   # Tests: one signed home edge (+ its spin part); ODIs: four columns
-        cw = np.concatenate([cw, [ha_o + 1] if signed else [ha_o + 2, ha_o + 3]])
+        cb, cw = M.cols(BAT_BLOCKS + M.block_names("bat")), M.cols(BOWL_BLOCKS + M.block_names("bowl"))
+        hy = "ha_y" in M.blocks
+        ha_o, ha_n = M.blocks["ha_y" if hy else "ha"][0], len(M.blocks["ha_y" if hy else "ha"][1])
+        signed = hy or ha_n == 2   # Tests: one signed home edge (+ its spin part), or one pair per year; ODIs: four columns
+        cw = np.concatenate([cw, np.arange(ha_o + 1, ha_o + ha_n, 2) if signed else [ha_o + 2, ha_o + 3],
+                             [M.blocks[b][0] + 1 for b in M.block_names("host")]]).astype(np.int64)
         self.eta_nobat = self.eta - np.asarray(X[:, cb] @ M.W[cb])
         self.eta_nobowl = self.eta - np.asarray(X[:, cw] @ M.W[cw])
-        ce = M.cols(ENV_BLOCKS)
+        ce = M.cols(ENV_BLOCKS + M.block_names("host"))
         self.eta_noenv = self.eta - np.asarray(X[:, ce] @ M.W[ce])
         self.ph = f["phase"].to_numpy()
         self.early = f["bf_before"].to_numpy() < fmt.early_bf
@@ -247,12 +289,16 @@ class Ref:
         self.yi = f["year"].astype(str).map(M.pos["years"]).fillna(-1).astype(int).to_numpy()
         z = lambda a, i: np.where((i >= 0)[:, None], a[np.maximum(i, 0)], 0.0)
         self._z = z
+        edge = (f["bat_home"].to_numpy().astype(float) - f["bowl_home"].to_numpy())[:, None]
+        ha_spin = (z(M.blk("ha_y")[1::2], self.yi) * edge if hy else M.blk("ha")[1] * edge if signed
+                   else M.blk("ha")[2] * f["bat_home"].to_numpy()[:, None] + M.blk("ha")[3] * f["bowl_home"].to_numpy()[:, None])
+        for b in M.block_names("host"):   # host steps on spin balls go with a spinner swapped in
+            s_ = M.steps[b]
+            ha_spin = ha_spin + ((f["country"].astype(str) == s_["who"]) & (f["date"] >= s_["date"])).to_numpy()[:, None] * M.blk(b)[1]
         # row terms that involve the *other* player of the delivery (raw fitted coefficients)
         self.lterm = M.blk("sub_lhb")[self.sub] + z(M.blk("bowl_lhb"), self.wi)
         self.spterm = (z(M.blk("bat_spin"), self.bi) + z(M.blk("venue_spin"), self.vi) + z(M.blk("comp_spin"), self.ci)
-                       + z(M.blk("cs_spin"), self.csi) + z(M.blk("gs_spin"), self.yi)
-                       + (M.blk("ha")[1] * (f["bat_home"].to_numpy().astype(float) - f["bowl_home"].to_numpy())[:, None] if signed
-                          else M.blk("ha")[2] * f["bat_home"].to_numpy()[:, None] + M.blk("ha")[3] * f["bowl_home"].to_numpy()[:, None]))
+                       + z(M.blk("cs_spin"), self.csi) + z(M.blk("gs_spin"), self.yi) + ha_spin)
         if fmt.key == "test":
             self.spterm = self.spterm + M.blk("mo_spin")[f["mo_b"].to_numpy()]
             self.spell_b = f["spell_b"].to_numpy()
@@ -810,7 +856,8 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
     for _, r in venues.iterrows():
         i = M.pos["venues"][r["venue"]]
         ven[r["venue"]] = {"base": r3(VB[i]), "late": r3(VL[i]), "spin": r3(VS[i]), "country": r["country"]}
-    ha = M.blk("ha")
+    ha = M.ha()
+    tb_, tw_ = M.team_terms("bat"), M.team_terms("bowl")
     params = {
         "version": 1, "fmt": key, "classes": CLASSES, "ref_class": REF, "n_inn": ni, "max_overs": fmt.max_overs,
         "max_bowler_overs": fmt.max_bowler_overs, "over_edges": list(fmt.over_edges), "n_ovb": nb,
@@ -824,7 +871,8 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
         "env": env, "venues": ven, "venue_neutral": {"base": z, "late": z, "spin": z, "country": None},
         "batters": bats, "bowlers": bowls,
         "batter_priors": {r: r3(v) for r, v in pri_b.items()}, "bowler_priors": {r: r3(v) for r, v in pri_w.items()},
-        "team_prior": {t: {"bat": r3(M.blk("bat_team")[i]), "bowl": r3(M.blk("bowl_team")[i])} for t, i in M.pos["teams"].items()},
+        "team_prior": {t: {"bat": r3(M.blk("bat_team")[i] + tb_[t]), "bowl": r3(M.blk("bowl_team")[i] + tw_[t])}
+                       for t, i in M.pos["teams"].items()},
         "extras": ex,
         "shock": {"dir_r": r3(shock["dir_r"], 4), "dir_w": r3(shock["dir_w"], 4), "L_match": r3(shock["L_match"], 4),
                   "L_inn": r3(shock["L_inn"], 4)},

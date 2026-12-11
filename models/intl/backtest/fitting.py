@@ -18,7 +18,7 @@ from scipy.optimize import minimize
 
 from models.intl.backtest import folds, variants
 from models.intl.backtest.warm import warm_start
-from models.intl.fit import KM, RWFitter, build_design, indices, load, weights
+from models.intl.fit import KM, RWFitter, build_design, fit_idx, load, weights
 
 SCRATCH = Path("/tmp/claude-0/s/150086931710/scratchpad/wf")
 
@@ -68,7 +68,7 @@ def fit_fold(variant, fold, spec=None, warm="default", maxiter=None, tol=1e-9, t
         f = load("test")
         assert f["date"].max() < folds.cut_of(fold), "fold data reaches past the cut-off"
         ref = f["date"].max()
-        idx = indices(f)
+        idx = fit_idx(f, lam, ref)   # labels (plus the player-recent window start when those blocks are on)
         w = weights(f["date"], ref, H)
         keep = w > 0.01
         fk = f[keep].reset_index(drop=True)

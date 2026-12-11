@@ -55,3 +55,92 @@ class SimOptions(unittest.TestCase):
         self.assertTrue(set(inn[:, 0]) <= {1, 2, 3, 4})
         self.assertAlmostEqual(r["summary"]["match_runs"], inn[:, 2].sum() / 50)
         self.assertEqual(int(mt[:, 1].sum()), int(inn[:, 4].sum()))   # every legal ball belongs to an innings
+
+
+# %% shock sizing from held-out residuals
+def synthetic_resid(n_match=60, sd=(0.15, 0.3, 0.2), balls=200, seed=0):
+    """Per-ball held-out rows for the eight folds with known scoring-axis shocks (match, side, innings SD)."""
+    from models.intl.backtest import folds
+    rng = np.random.default_rng(seed)
+    out = {}
+    for fi, f in enumerate(folds.FOLDS):
+        lo, _ = folds.window(f)
+        rows = []
+        for m in range(n_match):
+            zm, zs = rng.normal(0, sd[0]), {t: rng.normal(0, sd[1]) for t in ("India", "England")}
+            for inn, t in enumerate(("India", "England", "India", "England"), 1):
+                z = zm + zs[t] + rng.normal(0, sd[2])
+                rows.append(pd.DataFrame({"match_id": f"{f}-{m}", "date": lo + pd.Timedelta(days=m % 150), "inn": inn, "bat_team": t,
+                                          "bowl_team": "England" if t == "India" else "India", "country": "India", "venue": "v",
+                                          "runs_total": 0.5 + 0.5 * z + rng.normal(0, 1, balls), "xr": 0.5, "vr": 1.0,
+                                          "w": 0.02 + rng.normal(0, 0.14, balls), "xw": 0.02, "vw": 0.0196, "vrw": 0.0,
+                                          "g_rr": 0.5, "g_wr": 0.0, "g_rw": 0.0, "g_ww": 0.02, "legal": True}))
+        out[f] = pd.concat(rows, ignore_index=True)
+    return out
+
+
+class Sizing(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        from pathlib import Path
+        from models.intl.backtest import folds
+        cls.td = tempfile.TemporaryDirectory()
+        cls.base = Path(cls.td.name)
+        for f, d in synthetic_resid().items():
+            p = folds.fold_dir("synth", f, cls.base)
+            p.mkdir(parents=True)
+            d.to_parquet(p / "resid.parquet", index=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.td.cleanup()
+
+    def test_training_folds_never_include_the_scored_fold(self):
+        from models.intl.backtest import folds
+        from models.intl.uncertainty import sizing
+        for f in folds.FOLDS:
+            self.assertNotIn(f, sizing.training_folds(f, "lofo"))
+            strict = sizing.training_folds(f, "strict")
+            self.assertTrue(all(folds.window(g)[1] <= folds.cut_of(f) for g in strict))
+        self.assertEqual(sizing.training_folds(folds.FOLDS[0], "strict"), [])
+        self.assertEqual(sizing.training_folds(folds.FOLDS[-1], "strict"), folds.FOLDS[:-1])
+
+    def test_pooled_moments_equal_one_pass(self):
+        from models.intl.conditions.shocks import moments, sizes
+        from models.intl.uncertainty import sizing
+        gs = [sizing.fold_innings("synth", f, self.base) for f in ("h2023a", "f2023", "h2024a")]
+        a, b = sizes(sizing.pool([moments(g) for g in gs])), sizes(moments(pd.concat(gs)))
+        for k in a:
+            np.testing.assert_allclose(a[k], b[k], atol=1e-12)
+
+    def test_recovers_known_sizes(self):
+        from models.intl.uncertainty import sizing
+        s = sizing.fold_sizes("synth", "h2026b", "lofo", self.base)["S"]
+        for k, true in zip(("match", "side", "inn"), (0.15, 0.3, 0.2)):
+            self.assertAlmostEqual(np.sqrt(s[k][0, 0]), true, delta=0.35 * true)
+
+    def test_edit(self):
+        from models.intl.uncertainty import sizing
+        sp = {"shock": {"L_match": [[0.05, 0], [0, 0.02]], "L_inn": [[0.1, 0], [0, 0.05]]}}
+        e = sizing.make_edit("synth", "strict", base=self.base)
+        first = e(json_copy(sp), "h2023a")
+        self.assertEqual(first, sp)                       # strict, first fold: in-sample sizes kept, no side shock
+        later = e(json_copy(sp), "h2025a")
+        self.assertIn("L_side", later["shock"])
+        L = np.array(later["shock"]["L_side"])
+        self.assertAlmostEqual(L[0, 0], sizing.chol(sizing.fold_sizes("synth", "h2025a", "strict", self.base)["S"]["side"])[0][0])
+
+    def test_chol(self):
+        from models.intl.uncertainty import sizing
+        S = np.array([[0.04, 0.01], [0.01, 0.0025]])     # rank one
+        L = np.array(sizing.chol(S))
+        np.testing.assert_allclose(L @ L.T, S, atol=1e-5)
+        S = np.array([[0.04, 0.01], [0.01, 0.09]])
+        L = np.array(sizing.chol(S))
+        np.testing.assert_allclose(L @ L.T, S, atol=1e-5)
+
+
+def json_copy(x):
+    import json
+    return json.loads(json.dumps(x))

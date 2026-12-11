@@ -25,6 +25,38 @@ VARIANTS = {
 }
 
 
+# %% stream 8: memory and breaks (reports/cricket-test-memory-breaks-2026-12-11.md)
+# Screen folds, named before any fit: f2023, h2024a, h2025a. The other five folds are scored only for finalists.
+SCREEN_FOLDS = ["f2023", "h2024a", "h2025a"]
+PLAYER_KEYS = ("bat", "bat_split", "bat_type", "bowl", "bowl_split")
+# effective-sample ratio of a half-life against 14 years (sum of row weights at the h2025a cut-off): the penalties
+# that keep the prior's weight against the data when the half-life is cut
+EFF = {3.0: 0.32, 5.0: 0.52, 8.0: 0.74}
+
+
+def rescaled(H, keys=PLAYER_KEYS + ("rw", "cs")):
+    """Penalty overrides that scale the player ridges and the host-season walk by the effective-sample ratio."""
+    return {k: round(BASE_LAM[k] * EFF[H], 1) for k in keys}
+
+
+def _v(note, half_life=None, warm="baseline", **lam):
+    out = {"note": note, "warm": warm, "lam": lam, "maxiter": 300}   # warm fits are within ~1 nat of converged by 300
+    if half_life:
+        out["half_life"] = half_life
+    return out
+
+
+VARIANTS.update({
+    # B. memory
+    "hl8": _v("half-life 8 years, penalties as adopted", 8.0),
+    "hl5": _v("half-life 5 years, penalties as adopted", 5.0),
+    "hl5_s": _v("half-life 5 years; player ridges and host-season walk scaled by 0.52", 5.0, **rescaled(5.0)),
+    "hl3_s": _v("half-life 3 years; player ridges and host-season walk scaled by 0.32", 3.0, **rescaled(3.0)),
+    "recent3": _v("half-life 14 plus a player shift over the last 3 years (a second, shorter memory for players)",
+                  bat_recent=40.0, bowl_recent=100.0, recent_yrs=3.0),
+})
+
+
 # %% resolve
 def get(name, spec=None):
     """The spec of a named variant (or the one given), as a plain dict."""

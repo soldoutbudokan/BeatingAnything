@@ -8,6 +8,8 @@ phase, the home side as A, and role priors for players the fold has no rating fo
 
 A simulator variant is a function edit(sim_params, fold) that changes the parameters in place (or returns new
 ones) and/or another sim_cli.js; its results are saved as sim_<name>.parquet next to the fold's fit.
+A per-match hook job_edit(job, row, fold) (--job-edit) may change each job's opts (team offsets, home scale) in
+place or return a new job; row is the match's facts (a dict, with "variant"). Both runs of a match get the call.
 """
 # %% imports
 import json
@@ -135,9 +137,18 @@ def collect(rows, res):
 
 
 # %% run a fold
-def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months=folds.MONTHS, base=None, procs=3, force=False):
-    """Simulate a fold's held-out Tests with the variant's sim parameters (edited by `edit` if given) and the
-    given simulator CLI. Writes and returns <variant>/<fold>/sim_<name>.parquet."""
+def apply_job_edit(jobs, rows, fold, job_edit, variant=None):
+    """Call job_edit(job, row, fold) on every job (pre-toss and toss-known runs of a match get the same row)."""
+    if job_edit is None:
+        return jobs
+    by = {r["match_id"]: dict(r, variant=variant) for r in rows.to_dict("records")}
+    return [job_edit(j, by[j["id"].split("|")[0]], fold) or j for j in jobs]
+
+
+def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months=folds.MONTHS, base=None, procs=3, force=False,
+                  job_edit=None):
+    """Simulate a fold's held-out Tests with the variant's sim parameters (edited by `edit` if given), per-match
+    options (job_edit) and the given simulator CLI. Writes and returns <variant>/<fold>/sim_<name>.parquet."""
     d = folds.fold_dir(variant, fold, base)
     out = d / f"sim_{name}.parquet"
     if out.exists() and not force:
@@ -151,6 +162,7 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
     lo, hi = folds.window(fold, months)
     m, f, styles = held_out(lo, hi)
     jobs, rows = build_jobs(sp, m, f, styles, fold, n)
+    jobs = apply_job_edit(jobs, rows, fold, job_edit, variant)
     rows = collect(rows, run_jobs(sp_path, jobs, Path(cli), procs))
     rows["variant"], rows["sim"] = variant, name
     rows.to_parquet(out, index=False)
