@@ -1,0 +1,97 @@
+# Test cricket model: plan to get from "loses to Elo" to "tested against the market"
+
+Written December 11, 2026. This is the working brief for the Test model in `models/intl/`. Every agent on this
+work reads it first.
+
+## Goal
+
+Price Test matches as well as the market, then better. The yardsticks, in order: a coin, a results-only Elo,
+the market's closing price. The model has to clear each before the next means anything.
+
+## Where the model stands
+
+Walk-forward backtest, eight half-year cut-offs from January 2023, every Test to November 2026, real XIs. The
+model is refitted on data before each cut-off and never sees the matches it prices.
+
+| 153 Tests, 136 decided | Model | Elo | Coin |
+|---|---|---|---|
+| Two-way log loss (winner, draws left out) | 0.706 | 0.607 | 0.693 |
+| Favourite quoted / won | 75.5% / 64.0% | 72.8% / 69.1% | |
+| Home side quoted / won | 59.5% / 51.6% | | |
+| Draws quoted / actual | 5.4% / 11.1% | | |
+
+In a blend, Elo takes weight 0.86 and the model −0.10 (±0.20). On matches the model was fitted to it scores
+0.558, so its match-level skill does not carry to unseen matches.
+
+Known faults:
+
+1. **Too sure.** Simulator shocks are sized in sample and there is no shock per side. Sizing them on held-out
+   matches and adding a batting-side shock moves 0.706 to 0.666.
+2. **One fixed home edge.** The model expects home sides to make 18% more runs per wicket; held-out Tests since
+   2023 show 9%. The raw edge was 36% in 2017-20, 21% in 2021-22, 4-13% since.
+3. **Team strength moves too slowly.** South Africa's batting went from 21.7 to 36.1 runs per wicket between
+   consecutive two-year spans; the model went from 25.6 to 31.0. Ratings carry a 14-year half-life.
+4. **Drift is assumed smooth.** Season and country terms are Gaussian random walks with a stiff penalty (3000).
+   Real changes come in jumps: a new ball, a rule, a coach, a board deciding to prepare turning pitches.
+5. **Conditions shocks are the same everywhere.** Time lost and pitch variance differ by ground and month.
+6. **Settings were chosen on per-ball log loss**, which barely depends on who is playing: removing every player
+   term costs 0.26%. The 14-year half-life won by 0.0003.
+7. **Stale XIs.** Before ESPN posts an XI the model reuses the last one, injured players included.
+8. **No market comparison exists.**
+
+Ruled out: a fitting or convergence fault, a pipeline fault, a bias toward fast scorers, player dismissal form
+carrying forward, thin-record players being badly underrated.
+
+## How changes are judged
+
+* **Primary: held-out outcome loss.** Match winner (two-way log loss), result with the draw (three-way), and
+  first-innings totals. Walk-forward on the same eight folds. Baseline to beat: 0.706; target: under Elo's 0.607.
+* **Market.** On every match with a usable pre-match price: model against the price, log loss and return after
+  costs. This becomes the primary measure once enough priced matches exist.
+* **Per-ball log loss is a sanity check.** A change must not make it clearly worse. It no longer picks settings.
+* **No tuning on the scored matches.** 136 decided Tests is a small sample. Any setting picked on outcome loss
+  is picked on the other folds and scored on the one left out. Report that number, not the in-sample best.
+* **Declare the test first.** Write down what is being tested and what would count as a pass before running it.
+  Report failures and nulls as plainly as wins.
+
+## Work
+
+### Wave 1: foundations (parallel, each owns its own files)
+
+| # | Stream | Owns | Done when |
+|---|---|---|---|
+| 1 | Backtest harness | `models/intl/backtest/` | One command reproduces the table above from fold fits; scores any variant; Elo and market benchmarks built in |
+| 2 | Market prices | `models/intl/market/` | Historical Test match prices from Kalshi, Polymarket and OddsPapi (Pinnacle, Betfair Exchange) captured raw, normalised to a no-vig pre-match price per match, with a coverage report |
+| 3 | Breaks: reports and tests | `models/intl/breaks/`, `reports/` | A dated list of rule, ball, pitch-policy and team-regime changes with sources; each tested on the ball data; a spec for the ones that hold |
+| 4 | Time and conditions by ground | `models/intl/conditions/` | Overs available and shock size by ground and month, tested out of sample against the current by-country version |
+| 5 | Squads | `models/intl/schedule.py` | Pre-XI lineups drawn from the announced squad; unavailable players never picked |
+
+### Wave 2: model changes (after the harness lands; each scored on outcome loss)
+
+| # | Stream | Notes |
+|---|---|---|
+| 6 | Simulator uncertainty | Batting-side shock; all shocks sized out of sample; sizes and time lost by ground from stream 4 |
+| 7 | Team strength and home edge | A results signal: team strength that moves at the speed results justify; home edge that varies by era |
+| 8 | Memory and breaks in the ball model | Half-life and penalties re-chosen on outcome loss; heavy-tailed walks or step terms at the breaks stream 3 confirms; team-by-season terms |
+| 9 | Market scoring | Join stream 2 prices to backtest forecasts; log loss and return after costs |
+| 10 | Integration | Rebuild the published model, method page, diagnostics and tests |
+
+## Rules for everyone on this
+
+* Nothing looks ahead. A forecast for a match uses only what was known before it started.
+* Do not edit the published exports under `docs/models/*/data/` or the workbook pages until integration.
+* `docs/models/cricket/sim.js` runs in the browser and the twice-daily schedule job. New parameters must be
+  optional with defaults that reproduce today's behaviour.
+* Python scripts are split into `# %%` sections. Tests go in `tests/` and run under `python -m unittest`.
+* Four cores. One heavy model fit at a time (a fit takes about 14 minutes on three cores). Re-simulation and
+  residual work are light. Reuse cached fold fits before refitting.
+* Raw market and weather responses are saved verbatim with their fetch time. API keys are never written to disk
+  or logs.
+* Agents do not commit. The lead reviews and commits.
+
+## Open items for the owner
+
+* Free price history is short: OddsPapi starts January 2026, prediction markets list few Tests. A paid archive
+  (The Odds API from 2020, or Betfair's historical data) would give several hundred priced Tests.
+* Rain history and forecasts come from Open-Meteo (`archive-api.open-meteo.com`, `api.open-meteo.com`), allowed
+  in the environment on December 11.
