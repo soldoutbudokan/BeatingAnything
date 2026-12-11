@@ -92,3 +92,9 @@ if __name__ == "__main__":
     for mode in ("lofo", "strict"):
         for f in folds.FOLDS:
             print(mode, f, calib_for(v, f, mode))
+
+
+def edit_fix_all(sp, fold):
+    """Unrated-bowler subtypes, held-out shock sizes and the wickets-fallen offsets, all leave one fold out."""
+    from models.intl.uncertainty import unrated
+    return make_edit(os.environ.get("UNC_VARIANT", "baseline"), "lofo")(unrated.edit(sp, fold), fold)

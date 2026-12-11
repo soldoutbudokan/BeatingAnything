@@ -59,3 +59,22 @@ def edit_all(sp, fold):
 def edit_all_strict(sp, fold):
     from models.intl.uncertainty import sizing
     return sizing.make_edit(os.environ.get("UNC_VARIANT", "baseline"), "strict")(edit(sp, fold), fold)
+
+
+# %% per player: the bowler's own subtype (harness --job-edit)
+_STYLES = {}
+
+
+def job_edit_sub(job, row, fold):
+    """Give every unrated bowler in a job his own known bowling subtype (team.roles[id].sub), from the player
+    styles table copied into the fold's data (a bowler's style is known before the match). Use with --job-edit;
+    bowlers with no known subtype fall back to sub_unrated or the unknown type."""
+    if fold not in _STYLES:
+        s = pd.read_parquet(folds.data_dir(fold, "test") / "styles.parquet")
+        _STYLES[fold] = s["bowl_subtype"].astype(str).to_dict()
+    st = _STYLES[fold]
+    for side in ("A", "B"):
+        for pid, r in (job[side].get("roles") or {}).items():
+            if "bowl" in r and st.get(pid) in GROUPS["pace"] + GROUPS["spin"]:
+                r["sub"] = st[pid]
+    return job
