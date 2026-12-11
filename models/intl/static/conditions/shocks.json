@@ -1,0 +1,205 @@
+{
+ "what": "Conditions shocks sized on held-out Tests (eight walk-forward folds, six months after each cut-off, 153 matches, 567 innings). Log-odds on the scoring and wicket axes.",
+ "recommended": {
+  "L_match": [
+   [
+    0.0948,
+    0.0
+   ],
+   [
+    0.0951,
+    0.0787
+   ]
+  ],
+  "L_side": [
+   [
+    0.0926,
+    0.0
+   ],
+   [
+    0.2009,
+    0.1015
+   ]
+  ],
+  "L_inn": [
+   [
+    0.1718,
+    0.0
+   ],
+   [
+    -0.0224,
+    0.0
+   ]
+  ]
+ },
+ "sd": {
+  "match_r": 0.0948,
+  "match_w": 0.1234,
+  "side_r": 0.0926,
+  "side_w": 0.2251,
+  "inn_r": 0.1718,
+  "inn_w": 0.0224
+ },
+ "cov": {
+  "match": [
+   [
+    0.00898,
+    0.00901
+   ],
+   [
+    0.00901,
+    0.01524
+   ]
+  ],
+  "side": [
+   [
+    0.00858,
+    0.01861
+   ],
+   [
+    0.01861,
+    0.05067
+   ]
+  ],
+  "inn": [
+   [
+    0.02952,
+    -0.00386
+   ],
+   [
+    -0.00386,
+    0.0005
+   ]
+  ]
+ },
+ "size_test_country_vs_pooled": {
+  "group_minus_pooled": {
+   "total": -0.81,
+   "se": 2.08,
+   "folds_better": 4
+  },
+  "published_minus_pooled": {
+   "total": -96.1,
+   "se": 19.92,
+   "folds_better": 1
+  },
+  "none_minus_pooled": {
+   "total": -469.85,
+   "se": 62.46,
+   "folds_better": 0
+  }
+ },
+ "by_country_raw_not_recommended": {
+  "Australia": {
+   "matches": 18,
+   "match_r": 0.024,
+   "match_w": 0.034,
+   "side_r": 0.111,
+   "side_w": 0.282,
+   "inn_r": 0.178,
+   "inn_w": 0.043
+  },
+  "Bangladesh": {
+   "matches": 15,
+   "match_r": 0.101,
+   "match_w": 0.098,
+   "side_r": 0.04,
+   "side_w": 0.033,
+   "inn_r": 0.145,
+   "inn_w": 0.024
+  },
+  "England": {
+   "matches": 26,
+   "match_r": 0.095,
+   "match_w": 0.122,
+   "side_r": 0.137,
+   "side_w": 0.153,
+   "inn_r": 0.161,
+   "inn_w": 0.016
+  },
+  "India": {
+   "matches": 18,
+   "match_r": 0.107,
+   "match_w": 0.108,
+   "side_r": 0.09,
+   "side_w": 0.409,
+   "inn_r": 0.168,
+   "inn_w": 0.012
+  },
+  "Ireland": {
+   "matches": 2,
+   "match_r": 0.205,
+   "match_w": 0.282,
+   "side_r": 0.276,
+   "side_w": 0.151,
+   "inn_r": 0.0,
+   "inn_w": 0.0
+  },
+  "New Zealand": {
+   "matches": 16,
+   "match_r": 0.133,
+   "match_w": 0.289,
+   "side_r": 0.22,
+   "side_w": 0.114,
+   "inn_r": 0.16,
+   "inn_w": 0.199
+  },
+  "Pakistan": {
+   "matches": 12,
+   "match_r": 0.099,
+   "match_w": 0.058,
+   "side_r": 0.061,
+   "side_w": 0.34,
+   "inn_r": 0.072,
+   "inn_w": 0.001
+  },
+  "South Africa": {
+   "matches": 13,
+   "match_r": 0.114,
+   "match_w": 0.208,
+   "side_r": 0.0,
+   "side_w": 0.0,
+   "inn_r": 0.26,
+   "inn_w": 0.314
+  },
+  "Sri Lanka": {
+   "matches": 12,
+   "match_r": 0.054,
+   "match_w": 0.004,
+   "side_r": 0.055,
+   "side_w": 0.344,
+   "inn_r": 0.23,
+   "inn_w": 0.081
+  },
+  "West Indies": {
+   "matches": 13,
+   "match_r": 0.095,
+   "match_w": 0.005,
+   "side_r": 0.137,
+   "side_w": 0.261,
+   "inn_r": 0.123,
+   "inn_w": 0.019
+  },
+  "Zimbabwe": {
+   "matches": 8,
+   "match_r": 0.162,
+   "match_w": 0.017,
+   "side_r": 0.02,
+   "side_w": 0.365,
+   "inn_r": 0.288,
+   "inn_w": 0.008
+  }
+ },
+ "shape": {
+  "match_level": "skewness and kurtosis inside the normal band",
+  "innings_level": "right-skewed and fat-tailed (outside the normal band); no simple alternative beat the normal out of fold",
+  "match_scale_mixture_not_recommended": {
+   "p": 0.13,
+   "lambda": 2.3,
+   "base_var_scale": 0.86,
+   "gain_loglik": 15.05,
+   "se": 8.6,
+   "folds_better": 6
+  }
+ }
+}
