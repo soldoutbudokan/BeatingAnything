@@ -87,7 +87,7 @@ def main():
                                      spread=("spread", "median"), overround=("overround", "median"),
                                      liquidity=("liquidity", "median"), volume_total=("volume_total", "median"))))
     print("\nliquidity: kalshi = contracts traded in the captured window (from 25 hours or more before the start) up to the price time; pinnacle = max stake at the price; "
-          "betfair = size at the best back price (smaller side)")
+          "betfair = size at the best back price (smaller side); polymarket = event volume in USD over its whole life")
 
     print("\n## Agreement at the close: mean absolute gap in the two-way price, matches priced by both\n")
     w = c.pivot_table(index="match_id", columns="source", values="p_team1_two_way")

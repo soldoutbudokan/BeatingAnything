@@ -69,6 +69,14 @@ class ThreeWay(unittest.TestCase):
         m = market("betfair", "two_sides_no_draw", {"a": leg([(1, 1 / 1.33)]), "b": leg([(1, 1 / 1.33)])})
         self.assertIsNone(price(m, START))
 
+    def test_legs_that_do_not_sum_to_one_are_not_a_price(self):
+        dead = market("polymarket", "three_binary", {"a": leg([(2, 0.505)]), "b": leg([(2, 0.495)]), "d": leg([(2, 0.505)])})
+        self.assertIsNone(price(dead, START))                       # three midpoints of 0.50: no book, sum 1.505
+        thin = market("polymarket", "three_binary", {"a": leg([(2, 0.225)]), "b": leg([(2, 0.34)]), "d": leg([(2, 0.125)])})
+        self.assertIsNone(price(thin, START))                       # sum 0.69
+        wide = market("kalshi", "three_binary", {"a": leg([(2, 0.755)]), "b": leg([(2, 0.235)]), "d": leg([(2, 0.085)])})
+        self.assertAlmostEqual(price(wide, START)["overround"], 0.075)   # a wide but real book is kept
+
 
 @unittest.skipIf(price is None, "model dependencies not installed")
 class Staleness(unittest.TestCase):

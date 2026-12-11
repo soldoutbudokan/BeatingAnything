@@ -45,6 +45,9 @@ STATES = {"close": timedelta(0), "h24": timedelta(hours=-24)}
 MAX_STALE = {"kalshi": timedelta(hours=24), "pinnacle": timedelta(hours=48), "betfair": timedelta(hours=12),
              "polymarket": timedelta(hours=12)}
 IMPLIED_AB = (0.45, 1.06)           # sane range for 1/odds_1 + 1/odds_2 when the draw is not quoted
+# legs of a market that pays 1 in total must sum to within this of 1. Outside it the legs come from dead or
+# forming books (three midpoints of 0.50, say) and rescaling them would invent a price
+MAX_INCOHERENT = 0.10
 COLS = ["match_id", "source", "state", "market_id", "structure", "team1", "team2", "start", "price_ts", "age_min",
         "p_team1", "p_team2", "p_draw", "p_team1_two_way", "p_team1_half", "raw_team1", "raw_team2", "raw_draw",
         "overround", "spread", "liquidity",
@@ -202,6 +205,8 @@ def price(m, when, max_stale=None):
         return None
     raw = {k: float(r["price"]) for k, r in rows.items()}
     total = sum(raw.values())
+    if m["structure"] in ("three_binary", "two_way_half") and abs(total - 1) > MAX_INCOHERENT:
+        return None
     ts = min(r["ts"] for r in rows.values())
     out = dict(price_ts=max(r["ts"] for r in rows.values()), age_min=(when - ts).total_seconds() / 60,
                p_a=np.nan, p_b=np.nan, p_d=np.nan, p_two=np.nan, p_half=np.nan, overround=total - 1,

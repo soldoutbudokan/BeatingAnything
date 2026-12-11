@@ -5,14 +5,16 @@ Written 11 December 2026. Code: `models/intl/market/` (`collect.py`, `prices.py`
 
 ## Summary
 
-* 34 of the 153 Tests in the backtest window (January 2023 to November 2026) have a usable pre-match price from at
-  least one source. All 34 are from December 2025 on. Nothing free covers 2023 to November 2025.
+* 44 of the 153 Tests in the backtest window (January 2023 to November 2026) have a usable closing price from at
+  least one source: none of 33 in 2023, none of 50 in 2024, 14 of 40 in 2025 and all 30 in 2026. 41 of the 44
+  have a draw price. Nothing free covers 2023 and 2024.
 * Kalshi is the best free source: 35 matched Tests with a closing price, 26 of them three-way (with the draw).
 * Pinnacle and Betfair Exchange (through OddsPapi) give 19 and 23 Tests, two sides only. OddsPapi does not carry
   the draw for either book, so they give the two-way price and nothing else.
-* Polymarket lists 43 matched Tests from January 2025, but its price history endpoint has been retired. The new
-  host is blocked here, so no Polymarket history is held.
-* Where sources overlap, closing two-way prices agree to 1 to 2 points on average.
+* Polymarket gives the most matches: 41 with a closing price from June 2025, 40 of them three-way. Its history is
+  read from `data-api.polymarket.com/v2/prices-history` (allowed in this environment since the first run). It
+  is a book midpoint in buckets of 5 minutes for recent Tests and 3 hours for older ones.
+* Where sources overlap, closing two-way prices agree to 1.3 to 2.6 points on average.
 * South Africa v England (17 December): Betfair has South Africa at 0.601 two-way. The median of 103 books'
   three-way prices is South Africa 0.501, England 0.344, draw 0.158. Kalshi, Polymarket and Pinnacle had not
   listed it at 21:00 UTC on 11 December.
@@ -23,8 +25,8 @@ Checked against live responses on 11 December 2026.
 
 | Source | Men's Test markets listed | Matched to cricsheet or the ESPN schedule | Usable closing price | Usable 24 h price | First and last |
 |---|---|---|---|---|---|
-| Kalshi | 39 | 35 | 35 (26 three-way, 9 draw-settles-half) | 30 | 9 Dec 2025 to 9 Dec 2026 |
-| Polymarket | 51 | 43 | 0 (no history) | 0 | Jan 2025 to Dec 2026 (3 more in 2022) |
+| Kalshi | 39 | 35 | 35 (26 three-way, 9 draw-settles-half) | 27 | 9 Dec 2025 to 9 Dec 2026 |
+| Polymarket | 51 | 43 | 41 (40 three-way, 1 draw-settles-half) | 33 | Jun 2025 to Dec 2026 (listed from Jan 2025; 3 more in 2022) |
 | Pinnacle (OddsPapi) | 23 with history | 19 | 19 (two-way) | 5 | May to Nov 2026 |
 | Betfair Exchange (OddsPapi) | 27 with history | 23 | 23 (two-way) | 21 | May to Nov 2026 |
 
@@ -33,12 +35,29 @@ Priced Tests by year (closing state):
 | Source | 2025 | 2026 |
 |---|---|---|
 | Kalshi | 4 | 31 |
+| Polymarket | 14 | 27 |
 | Pinnacle | 0 | 19 |
 | Betfair | 0 | 23 |
-| Any source | 4 | 31 |
+| Any source | 14 | 31 |
 
-In the backtest window at the close: 34 matches with any price, 32 with a two-way price, 25 with a draw price.
-At 24 hours before: 30, 28 and 21.
+The 2026 counts include the first Australia v New Zealand Test (9 December), which is after the window.
+
+Backtest window (153 cricsheet Tests), any source:
+
+| Year | Tests | Closing price | 24 h price |
+|---|---|---|---|
+| 2023 | 33 | 0 | 0 |
+| 2024 | 50 | 0 | 0 |
+| 2025 | 40 | 14 | 11 |
+| 2026 to November | 30 | 30 | 29 |
+| All | 153 | 44 | 40 |
+
+At the close, 41 of the 44 have a two-way price and 41 a draw price. At 24 hours before, 37 and 34.
+
+A market's outcome prices must sum to within 0.10 of 1 (`MAX_INCOHERENT` in `prices.py`, added in review). Rows
+outside that came from dead or forming books, for example three midpoints of 0.50 or a set summing to 0.69, and
+rescaling them would invent a price. The rule removed 1 Polymarket closing price, 7 Polymarket and 3 Kalshi
+prices at 24 hours. The counts above are after the rule.
 
 ### Kalshi
 
@@ -60,11 +79,28 @@ At 24 hours before: 30, 28 and 21.
 * Found by the cricket tag and by search. 51 men's Test events: 3 from 2022 (old markets, no start time), 2
   two-outcome markets in 2025 (India v Australia, January; the WTC final, June) that settle 50-50 on a draw, and
   46 three-market events (side A, side B, Draw) from June 2025 on, one of them a duplicate with no volume.
-* Event volume is up to $614,000 (median about $130,000).
-* `clob.polymarket.com/prices-history` now answers 410, "CLOB price history has been retired", pointing to
-  `data-api.polymarket.com`. That host is blocked by this container's network settings. The event records (sides,
-  start, volume, result) are saved; prices are not.
-* Current order books still work (`/book`), so the forward snapshot captures Polymarket from now on.
+* Event volume is up to $614,000 (median about $130,000 over the event's life). The history has no volume, so
+  this lifetime figure is the liquidity field.
+* `clob.polymarket.com/prices-history` answers 410, "CLOB price history has been retired". Its replacement,
+  `data-api.polymarket.com/v2/prices-history`, needs no key. Its parameters, worked out from its own error
+  messages: `token_id`, and either `start` and `end` (epoch seconds) or `interval=max`; optional
+  `bucket_seconds` (60 to 86,400), `as_of`, `limit` (10,000), `cursor`.
+* Each row is a bucket: `timestamp` (bucket start), `price`, `resolution_seconds`. The price is the book
+  midpoint, not the last trade: on the live Australia v New Zealand market the latest rows equal the CLOB
+  `/midpoint` (New Zealand 0.195, bid 0.19, ask 0.20) and differ from the last trade (0.18). `as_of` returns the
+  bucket that ends at that time, so each row is dated at its bucket's end. Whether the value is the midpoint at
+  the bucket's end or its average is not documented.
+* The server picks the bucket size by the market's age: 5 minutes from mid-October 2026, 30 minutes for early
+  October, 3 hours before that. Asking for smaller buckets on older markets returns nothing. The 3-hour series
+  are also sparse (a row every 3 to 12 hours), so the closing price is up to 11.5 hours old (median age at the
+  close: 60 minutes over all 42).
+* A final row with `resolution_seconds` 0 is the price now (the settlement value for a closed market), not
+  history; it is dropped.
+* No history for the three 2022 markets (`interval=max` returns nothing) or for India v Australia, January 2025.
+  The market was created on the day, and its history starts after the first ball. The duplicate Bangladesh v
+  Pakistan event has no history either.
+* The capture keeps four days before the start to an hour after. Requests are paced at one a second with a
+  generic User-Agent. 286 requests (one per outcome token), no errors or rate limits.
 
 ### OddsPapi (Pinnacle, Betfair Exchange)
 
@@ -102,7 +138,9 @@ At 24 hours before: 30, 28 and 21.
   are local). Start times agree across sources: Kalshi and Betfair differ by 30 minutes on one match, otherwise not
   at all.
 * Unmatched (`data/markets/test/unmatched.csv`): the four Afghanistan Tests of 2026 (cricsheet has none) on every
-  source, and the three 2022 Polymarket markets with no start time.
+  source. The three 2022 Polymarket markets have no start time and no history.
+* How a price is read. Kalshi: the mid of the one-minute candle's closing bid and ask, else the last trade.
+  Polymarket: the bucket's book midpoint. Pinnacle: its quoted odds. Betfair: the best back price on each side.
 
 Agreement at the close, mean absolute gap in the two-way price:
 
@@ -111,10 +149,15 @@ Agreement at the close, mean absolute gap in the two-way price:
 | Betfair, Kalshi | 16 | 0.013 | 0.030 |
 | Betfair, Pinnacle | 19 | 0.022 | 0.055 |
 | Kalshi, Pinnacle | 13 | 0.022 | 0.068 |
+| Betfair, Polymarket | 23 | 0.024 | 0.068 |
+| Kalshi, Polymarket | 24 | 0.023 | 0.077 |
+| Pinnacle, Polymarket | 19 | 0.026 | 0.097 |
 
 Costs for a bet simulation, from `models/ipl/market/score.py`: `KALSHI_FEE` (0.07 × p × (1 − p) per contract) on
 Kalshi, buying at mid plus half the spread; `BETFAIR_COMMISSION` (5% of net winnings) on Betfair; none beyond the
-quoted odds at Pinnacle; `POLY_HALF_SPREAD` for Polymarket if its history is unlocked. A bet on a side at Pinnacle
+quoted odds at Pinnacle. The Polymarket history is a midpoint, so buying costs half the spread on top of it.
+`POLY_HALF_SPREAD` (0.5 cent) is the IPL assumption. Test books seen on 11 December had 1 to 2 cent spreads, so a
+half spread of 0.5 to 1 cent is realistic, and more on thin 2025 books (not measured). A bet on a side at Pinnacle
 or Betfair loses on a draw, so it must be priced with the model's P(win), not its two-way probability.
 
 ## Current prices (forward snapshot, 11 December, 20:27 to 21:00 UTC)
@@ -131,8 +174,8 @@ Australia v New Zealand Test. They list Tests two to five days before the start.
 
 ## Storage and quota
 
-* Raw captures: `data/raw/markets/test/<source>/` (gitignored), 6.2 MB, every response gzipped with its fetch time
-  and URL. Tracked copy: `data/markets/test/raw_captures.tar`, 6.3 MB. `python -m models.intl.market.collect
+* Raw captures: `data/raw/markets/test/<source>/` (gitignored), 6.5 MB, every response gzipped with its fetch time
+  and URL. Tracked copy: `data/markets/test/raw_captures.tar`, 6.6 MB. `python -m models.intl.market.collect
   restore` unpacks it.
 * OddsPapi: 22 counted requests in this work (tournaments 1, fixture windows 17, current odds 2, one refused
   for a too-long date range, one rate-limited). 93 uncounted `/historical-odds` requests. All are logged without
@@ -155,10 +198,6 @@ Proposed schedule, not added:
 
 ## What a paid archive or an unlocked host would add
 
-* `data-api.polymarket.com` (blocked here): Polymarket minute prices for about 43 Tests from January 2025. That
-  adds 12 Tests in the window that no free source prices (India v Australia January 2025, the 2025 WTC final,
-  the five India v England Tests of 2025, South Africa v India, the first two Ashes Tests and the first New Zealand
-  v West Indies Test). Counted from the event list; what the endpoint returns was not tested.
 * The Odds API (blocked here): history from 2020, three-way Test markets at several books. Several hundred Tests,
   most of the backtest window. Inferred from its documentation, not verified.
 * Betfair historical data (blocked here): Match Odds with the draw for every Test since about 2016, the deepest
@@ -169,6 +208,7 @@ Proposed schedule, not added:
 ## What is verified and what is not
 
 Verified against live responses: every count, structure, rule text, endpoint status and price in this report.
-Not verified: that Kalshi's 25-hour capture window misses nothing needed (earlier history exists for most events);
+Not verified: whether a Polymarket bucket holds the midpoint at its end or its average; that Kalshi's 25-hour
+capture window misses nothing needed (earlier history exists for most events);
 scheduled starts beyond the sources' own times; what the blocked hosts would return. The close is read at the
 scheduled first ball, so it comes after the toss (30 minutes earlier) and usually after the XIs are named.
