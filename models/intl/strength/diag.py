@@ -25,7 +25,7 @@ THIN = 1500   # career balls (faced or bowled) before the cut-off below which a 
 def side_resid(inn, S=None):
     """Per (match, batting side): GLS shock estimate z (scoring, wicket) of the side's innings and its projection on
     log runs per wicket (lrpw) with standard error."""
-    g = data.side_table(inn.assign(h_r=inn["h_r"], h_w=inn["h_w"]))
+    g = data.side_table(inn)
     G, Om, r, _ = O.arrays(g, S)
     Oi = np.linalg.inv(Om)
     A = np.einsum("nji,njk,nkl->nil", G, Oi, G)
@@ -148,8 +148,6 @@ def team_view(variant, sim="base"):
     con = s.groupby("bowl")["lrpw"].mean()
     rows = []
     for t in sorted(set(d["A"]) | set(d["B"])):
-        for side, sg in (("A", 1), ("B", -1)):
-            pass
         a, b = (d["A"] == t).to_numpy(), (d["B"] == t).to_numpy()
         n = a | b
         sgn = np.where(a, 1, -1)[n]

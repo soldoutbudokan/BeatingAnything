@@ -7,7 +7,7 @@ walk-forward (offsets.walk, build.SETTINGS) give theta, from which
 
     opts["teamAdj"] = {"A": team_adj(theta, A, B), "B": team_adj(theta, B, A)};  opts["homeScale"] = 1 + theta[2]
 
-    rows = innings_since(model_dir, frame, ref_date)        # data.innings_table of the published model's predictions
+    rows = data.innings_table(per_ball)                     # per_ball: data.predict_window logic on the published model
     tbl = fit(rows, as_of)                                  # once per build
     opts.update(options(tbl, A, B, candidate="offsets"))   # per fixture
 """
