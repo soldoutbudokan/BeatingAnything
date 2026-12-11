@@ -256,3 +256,32 @@ def levels_vs_elo(variant, sim="base"):
         sl = np.polyfit(e / 100, g["model_level"], 1)[0]
         rows.append(dict(fold=f, teams=len(g), slope_per_100elo=sl, corr=float(np.corrcoef(e, g["model_level"])[0, 1])))
     return pd.DataFrame(rows), lv
+
+
+def thin_terciles(variant, sim="base"):
+    """Matches split by the XIs' thin-record share (thirds): lead calibration slope, the model's and Elo's two-way
+    log loss (the model also rescaled within the group) and first-innings lead R2."""
+    d = simulate.load_sims(variant, sim)
+    el = elo.load()
+    el["match_id"] = el["match_id"].astype(str)
+    d = d.merge(el[["match_id", "elo_A"]], on="match_id")
+    th = thin_share(variant)
+    th["thin"] = (th["tb"] + th["tw"]) / 2
+    d["thin"] = d["match_id"].map(th.groupby("match_id")["thin"].mean())
+    q = d["thin"].quantile([1 / 3, 2 / 3]).to_numpy()
+    d["grp"] = np.where(d["thin"] <= q[0], "1 established", np.where(d["thin"] <= q[1], "2 middle", "3 thin"))
+    p = scoring.two_way(d["p_A"], d["p_B"])
+    rows = []
+    for gname, g in d.groupby("grp"):
+        i = g.index.to_numpy()
+        k = g["res"].isin(["A", "B"]).to_numpy()
+        y = (g["res"].to_numpy()[k] == "A").astype(float)
+        lead, xl = (g["t1A"] - g["t1B"]).to_numpy(), (g["x_t1A"] - g["x_t1B"]).to_numpy()
+        kk = np.isfinite(lead)
+        b, se = wls(lead[kk], xl[kk, None], np.ones(kk.sum()), g["match_id"].to_numpy()[kk])
+        rows.append(dict(group=gname, matches=len(g), decided=int(k.sum()), thin=g["thin"].mean(), lead_slope=b[1], lead_se=se[1],
+                         ll_model=scoring.ll2(p[i][k], y), ll_model_rescaled_in_group=scoring.temper(p[i][k], y)[1],
+                         ll_elo=scoring.ll2(g["elo_A"].to_numpy()[k], y),
+                         lead_r2_model=np.corrcoef(xl[kk], lead[kk])[0, 1] ** 2,
+                         lead_r2_elo=np.corrcoef(scoring.logit(g["elo_A"].to_numpy()[kk]), lead[kk])[0, 1] ** 2))
+    return pd.DataFrame(rows)

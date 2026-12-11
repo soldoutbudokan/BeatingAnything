@@ -32,8 +32,9 @@ BAT_BLOCKS += ["bat_recent", "ts_bat"]
 BOWL_BLOCKS += ["bowl_recent", "ts_bowl"]
 REF_ROWS = 40000
 # Unrated-player priors from the age and other-format mix of real debutants (see debut_priors). Off by default:
-# the published priors use the 'unknown' age bucket. Switch on with INTL_DEBUT_PRIOR=1 or main(..., debut_prior=True).
-DEBUT_PRIOR = os.environ.get("INTL_DEBUT_PRIOR") == "1"
+# the published priors use the 'unknown' age bucket. INTL_DEBUT_PRIOR=bat (batters only: passed its held-out test)
+# or =1 (batters and bowlers), or main(..., debut_prior="bat" | True).
+DEBUT_PRIOR = {"1": True, "bat": "bat"}.get(os.environ.get("INTL_DEBUT_PRIOR", ""), False)
 
 
 def r3(x, d=3):
@@ -250,7 +251,8 @@ def folded_players(M, f, styles, proj_date, debut_prior=False):
     pri_w = {r: M.blk("bowl_role")[i] + M.blk("bowl_exp")[i * ne] + M.blk("bowl_age")[int(i >= 3) * na + au]
              for i, r in enumerate(ROLES_BOWL)}
     if debut_prior:
-        pri_b, pri_w = debut_priors(M, f)
+        db, dw = debut_priors(M, f)
+        pri_b, pri_w = db, (pri_w if debut_prior == "bat" else dw)
     return BAT, BOWL, pri_b, pri_w
 
 

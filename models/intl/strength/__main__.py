@@ -1,7 +1,7 @@
 """Command line for the strength stream (stage 2, on a variant's frozen fold fits).
 
     python -m models.intl.strength residuals VARIANT       held-out and in-sample innings residual tables (cached)
-    python -m models.intl.strength diag VARIANT            the four hypothesis tests and the team view
+    python -m models.intl.strength diag VARIANT [SIM]      the four hypothesis tests and the team view
     python -m models.intl.strength grid VARIANT            offset settings scored leave one fold out
     python -m models.intl.strength build VARIANT [--prefix s7f]   per-match simulator options of every candidate
     python -m models.intl.strength score VARIANT SIM [SIM ...] [--ref SIM]
@@ -40,8 +40,16 @@ def main(argv=None):
         print(diag.persistence(v).round(3).to_string(index=False))
         print("\n(d) margin ratings against the win/loss Elo (tuned 2008 to mid-2022, scored on the held-out decided Tests)")
         print(diag.margin_vs_win().round(4).to_string(index=False))
-        print("\nteam view: decided matches, wins, expected wins (model scaled leave one fold out; Elo), mean disagreement")
-        print(diag.team_view(v).round(2).to_string(index=False))
+        sim = a.sims[0] if a.sims else "base"
+        print(f"\nteam view ({sim}): decided matches, wins, expected wins (model scaled leave one fold out; Elo), mean disagreement")
+        print(diag.team_view(v, sim).round(2).to_string(index=False))
+        print(f"\nmatches by thin-record share of the XIs ({sim})")
+        print(diag.thin_terciles(v, sim).round(3).to_string(index=False))
+        print(f"\nthe model's gap split into team level, home and the match's own part ({sim}); lead and win regressions")
+        print(diag.decompose(v, sim).round(3).to_string(index=False))
+        t, _ = diag.levels_vs_elo(v, sim)
+        print(f"\nthe model's team levels against Elo at each cut-off ({sim})")
+        print(t.round(3).to_string(index=False))
     elif a.cmd == "grid":
         held, ins, m = data.held_out(v), data.in_sample(v, 24), build.match_dates()
         fold_of = held.drop_duplicates("match_id").set_index("match_id")["fold"]

@@ -34,9 +34,27 @@ Caveat: the expected values are computed on the balls actually bowled, with the 
 state. Part of the outcome leaks into them (a side that collapsed faced more balls with its tail in), so `win_ll`
 is far below what any pre-match forecast can reach. The screen compares variants; its level means nothing.
 
-### Baseline
+### Baseline, and how the screen tracks match log loss
 
-(pending)
+Baseline numbers (`/tmp/.../relate.py` logic; reproduce with `python -m models.intl.tune screen baseline --folds <all eight>`):
+
+| Variant | Folds | Tests | gap MSE | slope | R2 | home error | team RMS | win_ll (screen) | ball ll | match ll2 (sim) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | all 8 | 153 | 0.198 | 1.11 | 0.60 | −0.065 | 0.182 | 0.488 | 1.0806 | 0.706 |
+| baseline | f2023 | 12 | 0.3266 | 1.62 | 0.54 | −0.058 | 0.200 | 0.506 | 1.0715 | 0.791 |
+| baseline_warm | f2023 | 12 | 0.3271 | 1.62 | 0.54 | −0.059 | 0.200 | 0.506 | 1.0714 | 0.793 |
+
+* The home error is −0.065: home sides' runs-per-wicket gap came in 6.5% below what the ball model expected, the
+  held-out sign of the overstated home edge.
+* The slope is 1.11, above 1. The ball model's expected gaps between the sides are, if anything, too narrow. The
+  overconfidence of the simulated win chances (best log-odds scale 0.41) does not come from the ball model
+  spreading teams too far apart; it comes from the simulator (stream 6).
+* `baseline_warm` against `baseline` on f2023: the screen and match log loss both move the same way (slightly
+  worse), but both differences are noise-sized (gap MSE +0.0005, ll2 +0.002).
+* Across the eight baseline folds the per-fold screen and per-fold match log loss are weakly related (correlation
+  with ll2: win_ll +0.65, team RMS −0.56, gap MSE −0.11; eight points). Per-fold levels are driven by which
+  matches fall in the fold, so the screen is used only for paired comparisons on the same matches.
+* Per match, the expected gap and the simulated win log-odds correlate at 0.73.
 
 ## B. Memory
 

@@ -136,6 +136,29 @@ class OutcomeScreen(unittest.TestCase):
         self.assertAlmostEqual(dl, 0.01)
 
 
+@unittest.skipIf(RWFitter is None, "numba / scipy not installed")
+class DebutPrior(unittest.TestCase):
+    def test_debutant_prior_uses_the_ages_debutants_have(self):
+        from types import SimpleNamespace
+        from models.intl import ratings
+        from models.intl.config import AGE_LABELS, K, ROLES_BAT, ROLES_BOWL
+        na, ne = len(AGE_LABELS), 3
+        age = np.zeros((na, K))
+        age[:-1, 3] = -0.3   # every known age: fewer wickets; 'unknown' stays 0
+        blk = {"bat_age": age, "bowl_age": np.vstack([age, age]), "bat_role": np.zeros((5, K)), "bowl_role": np.zeros((6, K)),
+               "bat_exp": np.zeros((5 * ne, K)), "bowl_exp": np.zeros((6 * ne, K))}
+        M = SimpleNamespace(fmt=SimpleNamespace(exp_edges=[0, 1, 2], ref_since="2020-01-01"), blk=lambda n, sd=False: blk.get(n))
+        n = 1000
+        f = pd.DataFrame({"date": pd.Timestamp("2024-01-01"), "exp_bat_row": 0, "exp_bowl_row": 0, "role_bat_row": np.arange(n) % 5,
+                          "role_bowl_row": np.arange(n) % 6, "age_bat_b": 3, "age_bowl_b": 4,
+                          **{c: 0 for c in ("xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o")}})
+        pb, pw = ratings.debut_priors(M, f)
+        self.assertEqual(set(pb), set(ROLES_BAT))
+        self.assertEqual(set(pw), set(ROLES_BOWL))
+        self.assertAlmostEqual(pb["open"][3], -0.3)
+        self.assertAlmostEqual(pw["spin_front"][3], -0.3)
+
+
 class Variants(unittest.TestCase):
     def test_every_variant_resolves_and_baseline_is_pinned(self):
         fp = variants.fingerprint(variants.get("baseline"))
