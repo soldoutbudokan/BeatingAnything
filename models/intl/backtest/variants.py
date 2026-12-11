@@ -91,3 +91,9 @@ def stack(base, note, **lam):
     fit of the same fold."""
     b = VARIANTS[base]
     return {"note": note, "warm": base, "maxiter": 300, "half_life": b.get("half_life"), "lam": dict(b.get("lam") or {}, **lam)}
+
+
+# C. breaks, stacked in the order of the breaks report on the memory setting that passed the screen (hl8)
+VARIANTS.update({
+    "hl8_ha": stack("hl8", "hl8 + home edge on a yearly random walk (rw_ha 1000) in place of the single edge", rw_ha=1000.0),
+})
