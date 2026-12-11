@@ -89,6 +89,38 @@ carrying forward, thin-record players being badly underrated.
   or logs.
 * Agents do not commit. The lead reviews and commits.
 
+## Wave 1 results (December 11)
+
+| # | Stream | Result | Where |
+|---|---|---|---|
+| 1 | Harness | `python -m models.intl.backtest`. Baseline reproduced on 136 decided Tests: model 0.706, Elo 0.607, Elo frozen at each cut-off 0.602, coin 0.693 | `models/intl/backtest/` |
+| 2 | Market prices | Still running | `models/intl/market/` |
+| 3 | Breaks | 19 tests declared first. Hold: England batting from 2 June 2022; Pakistan spin pitches from 15 October 2024; India turning pitches from February 2021; smaller home edge from 2023. Every rule change and ball change fails. Season steps have fat tails | `reports/cricket-test-breaks-2026-12-11.md` |
+| 4 | Conditions | Time lost by ground and shock size by host country fail out of sample on cricket data alone; rain data was not usable (shared quota). Held-out shock sizes beat the published ones. Simulated matches are 10% too short, which is where the missing draws are | `reports/cricket-test-conditions-2026-12-11.md` |
+| 5 | Squads | Lineups come from the announced squad. South Africa v England moves from 40.8 / 56.3 to 50.3 / 45.9 | `models/intl/schedule.py` |
+
+## Wave 2 interfaces
+
+Three streams run at once, so each owns its files and they meet at the simulator's inputs.
+
+| Stream | Owns | Must not edit |
+|---|---|---|
+| 6 Simulator uncertainty | `docs/models/cricket/sim.js`, `models/intl/sim_cli.js`, `models/intl/uncertainty/`, `tests/test_intl_uncertainty.py` | fit, ratings, harness |
+| 7 Team strength and home edge | `models/intl/strength/`, `tests/test_intl_strength.py`, additive hooks in `models/intl/backtest/simulate.py` and `__main__.py` | `sim.js`, fit, ratings |
+| 8 Memory and breaks | `models/intl/fit.py`, `final_fit.py`, `tune.py`, `ratings.py`, `models/intl/backtest/variants.py` and `fitting.py`, `tests/test_intl_fitopts.py` | `sim.js`, `simulate.py`, the adopted `static/hyper_test.json` |
+
+Simulator options that stream 6 adds and stream 7 uses. All optional; left out, the simulator gives the same
+numbers as today for the same seed.
+
+* `shock.L_side` in `sim_params`: 2x2 Cholesky factor, like `L_match`. One draw per side per match, added to the
+  match and innings shocks whenever that side bats.
+* `opts.teamAdj = {A: [s, w], B: [s, w]}` per match: a fixed shift in the same coordinates as a shock draw
+  (scoring axis, wicket axis), added whenever that side bats. It carries the batting side's strength offset
+  minus the bowling side's.
+* `opts.homeScale` per match: multiplier on the home edge. Default 1.
+
+Machine: four cores, shared. Fits run with `NUMBA_NUM_THREADS=2`. One simulation run at a time per stream.
+
 ## Open items for the owner
 
 * Free price history is short: OddsPapi starts January 2026, prediction markets list few Tests. A paid archive
