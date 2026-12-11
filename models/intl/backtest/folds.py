@@ -1,0 +1,106 @@
+"""Walk-forward folds: cut-offs, scoring windows, the cache layout and fold-specific format records.
+
+A fold is trained on deliveries before its cut-off and scored on the six months after it. Everything a fold
+writes lives under data/processed/intl/backtest/ (gitignored):
+
+    _data/<fold>/{test,odi}/        processed data sliced to before the cut-off (shared by every variant)
+    <variant>/<fold>/               model.pkl, ratings.pkl, sim_params.json, meta.json, resid.parquet,
+                                    sim_<name>.parquet, plus links to the fold's sliced test data
+    elo.parquet                     results-only Elo benchmark
+"""
+# %% imports
+import contextlib
+import dataclasses
+import shutil
+from pathlib import Path
+
+import pandas as pd
+
+from models.intl import config
+
+BASE = config.ROOT / "data" / "processed" / "intl" / "backtest"
+LIVE = config.ROOT / "data" / "processed" / "intl"
+CUTS = {"h2023a": "2023-01-01", "f2023": "2023-07-01", "h2024a": "2024-01-01", "f2024": "2024-07-01",
+        "h2025a": "2025-01-01", "f2025": "2025-07-01", "h2026a": "2026-01-01", "h2026b": "2026-07-01"}
+FOLDS = list(CUTS)
+MONTHS = 6
+DATA_FILES = ("balls.parquet", "matches.parquet", "frame.parquet")
+COPY_FILES = ("styles.parquet", "prep.json")
+
+
+# %% windows and paths
+def cut_of(fold):
+    return pd.Timestamp(CUTS[fold])
+
+
+def window(fold, months=MONTHS):
+    """(start, end) of the matches a fold scores: the cut-off and `months` after it."""
+    c = cut_of(fold)
+    return c, c + pd.DateOffset(months=months)
+
+
+def data_dir(fold, key="test", base=None):
+    return Path(base or BASE) / "_data" / fold / key
+
+
+def fold_dir(variant, fold, base=None):
+    return Path(base or BASE) / variant / fold
+
+
+# %% sliced data
+def slice_data(fold, base=None, live=None, force=False):
+    """Write the processed test and ODI data with every row before the fold's cut-off. Returns the test dir."""
+    cut = cut_of(fold)
+    live = Path(live or LIVE)
+    for key in ("test", "odi"):
+        src, dst = live / key, data_dir(fold, key, base)
+        dst.mkdir(parents=True, exist_ok=True)
+        for name in DATA_FILES:
+            if force or not (dst / name).exists():
+                d = pd.read_parquet(src / name)
+                tmp = dst / (name + ".tmp")
+                d[d["date"] < cut].to_parquet(tmp, index=False)
+                tmp.replace(dst / name)
+        for name in COPY_FILES:
+            if force or not (dst / name).exists():
+                shutil.copy(src / name, dst / name)
+    return data_dir(fold, "test", base)
+
+
+def link_data(variant, fold, base=None):
+    """A variant's fold directory: links to the fold's sliced test data, so the pipeline finds data and model together."""
+    out = fold_dir(variant, fold, base)
+    out.mkdir(parents=True, exist_ok=True)
+    src = slice_data(fold, base)
+    for name in DATA_FILES + COPY_FILES:
+        p = out / name
+        if not p.exists():
+            p.symlink_to(src / name)
+    return out
+
+
+# %% format records pointed at a fold
+def fold_formats(variant, fold, base=None, fmt_over=None):
+    """Test and ODI format records whose data and export paths are the fold's; the rated pool and reference
+    deliveries sit as far behind the cut-off as they do in the live build."""
+    c = cut_of(fold)
+    test = dataclasses.replace(config.TEST, proc_dir=str(fold_dir(variant, fold, base)), export_dir=str(fold_dir(variant, fold, base)),
+                               pool_since=str((c - pd.DateOffset(months=48)).date()),
+                               ref_since=str((c - pd.DateOffset(months=58)).date()))
+    if fmt_over:
+        test = dataclasses.replace(test, **fmt_over)
+    odi = dataclasses.replace(config.ODI, proc_dir=str(data_dir(fold, "odi", base)), export_dir=str(fold_dir(variant, fold, base) / "odi"))
+    return {"test": test, "odi": odi}
+
+
+@contextlib.contextmanager
+def using(formats):
+    """Point config.FORMATS at the given records for the duration of the block (the pipeline looks formats up
+    there by key), then put the live ones back."""
+    old = dict(config.FORMATS)
+    config.FORMATS.update(formats)
+    try:
+        yield formats
+    finally:
+        config.FORMATS.clear()
+        config.FORMATS.update(old)

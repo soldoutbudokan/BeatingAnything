@@ -72,16 +72,18 @@ class Fmt:
     cutoffs: tuple               # forward-holdout folds: (train before, score until)
     default_lam: dict = field(default_factory=dict)
     default_half_life: float = 5.0
+    proc_dir: str = ""           # optional: read and write processed data here instead of data/processed/intl/<key>
+    export_dir: str = ""         # optional: write exports (sim_params.json) here instead of docs/models/<key>/data
 
     @property
     def proc(self):
-        p = ROOT / "data" / "processed" / "intl" / self.key
+        p = Path(self.proc_dir) if self.proc_dir else ROOT / "data" / "processed" / "intl" / self.key
         p.mkdir(parents=True, exist_ok=True)
         return p
 
     @property
     def export(self):
-        p = ROOT / "docs" / "models" / self.key / "data"
+        p = Path(self.export_dir) if self.export_dir else ROOT / "docs" / "models" / self.key / "data"
         p.mkdir(parents=True, exist_ok=True)
         return p
 

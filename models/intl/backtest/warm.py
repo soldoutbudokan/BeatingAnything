@@ -1,0 +1,31 @@
+"""Warm starts: carry a fitted solution over to a new design (another fold, other penalties or blocks)."""
+# %% imports
+import numpy as np
+
+
+# %% warm start
+def warm_start(W_prev, blocks_prev, blocks_new, p_new):
+    """Map a solution onto a new design by block name and label: a column whose (block, label) existed before
+    takes its old coefficients, every other column starts at zero. Repeated labels inside a block (season
+    blocks with several columns per season) are matched in order of appearance. Returns (W0, n_mapped)."""
+    W_prev = np.asarray(W_prev)
+    W0 = np.zeros((p_new, W_prev.shape[1]))
+    n = 0
+    for name, (o, labels, _) in blocks_new.items():
+        if name not in blocks_prev:
+            continue
+        po, plabels, _ = blocks_prev[name]
+        where, seen = {}, {}
+        for i, lab in enumerate(plabels):
+            k = seen.get(lab, 0)
+            seen[lab] = k + 1
+            where[(lab, k)] = po + i
+        seen = {}
+        for i, lab in enumerate(labels):
+            k = seen.get(lab, 0)
+            seen[lab] = k + 1
+            j = where.get((lab, k))
+            if j is not None:
+                W0[o + i] = W_prev[j]
+                n += 1
+    return W0, n
