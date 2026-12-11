@@ -58,7 +58,41 @@ Baseline numbers (`/tmp/.../relate.py` logic; reproduce with `python -m models.i
 
 ## B. Memory
 
-(pending)
+Declared test: each variant on the three screen folds, warm-started from the baseline fit of the same fold,
+300 L-BFGS iterations (warm fits are within about 1 nat of a 600-iteration fit by then; the first hl8 fold ran
+459). Pass bar as in A. The best passing memory setting becomes the base for the break terms.
+
+Variants:
+
+* `hl8`, `hl5`: half-life 8 or 5 years, penalties as adopted.
+* `hl5_s`, `hl3_s`: half-life 5 or 3 years with the player ridges (bat, bat_split, bat_type, bowl, bowl_split)
+  and the host-season walk (cs, rw) scaled by the effective-sample ratio against 14 years (0.52 and 0.32: the
+  sum of row weights at the h2025a cut-off). Same prior weight against less data.
+* `recent3`: half-life 14 plus a second, shorter memory for players: a shift per batter and per bowler on the
+  balls of the last three years before the cut-off (`bat_recent` 40, `bowl_recent` 100, `recent_yrs` 3). The
+  forecast uses the long-run term plus the shift. This is the cheap way to give players a shorter memory than
+  grounds and situation without a second likelihood weight.
+
+Screen folds f2023, h2024a, h2025a: 43 Tests, 40 decided, 72,000 balls. Baseline on them: gap MSE 0.18622,
+slope 1.050, R2 0.587, home error −0.085, team RMS 0.183, win_ll 0.4660, ball ll 1.07641.
+
+| Variant | gap MSE | Δ vs baseline (SE) | slope | R2 | home | team RMS | win_ll | ball ll | Δ ball (SE) | Screen |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hl8 | 0.18385 | −0.0024 (0.0018) | 1.049 | 0.593 | −0.084 | 0.182 | 0.4615 | 1.07608 | −0.00033 (0.00010) | pass |
+| hl5_s | 0.18504 | −0.0012 (0.0037) | 1.045 | 0.591 | −0.088 | 0.186 | 0.4605 | 1.07597 | −0.00044 (0.00031) | neutral |
+| hl3_s | 0.18862 | +0.0024 (0.0066) | 1.040 | 0.583 | −0.093 | 0.191 | 0.4631 | 1.07648 | +0.00007 (0.00057) | fail |
+| recent3 | 0.18477 | −0.0014 (0.0043) | 1.038 | 0.595 | −0.094 | 0.183 | 0.4621 | 1.07585 | −0.00056 (0.00022) | neutral |
+
+* A shorter memory helps a little, and 8 years is about where it stops helping. Going to 5 or 3 years makes the
+  screen noisier (larger SE) and at 3 years worse. Per-ball loss improves at 8 and 5 years and is flat at 3.
+* The owner was right that 14 years is long, but the gain from cutting it is small. The per-ball loss gain of
+  hl8 (0.00033, three SEs) is larger than the 0.0003 by which 14 years won the original per-ball tuning, which
+  used two folds only.
+* A second, shorter memory for players (`recent3`) gives the best per-ball loss of all, but does not move the
+  match-level screen beyond noise.
+* `hl5` without rescaling was not run (budget); the rescaled version is the one the brief asked for.
+* None of the memory variants touches the home error (−0.084 to −0.094): the overstated home edge is not a
+  memory problem.
 
 ## C. Breaks
 
