@@ -165,7 +165,10 @@ class Cached(unittest.TestCase):
                                                                                                     folds.BASE / "elo.parquet"]
         if not all(p.exists() for p in need):
             self.skipTest("cached backtest simulations or prices absent")
-        F = S.load_forecasts(["baseline:unc_fix_lofo"])
+        try:
+            F = S.load_forecasts(["baseline:unc_fix_lofo"])
+        except ImportError:
+            self.skipTest("no parquet reader installed")
         r = S.run(F, S.load_prices(state=None), ["baseline:unc_fix_lofo"], n_boot=50)
         c = r["coverage"].set_index(["state", "source"])
         self.assertEqual(c.loc[("close", "consensus"), "matches"], 44)
