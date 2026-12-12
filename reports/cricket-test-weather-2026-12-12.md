@@ -231,3 +231,89 @@ was.
 **The draw gap to the market does not narrow.** Even the match's own observed rain leaves it. The missing draws on
 these Tests are not about the time available; they are in how the simulated match uses its time, as the conditions
 stream found.
+
+## Live use (E): the schedule build
+
+For every Test, `schedule.py` now calls `models/intl/weather/fixture.for_fixture`. It builds five day rows: forecast
+rows from W2's `models.intl.weather.live.forecast_days` when the first day is within 16 days (inside a try/except;
+any failure or an empty table falls back), climatology for the rest. It turns them into 40 equally likely overs
+values (`opts.availQ`) with the live model (`static/weather/timelost.json`: alpha 8, the A0 curve fitted on 689
+Tests since 2010; `climatology.csv` and `wet_from_rain.csv` from every year). Each fixture records under `weather`:
+the source, the median overs available, the mean wet hours, the chance of a dry match, alpha, and per day the kind,
+the forecast rain, lead and issue time, and the climatological rain-day chance and wet hours. If anything fails, the
+fixture keeps the host country's curve and the record says why. Everything it reads is tracked and small; it needs
+only numpy, pandas and the standard library. `INTL_TEST_WEATHER=0` turns it off. The ODI build is untouched (the
+new code runs only for `test`).
+
+Fixture prices from one run on 12 December, with weather and with `INTL_TEST_WEATHER=0` (same feed, lineups and
+seeds; written to a scratch directory, not to `docs/`). Win A / win B / draw, %.
+
+| Date | Match | Weather used | Median overs | With weather | Without |
+|---|---|---|---|---|---|
+| 2026-12-09 | Australia v New Zealand, Perth | forecast + climatology | 438.5 | 58.1 / 35.2 / 6.6 | 57.6 / 33.0 / 9.3 |
+| 2026-12-17 | Australia v New Zealand, Adelaide | forecast + climatology | 430.5 | 55.2 / 36.8 / 7.8 | 53.8 / 35.9 / 10.2 |
+| **2026-12-17** | **South Africa v England, Wanderers** | forecast + climatology | 420.5 | **47.6 / 45.3 / 7.0** | 49.0 / 44.4 / 6.6 |
+| 2026-12-26 | Australia v New Zealand, MCG | forecast + climatology | 431.0 | 56.3 / 37.1 / 6.5 | 55.7 / 36.6 / 7.7 |
+| 2026-12-26 | South Africa v England, Centurion | forecast + climatology | 416.0 | 48.6 / 45.1 / 6.2 | 47.5 / 46.2 / 6.1 |
+| 2027-01-03 | South Africa v England, Newlands | climatology | 434.0 | 43.5 / 50.3 / 6.0 | 43.6 / 49.0 / 7.3 |
+| 2027-01-04 | Australia v New Zealand, SCG | climatology | 433.0 | 54.0 / 36.6 / 9.3 | 53.6 / 34.6 / 11.6 |
+| 2027-06-18 | England v Australia, Trent Bridge | climatology | 405.5 | 51.2 / 38.1 / 10.7 | 52.1 / 39.1 / 8.7 |
+| 2027-07-08 | England v Australia, Edgbaston | climatology | 397.5 | 52.1 / 35.9 / 11.9 | 53.0 / 37.9 / 9.0 |
+
+The South African country curve has a median of 426 overs. For the Wanderers the GFS run of 12 December 11:00 UTC
+gave 0.6, 3.0, 0.5, 1.0 and 6.7 mm for the five days (leads 5 to 9 days); with climatology for the share of draws
+not trusting the forecast, the model expects 3.1 wet hours over the match and a median of 420.5 overs. The draw
+moves from 6.6% to 7.0%, against the bookmakers' 15.8%. The weather lowers the draw chance in most fixtures outside
+England (by up to 4.6 points, Sylhet) and raises it in English summer Tests, where the
+backtest says it already quotes too many draws (by 0.1 to 2.9 points).
+
+**Should it stay on?** D1 found no difference from the published build in either direction. The wiring is in as
+asked; whether the published prices should use it is for the lead. With `INTL_TEST_WEATHER=0` in the workflow the
+build is exactly as before.
+
+## What failed
+
+* T1 (observed rain, look-ahead) and T2 (climatology) both failed their declared bars; T1m and T2m (post hoc) too.
+* Most of T2's gain in overs likelihood comes from the model's shape, not the weather at the ground (control T2p).
+* D1: the simulator with weather is not better on two-way, three-way or draw log loss; the look-ahead run is not
+  better either, and slightly worse on two-way.
+* D2: the draw gap to the market stays (9.5% against 15.7% at the close).
+* English wet hours from half-hourly airport reports overstate time lost; English draws go up when they should not.
+
+## Not done
+
+* F (does rain change runs and wickets beyond time lost) was not run.
+* pi (trust in observed days) was chosen in sample; a held-out choice was not run.
+* T3 (W2's archived forecasts through this model) was not run here; the forecast weights are defaults.
+* No ground altitude data: the station height gap is measured from the nearest station, not the ground.
+* Observed weather after 24 August 2025 is thin (GHCN only). A source for recent hourly reports would fill it:
+  NOAA's own access service (www.ncei.noaa.gov, blocked here) serves ISD and GSOD to the present.
+
+## Rebuild
+
+```
+# raw station lists first: isd-history.csv (noaa-isd-pds), ghcnd-stations.txt and ghcnd-inventory.txt (noaa-ghcn-pds)
+python -m models.intl.weather.stations list        # bucket listings per year (sizes give ISD coverage)
+python -m models.intl.weather.stations             # stations.csv
+python -m models.intl.weather.observed fetch       # about 12 GB raw, 1.1 GB gzipped
+python -m models.intl.weather.observed reduce      # station days (about 10 min on three cores)
+python -m models.intl.weather.observed grounds     # ground days, Test days and coverage
+python -m models.intl.weather.walkforward          # T1, T2 and the variants (2 min)
+python -m models.intl.weather.walkforward static   # static/weather/{climatology.csv, wet_from_rain.csv, timelost.json}
+UNC_VARIANT=adopted python -m models.intl.backtest sim adopted --name wx_clim \
+    --edit models.intl.uncertainty.sizing:edit_lofo --job-edit models.intl.weather.hooks:clim
+UNC_VARIANT=adopted python -m models.intl.backtest sim adopted --name wx_obs \
+    --edit models.intl.uncertainty.sizing:edit_lofo --job-edit models.intl.weather.hooks:observed
+python -m models.intl.weather.simreport adopted:lofo adopted:wx_clim adopted:wx_obs
+python -m models.intl.market.score adopted:lofo adopted:wx_clim adopted:wx_obs
+python -m models.intl.schedule test --out /tmp/sched      # INTL_TEST_WEATHER=0 for the country curve
+```
+
+## Files
+
+* `models/intl/weather/stations.py`, `observed.py`, `climatology.py`, `timelost.py`, `walkforward.py`,
+  `hooks.py`, `simreport.py`, `fixture.py`
+* `models/intl/static/weather/stations.csv`, `climatology.csv`, `wet_from_rain.csv`, `timelost.json`
+* `models/intl/schedule.py` (Test branch only), `tests/test_intl_weather.py` (12 tests on synthetic data)
+* Gitignored: `data/raw/weather/{isd,ghcn}/`, `data/processed/intl/weather/` (station, ground and Test days,
+  walk-forward output, hook logs), `data/processed/intl/backtest/adopted/*/sim_wx_{clim,obs}.parquet`

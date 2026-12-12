@@ -36,6 +36,7 @@ async function schedule(panel, sheet) {
     { key: 'country', label: 'Host', group: 'Fixture', type: 'cat', width: 110 },
     { key: 'series', label: 'Series', group: 'Fixture', type: 'text', width: 230 },
     { key: 'xi', label: 'Lineups', group: 'Fixture', type: 'cat', width: 150, get: r => !r.modelled ? r.reason : ['A', 'B'].every(k => /announced/.test(r.lineups[k].source)) ? 'Announced XIs' : ['A', 'B'].some(k => /announced/.test(r.lineups[k].source)) ? 'One announced XI' : 'Most recent XIs', desc: 'Where the simulated lineups came from.' },
+    ...(isTest ? [{ key: 'wx', label: 'Weather', group: 'Fixture', type: 'text', width: 250, get: r => CK.wxLine(r.weather), desc: 'What sets the time available. Within eight days of the start: the rain forecast for the ground (NOAA GFS), turned into wet playing hours by how past forecasts turned out. Further out: the ground\'s rain record for that time of year. Shows the expected wet playing hours over the five days and the mean overs the weather leaves (450 is a full match).' }] : []),
     { key: 'toss', label: 'Toss', group: 'Fixture', type: 'text', width: 170, get: r => r.toss ? `${CK.short(r.toss.winner)} won, chose to ${r.toss.decision}` : null },
   ];
   const tools = h('span', { class: 'ck-links' }, h('a', { href: CK.matchHash({}), text: 'Custom match →', onclick: e => { e.preventDefault(); WB.activate('match', { push: true, params: {} }); } }));
@@ -67,7 +68,8 @@ async function match(panel, sheet) {
     if (s.fx) {
       const f = s.fx;
       left.append(h('div', { class: 'ck-fx' }, h('div', { class: 't', text: `${f.A} v ${f.B}` }), h('div', { class: 'sh-note', text: `${f.desc} · ${f.series}` }),
-        h('div', { class: 'sh-note', text: `${CK.dateStr(f.date)} · ${f.venue_name}${f.status === 'in' ? ' · in progress (this is the pre-match view)' : ''}` })));
+        h('div', { class: 'sh-note', text: `${CK.dateStr(f.date)} · ${f.venue_name}${f.status === 'in' ? ' · in progress (this is the pre-match view)' : ''}` }),
+        ...(isTest && CK.wxLine(f.weather) ? [h('div', { class: 'sh-note', text: `Weather · ${CK.wxLine(f.weather)}` })] : [])));
     } else if (s.fxAny && !s.fxAny.modelled) left.append(h('div', { class: 'sh-note warn', text: `${s.fxAny.A} v ${s.fxAny.B} cannot be simulated: ${s.fxAny.reason}. Showing a custom match instead.` }));
     const topts = D.teams.map(t => ({ value: t.short, label: `${t.short} · ${t.name}` }));
     const pick = (k, v) => { const o = Object.assign({ fx: null, g: null, tw: null, td: null }, CLEAR); o.a = k === 'a' ? v : (v === s.a.short ? s.b.short : s.a.short); o.b = k === 'b' ? v : (v === s.b.short ? s.a.short : s.b.short); set(o); };
@@ -87,7 +89,7 @@ async function match(panel, sheet) {
     const CO = SP.conditions || {}, lab = { normal: 'Normal for the ground', flat: 'Flat (a road)', green: 'Green seamer', turning: 'Dry, turning', tough: 'Hard to bat on', none: 'None', heavy: 'Heavy' };
     const pi = CO.pitch ? S.ui.select({ label: 'Pitch', options: ['normal', 'flat', 'green', 'turning', 'tough'].filter(k => CO.pitch[k]).map(k => ({ value: k, label: lab[k] })), value: s.pitch, onChange: v => set({ pi: v === 'normal' ? null : v }, false) }) : null;
     const dw = CO.dew ? S.ui.select({ label: 'Dew (second innings)', options: ['none', 'normal', 'heavy'].filter(k => CO.dew[k]).map(k => ({ value: k, label: k === 'normal' ? 'Normal' : lab[k] })), value: s.dew, onChange: v => set({ dw: v === 'normal' ? null : v }, false) }) : null;
-    const ov = isTest ? S.ui.select({ label: 'Time available', options: [{ value: '', label: 'Typical for the host (weather curve)' }, { value: 'full', label: 'No time lost (450 overs)' }, { value: 'm45', label: 'Half a day lost (−45 overs)' }, { value: 'm90', label: 'A day lost (−90 overs)' }, { value: 'm180', label: 'Two days lost (−180 overs)' }], value: s.ov, onChange: v => set({ ov: v || null }, false) }) : null;
+    const ov = isTest ? S.ui.select({ label: 'Time available', options: [{ value: '', label: CK.fxAvail(s) ? 'From the weather at the ground' : 'Typical for the host (weather curve)' }, { value: 'full', label: 'No time lost (450 overs)' }, { value: 'm45', label: 'Half a day lost (−45 overs)' }, { value: 'm90', label: 'A day lost (−90 overs)' }, { value: 'm180', label: 'Two days lost (−180 overs)' }], value: s.ov, onChange: v => set({ ov: v || null }, false) }) : null;
     const nopts = isTest ? [2000, 4000, 10000, 20000] : [5000, 10000, 20000, 50000];
     const sims = S.ui.select({ label: 'Simulations', options: nopts.map(v => ({ value: v, label: F.int(v) })), value: s.n, onChange: v => set({ n: v === s.nDef ? null : v }, false) });
     const run = S.ui.button({ label: 'Run simulation', primary: true, onClick: () => go(true) });
@@ -96,7 +98,7 @@ async function match(panel, sheet) {
     const eA = CK.checkPlan(s.A.plan, s.A.order).errs, eB = CK.checkPlan(s.B.plan, s.B.order).errs;
     if (eA.length || eB.length) run.disabled = true;
     left.append(S.ui.row(sa, sb), gsel, S.ui.row(tw, s.tw ? td : h('span')), S.ui.row(pi || h('span'), dw || ov || h('span')), S.ui.row(sims, run, reset));
-    left.append(h('div', { class: 'sh-note', text: `${s.home ? (s.home === 'A' ? s.a.short : s.b.short) + ' are at home' : 'Neutral ground: no home advantage'}${s.batFirst ? `; ${s.batFirst === 'A' ? s.a.short : s.b.short} bat first` : ''}. Pitch${isTest ? ' and time' : ' and dew'} are scenario dials sized from the data (Method), not forecasts for this match.` }));
+    left.append(h('div', { class: 'sh-note', text: `${s.home ? (s.home === 'A' ? s.a.short : s.b.short) + ' are at home' : 'Neutral ground: no home advantage'}${s.batFirst ? `; ${s.batFirst === 'A' ? s.a.short : s.b.short} bat first` : ''}. ${isTest && CK.fxAvail(s) && !s.ov ? 'Time available comes from the weather at the ground (forecast when near, rain record otherwise; Method). Pitch is a scenario dial sized from the data, not a forecast for this match.' : `Pitch${isTest ? ' and time' : ' and dew'} are scenario dials sized from the data (Method), not forecasts for this match.`}` }));
     if (eA.length || eB.length) left.append(h('div', { class: 'sh-note bad', text: 'Fix the bowling plan before running: ' + [...eA.map(e => s.a.short + ': ' + e), ...eB.map(e => s.b.short + ': ' + e)].join('; ') + '.' }));
     left.append(sideEditor(s, 'a'), sideEditor(s, 'b'));
     left.append(h('div', { class: 'sh-note', text: `Seed ${CK.SIM_SEED}, ${CK.SIM_WORKERS} workers: the same link reproduces the same numbers. A player marked * has no rating in this format and uses the prior for his role plus his side's team term.` }));

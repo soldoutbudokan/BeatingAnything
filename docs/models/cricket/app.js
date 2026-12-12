@@ -130,9 +130,13 @@ CK.sideDefault = sd => sd.order.join() === sd.def.order.slice(0, 11).join() && p
 CK.spec = (sd, SP) => ({ name: sd.t.name, order: sd.order, plan: sd.plan.filter(x => planTotal(x) > 0), roles: rolesFor(sd.order, SP) });
 CK.simOpts = s => {
   const o = { venue: s.venue, country: s.country || '_default', home: s.home, batFirst: s.batFirst, conditions: Object.keys(s.conditions).length ? s.conditions : null };
-  if (isTest) { if (s.ov === 'full') o.overs = 450; else if (/^m\d+$/.test(s.ov)) o.oversAdj = -(+s.ov.slice(1)); }
+  if (isTest) { if (s.ov === 'full') o.overs = 450; else if (/^m\d+$/.test(s.ov)) o.oversAdj = -(+s.ov.slice(1)); else { const q = CK.fxAvail(s); if (q) o.availQ = q; } }
   return o;
 };
+/** one line on a fixture's weather record (schedule build): source, expected wet playing hours, mean overs left */
+CK.wxLine = w => !w || w.median_overs == null ? null : `${/^forecast/.test(w.source) ? (/of/.test(w.source) ? 'Forecast + rain record' : 'Forecast') : 'Rain record'} · ${(+w.mean_wet_hours).toFixed(1)} wet h · ${Math.round(w.mean_overs)} overs`;
+/** the fixture's weather-based overs available (schedule build), while the Match sheet is still at the fixture's ground */
+CK.fxAvail = s => { const f = s.fx, w = f && f.weather; return w && Array.isArray(w.avail_q) && w.avail_q.length && (s.venue || null) === (f.venue || null) && (!s.country || !f.country || s.country === f.country) ? w.avail_q : null; };
 CK.groundLabel = s => s.venue ? CK.venueName(s.venue) : s.country ? `${s.country} (no specific ground)` : 'Neutral ground, average conditions';
 /** link into the Match sheet */
 CK.matchHash = o => '#sheet=match&' + Object.entries(o).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');

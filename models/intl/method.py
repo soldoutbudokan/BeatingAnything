@@ -134,7 +134,7 @@ would favour the model):
   weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
   simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
   side's last XI in similar conditions adjusted to the announced squad.
-* **Walk-forward result.** On {W['matches']} Tests the model had not seen ({W['decided']} decided, {W['first'][:4]} to {W['last'][:4]}), its two-way log loss is
+{weather_text()[0]}* **Walk-forward result.** On {W['matches']} Tests the model had not seen ({W['decided']} decided, {W['first'][:4]} to {W['last'][:4]}), its two-way log loss is
   {pub['ll2']:.3f}, against {elo['ll2']:.3f} for a results-only Elo and 0.693 for a coin. It is behind Elo by {ci(vs_elo)} (95% interval;
   not a clear difference); against the coin it is {ci(vs_coin)}, also not a clear difference.{f" The model published before this build scored {before['ll2']:.3f} on the same matches." if before else ""}
 * {mk_short or 'No market comparison is available in this build.'}
@@ -142,7 +142,7 @@ would favour the model):
 * **Tested and rejected** (section 13): shorter memories, break terms, team offsets and a home-edge walk. None
   improved held-out results by more than noise.
 * **Known weaknesses** (section 15): the home edge is too large on held-out matches, draws are priced below the market
-  on recent Tests, there is no weather input, and the backtest knew the XIs that played.
+  on recent Tests, {"the weather input is not shown to improve prices" if weather_text()[0] else "there is no weather input"}, and the backtest knew the XIs that played.
 """
     body = f"""
 ## 11. Walk-forward backtest
@@ -212,6 +212,79 @@ changes improved it while making match forecasts no better or worse. Settings ar
     return head, body
 
 
+def _d(v, d=3):
+    return f"{v[0]:+.{d}f} [{v[1]:+.{d}f}, {v[2]:+.{d}f}]"
+
+
+def weather_text():
+    """(headline bullet, section 6 bullets, weakness bullet) for the Test page from the weather tests
+    (models/intl/static/weather/results_test.json), or three empty strings when that file is absent."""
+    from models.intl.config import ROOT
+    f = ROOT / "models" / "intl" / "static" / "weather" / "results_test.json"
+    if not f.exists():
+        return "", "", ""
+    R = json.loads(f.read_text())
+    M, K, W, S = R["model"], R["forecast_skill"], R["walk_forward"], R["simulator"]
+    c = W["compare"]
+    cd = lambda k: _d([c[k]["d_draw"], c[k]["d_draw_lo"], c[k]["d_draw_hi"]])
+    runs = S["runs"]
+    fc, cl_, ob, nw = runs["forecast"], runs["climatology"], runs["observed"], runs["no_weather"]
+    lead = f"{M['forecast_max_lead_days']:g}"
+    head = (f"* **Weather.** The time a Test has comes from the rain at the ground: the NOAA GFS forecast when the day is within "
+            f"{lead} days, the ground's rain record for that time of year otherwise. On {W['tests']} Tests ({W['years'][0]} to "
+            f"{W['years'][1]}) the rain measured during the match sorts drawn Tests from decided ones (AUC {W['auc']['observed']:.2f}, "
+            f"against {W['auc']['country_curve']:.2f} for the host-country curve it replaces). The forecast is weaker evidence, and on "
+            f"{S['tests']} held-out Tests the build with the forecast is not clearly different from the build without weather: "
+            f"two-way {_d(fc['d_ll2'])}, three-way {_d(fc['d_ll3'])} (section 6).\n")
+    by = "\n".join(f"  | {b['wet_hours']} | {b['n']} | {pct(b['drawn'], 0)} |" for b in W["by_observed_wet_hours"])
+    simrow = lambda nm, r: (f"  | {nm} | {r['ll2']:.3f} | {r['ll3']:.3f} | {pct(r['draw_said'])} | "
+                            f"{_d(r['d_ll2']) if 'd_ll2' in r else ''} | {_d(r['d_ll3']) if 'd_ll3' in r else ''} |")
+    byf = "\n".join(f"  | {b['wet_hours']} | {b['n']} | {pct(b['drawn'])} | {pct(b['no_weather'])} | {pct(b['forecast'])} |"
+                    for b in S["by_forecast_wet_hours"])
+    sec = f"""* **Weather.** The overs available depend on the rain at the ground. Rain is counted as wet playing hours (09:00
+  to 19:00 local) at the nearest weather station, summed over the five days. The overs available given that total
+  are a Kaplan-Meier curve of the {M['tests']} Tests since {M['since'][:4]} with weather, weighted toward Tests with a
+  similar total (a draw shows the overs a match had, a result only a lower bound). A dry match has a median of
+  {M['median_overs'][0]} overs and a {pct(M['p_under_350'][0])} chance of fewer than 350; with {M['wet_hours'][3]} wet hours the median is
+  {M['median_overs'][3]} and the chance {pct(M['p_under_350'][3], 0)}. Drawn share of Tests by wet hours measured during the match:
+
+  | Wet playing hours | Tests | Drawn |
+  |---|---|---|
+{by}
+
+  Before a match the wet hours are not known, so each day's are drawn at random: from what was measured on past
+  Test days with a similar forecast when the day is within {lead} days (NOAA GFS runs, archived for
+  {K['pairs']:,} Test days since {K['from'][:4]}), and from the ground's rain record for that half-month otherwise.
+  The forecast is weak evidence. Up to six days ahead, a day forecast dry had a wet hour {pct(K['dry_forecast_wet_share'], 0)} of the time and a day
+  forecast wet (over 5 mm in playing hours) {pct(K['wet_forecast_wet_share'], 0)} of the time. Each fixture's row shows what was used.
+* **Weather, tested.** Walk-forward over {W['tests']} Tests ({W['years'][0]} to {W['years'][1]}, {W['draws']} drawn), scoring the draw chance
+  that time alone implies, as log loss against the host-country curve (negative is better, 95% interval): the
+  rain measured during the match, which is not known beforehand, {cd('C1_vs_M0')}; the rain record alone
+  {cd('C2_vs_M0')}. On the {W['forecast_tests']} Tests since 2021 with an archived forecast, the forecast against the rain record:
+  {cd('C3_vs_C2')}. None is a clear difference. In the simulator, on {S['tests']} held-out Tests ({pct(S['drawn'])} drawn):
+
+  | Time available from | Two-way | Three-way | Draws quoted | Two-way against no weather | Three-way against no weather |
+  |---|---|---|---|---|---|
+{simrow("Host-country curve (no weather)", nw)}
+{simrow("Rain record", cl_)}
+{simrow("Forecast, 24 h before (published method)", fc)}
+{simrow("Rain measured during the match (look-ahead)", ob)}
+
+  The forecast version quotes fewer draws when the forecast is dry and more when it is wet:
+
+  | Forecast wet hours (mean) | Tests | Drawn | No weather | Forecast |
+  |---|---|---|---|---|
+{byf}
+
+  {S['draws_350_overs_or_more']} of the {S['draws']} draws in the backtest went {350} overs or more: flat-pitch draws that rain did not cause and
+  that no weather input can find.
+"""
+    weak = (f"* **Weather is in, but not shown to improve prices.** Measured rain separates draws from results; the forecast "
+            f"carries part of that. On {S['tests']} held-out Tests the build with the forecast is within noise of the build "
+            f"without weather, and {S['draws_350_overs_or_more']} of the {S['draws']} draws were full-length matches that rain did not cause.")
+    return head, sec, weak
+
+
 def slope_txt(r, who="The model"):
     far = (1 - r.get("slope", 1)) > 2 * r.get("slope_se", 0)
     return f"{who} was too sure on these matches, by more than two standard errors." if far else f"{who}'s slope is within two standard errors of 1."
@@ -231,7 +304,7 @@ def weaknesses(dg):
         out.append(f"* **Draws are underpriced against the market on recent Tests.** On {cm['draw_n']:.0f} priced Tests (2025-26) the model "
                    f"quoted draws at {pct(cm['draw_said'])}, the market at {pct(cc['draw_said'])}; {pct(cc['draw_was'])} were drawn. Over all "
                    f"{W['matches']} walk-forward Tests the model's draw rate matches the outcome (section 11).")
-    out += ["* **No weather input.** Overs available come from each host country's history, not from a forecast for the match.",
+    out += [weather_text()[2] or "* **No weather input.** Overs available come from each host country's history, not from a forecast for the match.",
             "* **The backtest knew the XIs.** Walk-forward forecasts use the XIs that played. Published forecasts before the toss "
             "use the announced squad or the last XI, so they carry selection error the backtest did not.",
             "* **Not shown to beat the market or Elo.** The model is behind a results-only Elo on held-out Tests (not a clear "
@@ -402,9 +475,9 @@ works in overs.
 * **Overs available.** A drawn Test shows how many overs the match had room for; a Test with a result only shows
   that it had at least that many. A Kaplan-Meier estimate by host country (shrunk toward the pooled curve) turns
   that into a distribution of overs available, which carries the country's weather and over rates. Each simulated
-  match draws from it and is drawn when the overs run out. The **time** dial replaces the draw with a full 450
+  match draws from it and is drawn when the overs run out. {"For a scheduled fixture the weather at the ground replaces this curve (next point); the curve remains for a custom match. " if weather_text()[1] else ""}The **time** dial replaces the draw with a full 450
   overs, or removes half a day, a day or two days.
-* **Declarations.** A logistic model on over-end states of the first three innings: runs or lead, wickets, overs
+{weather_text()[1]}* **Declarations.** A logistic model on over-end states of the first three innings: runs or lead, wickets, overs
   left and, in the third innings, the runs per over the target would ask.
 * **Follow-on.** A logistic model on the lead, the overs the bowlers have just bowled and the time left.
 * **Bowling.** No fixed schedule exists in a Test. Each bowler has a share of the side's overs with the new, middle

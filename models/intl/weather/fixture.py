@@ -65,7 +65,7 @@ def for_fixture(venue, country, first_day, days_ahead=None, seed=1):
             source = "forecast"
         rec = {"source": source, "median_overs": info["median_overs"], "mean_overs": round(info["mean_overs"], 1),
                "mean_wet_hours": round(info["mean_wet_hours"], 2), "p_dry": round(info["p_dry"], 3),
-               "p_very_wet": round(info["p_wet10"], 3),
+               "p_very_wet": round(info["p_wet10"], 3), "avail_q": [int(x) for x in q],
                "days": [{"date": d, "used": u, "rain_play_mm": _r1(x.get("rain_play_mm")), "rain_mm": _r1(x.get("rain_24h_mm")),
                          "lead_days": _r1(x.get("lead_days")), "issued_utc": x.get("issued_utc") or None,
                          "clim_wet_day": _r2((c or {}).get("p_wet")), "clim_wet_hours": _r2((c or {}).get("wet_hours"))}
