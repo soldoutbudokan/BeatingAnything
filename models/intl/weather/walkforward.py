@@ -117,6 +117,85 @@ def run(years=YEARS):
     return pd.concat(rows, ignore_index=True)
 
 
+# %% walk-forward of the conditional curves (cond.py)
+def run_cond(years=YEARS, h=None, theta=False):
+    """M0 (the published by-country curve) against the conditional curves given W5 from three sources:
+      C1   the match's own observed days (look-ahead ceiling; days without weather drawn from climatology)
+      C2   the ground's climatology (usable for any fixture)
+      C3   the GFS run public at least 24 h before day one (Tests from 2021); C3b the run 72 h before
+    Curves: Tests from 2001 to the end of the year before. Climatology: weather days before the year. Forecast
+    table: forecast-observation pairs from before the year when there are two earlier years of them (2023 on,
+    fc_mode "prior"); for 2021 and 2022 pairs from the other years ("loyo")."""
+    from models.intl.weather import cond, gfs
+    h = h or cond.H
+    m, td, g = load()
+    fc = gfs.load_tracked().assign(match_id=lambda d: d["match_id"].astype(str))
+    pairs = cond.fc_pairs(fc, td)
+    py = pairs["date_local"].str[:4].astype(int)
+    fdays = {k: v.sort_values("date_local").to_dict("records") for k, v in fc.groupby(["match_id", "run"])}
+    rows = []
+    for y in years:
+        cut = pd.Timestamp(f"{y}-01-01")
+        clim, wfr, mm = fold_inputs(m, td, g, cut)
+        train = mm[(mm["date"] >= tl.SINCE) & (mm["date"] < cut)]
+        test = mm[(mm["date"] >= cut) & (mm["date"] < pd.Timestamp(f"{y + 1}-01-01"))]
+        if not len(test):
+            continue
+        SN = ov.n_curves(train, test)
+        fc_mode = "prior" if (py < y).sum() >= 300 and y >= 2023 else "loyo"
+        tab = cond.fc_table(pairs[py < y] if fc_mode == "prior" else pairs[py != y])
+        mod = cond.fit(mm, clim, tab, cut, h, theta)
+        country = grounds().set_index("venue")["country"]
+        t = td[td["match_id"].isin(test["match_id"])].copy()
+        t["w"] = t["wet_hours_play"].astype(float)
+        t["kind"] = "observed"
+        obs = {k: v.sort_values("day").to_dict("records") for k, v in t.groupby("match_id")}
+        S = {"M0": ov.predict_curves(train, test, ["country"], [ov.K_COUNTRY])}
+        for nm in ("C1", "C2", "C3", "C3b"):
+            S[nm] = np.full((len(test), tl.NOM + 1), np.nan)
+        info = {"w5_clim": [], "w5_fc": []}
+        for i, r in enumerate(test.itertuples(index=False)):
+            sd = _seed(r.match_id)
+            cd = clim_days(r)
+            S["C2"][i], W2, _ = mod.curve(cd, r.country, r.venue, seed=sd)
+            S["C1"][i] = mod.curve(obs[r.match_id], r.country, r.venue, seed=sd)[0] if r.match_id in obs else S["C2"][i]
+            wf_ = np.nan
+            for run, nm in (("d1", "C3"), ("d3", "C3b")):
+                f = fdays.get((str(r.match_id), run))
+                if f:
+                    by = {str(x["date_local"])[:10]: x for x in f}
+                    days = [dict(by[d["date_local"]], kind="forecast") if d["date_local"] in by else d for d in cd]
+                    S[nm][i], Wf, _ = mod.curve(days, r.country, r.venue, seed=sd)
+                    wf_ = Wf.mean() if run == "d1" else wf_
+            info["w5_clim"].append(W2.mean())
+            info["w5_fc"].append(wf_)
+        res = {"match_id": test["match_id"].to_numpy(), "year": y, "date": test["date"].to_numpy(), "T": test["T"].to_numpy(),
+               "draw": test["draw"].to_numpy(), "country": test["country"].to_numpy(), "venue": test["venue"].to_numpy(),
+               "W5": test["W5"].to_numpy(), "n_obs": test["n_obs"].to_numpy(), "fc_mode": fc_mode, **info}
+        for nm, s in S.items():
+            ok = np.isfinite(s[:, 0])
+            res[f"ll_{nm}"] = np.where(ok, tl.loglik(np.where(ok[:, None], s, S["M0"]), test["T"], test["draw"]), np.nan)
+            res[f"pd_{nm}"] = np.where(ok, tl.draw_prob(np.where(ok[:, None], s, S["M0"]), SN), np.nan)
+        rows.append(pd.DataFrame(res))
+        print(y, len(test), "curves from", mod.n_train, "Tests; theta", {k[:3]: round(v, 2) for k, v in mod.theta.items()}, "; forecast table", fc_mode, flush=True)
+    return pd.concat(rows, ignore_index=True)
+
+
+def compare(r, a, b, mask=None, n_boot=4000, seed=7):
+    """Model a against b on the rows where both exist: differences in overs log-likelihood and draw log loss
+    with bootstrap 95% intervals."""
+    x = r[r[f"pd_{a}"].notna() & r[f"pd_{b}"].notna()]
+    x = x if mask is None else x[mask.reindex(x.index).fillna(False)]
+    dll = (x[f"ll_{a}"] - x[f"ll_{b}"]).to_numpy()
+    dd = (_dl(x, a) - _dl(x, b)).to_numpy()
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(x), (n_boot, len(x)))
+    q = lambda v: np.percentile(v[idx].mean(axis=1), [2.5, 97.5])
+    return {"a": a, "b": b, "n": len(x), "draws": int(x["draw"].sum()), "d_ll": dll.mean(), "d_ll_lo": q(dll)[0], "d_ll_hi": q(dll)[1],
+            "d_draw": dd.mean(), "d_draw_lo": q(dd)[0], "d_draw_hi": q(dd)[1],
+            "quoted_a": x[f"pd_{a}"].mean(), "quoted_b": x[f"pd_{b}"].mean(), "drawn": x["draw"].mean()}
+
+
 # %% summaries
 def _dl(r, nm):
     p = r[f"pd_{nm}"]
@@ -171,6 +250,14 @@ if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["static"]:
         static()
+        sys.exit()
+    if sys.argv[1:2] == ["cond"]:
+        th = sys.argv[2:] == ["theta"]
+        r = run_cond(theta=th)
+        r.to_parquet(PROC / ("wf_cond_theta.parquet" if th else "wf_cond.parquet"), index=False)
+        pd.set_option("display.width", 250)
+        c = [compare(r, a, b) for a, b in (("C1", "M0"), ("C2", "M0"), ("C3", "M0"), ("C3", "C2"), ("C3b", "C2"), ("C1", "C3"))]
+        print(pd.DataFrame(c).round(4).to_string(index=False))
         sys.exit()
     r = run()
     r.to_parquet(PROC / "wf_timelost.parquet", index=False)

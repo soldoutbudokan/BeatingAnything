@@ -11,6 +11,7 @@ import pandas as pd
 from models.intl.weather import climatology as cl
 from models.intl.weather import observed as ob
 from models.intl.weather import timelost as tl
+from models.intl.weather.cond import CURVES
 from models.intl.weather.schema import GROUNDS
 
 
@@ -132,8 +133,98 @@ class TestTimeLost(unittest.TestCase):
         self.assertIn(tl.fit_alpha(train), (10.0, 12.0, 15.0))
 
 
+class TestCond(unittest.TestCase):
+    """The conditional curves (cond.py) on synthetic Tests: each wet hour costs 12 overs, give or take."""
+
+    @classmethod
+    def setUpClass(cls):
+        from models.intl.weather import cond
+        cls.cond = cond
+        rng = np.random.default_rng(3)
+        n = 1500
+        W5 = np.where(rng.random(n) < 0.5, 0.0, rng.gamma(1.2, 5.0, n))
+        A = np.clip(445 - 12 * W5 * rng.lognormal(0, 0.4, n) - rng.exponential(8, n), 60, 450).round()
+        N = rng.gamma(9, 38, n).round()
+        cls.train = pd.DataFrame({"T": np.clip(np.minimum(A, N), 1, 450).astype(int), "draw": N > A, "W5": W5, "country": "X"})
+        cls.C = cond.fit_curves(cls.train, 0.3)
+
+    def test_curves_are_curves(self):
+        self.assertEqual(self.C.shape, (len(self.cond.GW), 451))
+        self.assertTrue((np.diff(self.C, axis=1) <= 1e-12).all())
+        self.assertTrue((self.C[:, -1] == 0).all())
+
+    def test_wetter_means_fewer_overs(self):
+        med = [int(np.searchsorted(1 - self.C[j], 0.5)) for j in (0, 6, 9, 12)]          # 0, 5, 10, 18 wet hours
+        self.assertTrue(all(a > b for a, b in zip(med, med[1:])), med)
+        self.assertAlmostEqual(med[2], 445 - 120, delta=40)
+
+    def test_mix_weights(self):
+        w = self.cond.mix_weights([10.0])
+        self.assertAlmostEqual(w.sum(), 1.0)
+        self.assertAlmostEqual(w[list(self.cond.GW).index(10.0)], 1.0)
+        self.assertAlmostEqual(self.cond.mix_weights([0.0, 500.0])[[0, -1]].sum(), 1.0)
+
+    def test_forecast_cells(self):
+        c = self.cond
+        self.assertIsNone(c.fc_cell(c.FC_MAX_LEAD + 0.1, 1.0))
+        self.assertIsNone(c.fc_cell(2.0, np.nan))
+        self.assertEqual(c.fc_cell(1.0, 0.0), (0, 0))
+        self.assertEqual(c.fc_cell(4.0, 9.0), (1, len(c.FC_BINS)))
+        rng = np.random.default_rng(1)
+        lead = np.r_[rng.uniform(1, 3.4, 400), rng.uniform(3.6, 5.9, 400), rng.uniform(6.1, 7.9, 10)]
+        rain = np.tile([0.0, 0.2, 1.0, 3.0, 8.0], 162)
+        pairs = pd.DataFrame({"date_local": "2022-01-01", "lead": lead, "rain": rain, "w": rng.poisson(rain / 2.0)})
+        tab = c.fc_table(pairs)
+        self.assertEqual(len(tab), 15)
+        self.assertTrue(np.allclose(tab[(2, 4)], tab[(1, 4)]))                              # a thin cell borrows
+        self.assertGreater(tab[(0, 4)].mean(), tab[(0, 0)].mean())
+        self.assertEqual(len(c.fc_from_frame(c.fc_frame(tab))), 15)
+
+    def test_draws_by_kind(self):
+        c = self.cond
+        clim = {"p_wet": 0.5, "p_ww": 0.7, "p_wd": 0.3, **{q: 2.0 for q in cl.QCOLS}}
+        fct = {(0, 4): np.full(22, 6.0)}
+        days = [{"kind": "observed", "w": 3.0}, {"kind": "observed", "w": np.nan},
+                {"kind": "forecast", "lead_days": 2.0, "rain_play_mm": 9.0},
+                {"kind": "forecast", "lead_days": 30.0, "rain_play_mm": 9.0}, {"kind": "climatology"}]
+        W, used = c.draw_w5(days, [clim] * 5, fct, n=4000, seed=2)
+        self.assertEqual(used, ["observed", "climatology", "forecast", "climatology", "climatology"])
+        self.assertTrue((W >= 9.0 - 1e-9).all())
+        self.assertGreater(W.max(), 9.5)
+        W0, _ = c.draw_w5([{"kind": "observed", "w": 1.5}] * 5, [None] * 5, None, n=10)
+        self.assertTrue(np.allclose(W0, 7.5))
+
+    def test_quantiles_and_round_trip(self):
+        c = self.cond
+        mod = c.Model(self.C, None, None, {})
+        dry = [{"kind": "observed", "date_local": f"2024-01-0{k}", "w": 0.0} for k in range(1, 6)]
+        wet = [dict(d, w=4.0) for d in dry]
+        qd, info = c.quantiles(dry, "X", "g", model=mod)
+        qw, _ = c.quantiles(wet, "X", "g", model=mod)
+        self.assertEqual(len(qd), 40)
+        self.assertTrue(all(a <= b for a, b in zip(qd, qd[1:])) and max(qd) <= 450)
+        self.assertGreater(np.mean(qd), np.mean(qw) + 100)
+        self.assertEqual(info["used"], ["observed"] * 5)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            old, c.CURVES = c.CURVES, path
+            try:
+                c.save_model(mod)
+                back = c.load_model(path, clim=pd.DataFrame(), fct={})
+            finally:
+                c.CURVES = old
+        for a, b in zip(back.C, self.C):                         # stored every 5 overs: quantiles move by at most that
+            self.assertLessEqual(np.abs(np.array(tl.to_quantiles(a)) - np.array(tl.to_quantiles(b))).max(), 5)
+
+    def test_country_power(self):
+        c = self.cond
+        tr = self.train.assign(date=pd.Timestamp("2015-01-01"))
+        th = c.fit_theta(self.C, tr)
+        self.assertAlmostEqual(th["X"], 1.0, delta=0.2)
+
+
 class TestFixture(unittest.TestCase):
-    @unittest.skipUnless(tl.PARAMS.exists() and cl.CLIM.exists(), "tracked weather tables missing")
+    @unittest.skipUnless(CURVES.exists() and cl.CLIM.exists(), "tracked weather tables missing")
     def test_forecast_failure_falls_back(self):
         from models.intl.weather import fixture
         with mock.patch.object(fixture, "forecast", side_effect=lambda *a: ([], "climatology (forecast failed: X)")):
@@ -142,7 +233,23 @@ class TestFixture(unittest.TestCase):
         self.assertTrue(rec["source"].startswith("climatology"))
         self.assertEqual(len(rec["days"]), 5)
 
-    @unittest.skipUnless(tl.PARAMS.exists() and cl.CLIM.exists(), "tracked weather tables missing")
+    @unittest.skipUnless(CURVES.exists() and cl.CLIM.exists(), "tracked weather tables missing")
+    def test_forecast_days_are_used_when_near(self):
+        from models.intl.weather import fixture
+        rows = [{"date_local": f"2026-12-{17 + k}", "lead_days": 1.0 + k, "rain_play_mm": 12.0, "rain_24h_mm": 20.0,
+                 "issued_utc": "2026-12-16T05:00Z"} for k in range(5)]
+        with mock.patch.object(fixture, "forecast", side_effect=lambda *a: (rows, "forecast+climatology")):
+            qw, rec = fixture.for_fixture("the wanderers stadium", "South Africa", "2026-12-17", 1.0)
+        with mock.patch.object(fixture, "forecast", side_effect=lambda *a: ([dict(r, rain_play_mm=0.0) for r in rows], "x")):
+            qd, _ = fixture.for_fixture("the wanderers stadium", "South Africa", "2026-12-17", 1.0)
+        self.assertEqual(rec["source"], "forecast")
+        self.assertEqual([d["used"] for d in rec["days"]], ["forecast"] * 5)
+        self.assertLess(np.mean(qw), np.mean(qd) - 15)
+        with mock.patch.object(fixture, "forecast", side_effect=lambda *a: ([dict(r, lead_days=20.0) for r in rows], "x")):
+            _, far = fixture.for_fixture("the wanderers stadium", "South Africa", "2026-12-17", 1.0)
+        self.assertTrue(far["source"].startswith("climatology"))
+
+    @unittest.skipUnless(CURVES.exists() and cl.CLIM.exists(), "tracked weather tables missing")
     def test_unknown_ground_uses_country(self):
         from models.intl.weather import fixture
         q, rec = fixture.for_fixture("no such ground", "South Africa", "2026-12-17", 400.0)

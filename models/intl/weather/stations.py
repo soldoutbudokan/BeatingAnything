@@ -8,7 +8,9 @@ Score (lower is better): distance in km + |height gap| / 50 m + 40 x (1 - covera
 of 2001-2025 (ISD) or 2001-2026 (GHCN, PRCP years) with data. The ground's height is not in the grounds table; the
 nearest station's height stands in for it (grounds are in or next to the city the stations serve).
 
-    python -m models.intl.weather.stations     # needs data/raw/weather/{isd,ghcn} inventories; writes stations.csv
+    python -m models.intl.weather.stations list   # bucket listings 2001-2025 -> data/raw/weather/isd/listing_hourly/
+    python -m models.intl.weather.stations        # needs the ISD history, GHCN station and inventory files and the
+                                                  # listings under data/raw/weather/; writes stations.csv
 """
 # %% imports
 import numpy as np
@@ -20,6 +22,35 @@ STATIONS = STATIC / "stations.csv"
 MAX_KM = {"isd": 75.0, "ghcn": 40.0}
 KEEP = {"isd": 3, "ghcn": 2}
 Y0, Y1 = 2001, {"isd": 2025, "ghcn": 2026}
+
+
+# %% listings
+def list_hourly(out=RAW / "isd" / "listing_hourly", bucket="noaa-global-hourly-pds"):
+    """Every key and size per year in the global-hourly bucket (raw XML pages kept), one tsv per year."""
+    import re
+    import time
+    import urllib.parse
+    import urllib.request
+    out.mkdir(parents=True, exist_ok=True)
+    for y in range(Y0, Y1["isd"] + 1):
+        f = out / f"{y}.tsv"
+        if f.exists():
+            continue
+        rows, tok, k = [], None, 0
+        while True:
+            q = {"list-type": "2", "prefix": f"{y}/"} | ({"continuation-token": tok} if tok else {})
+            req = urllib.request.Request(f"https://{bucket}.s3.amazonaws.com/?" + urllib.parse.urlencode(q),
+                                         headers={"User-Agent": "research-client"})
+            body = urllib.request.urlopen(req, timeout=60).read().decode()
+            (out / f"{y}.page{k}.xml").write_text(body)
+            k += 1
+            rows += re.findall(r"<Key>([^<]*)</Key>.*?<Size>(\d+)</Size>", body)
+            m = re.search(r"<NextContinuationToken>([^<]*)</NextContinuationToken>", body)
+            time.sleep(0.3)
+            if not m:
+                break
+            tok = m.group(1)
+        f.write_text("\n".join(f"{a}\t{b}" for a, b in rows))
 
 
 # %% helpers
@@ -117,6 +148,10 @@ def load():
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["list"]:
+        list_hourly()
+        sys.exit()
     t = build()
     pd.set_option("display.width", 220)
     print(t[t["rank"] == 1].pivot_table(index="venue", columns="network", values=["km", "coverage"]).round(2).to_string())

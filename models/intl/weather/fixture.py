@@ -1,24 +1,26 @@
-"""Weather for an upcoming Test in the schedule build: per-day rows (forecast where W2's live module has them,
-climatology otherwise) turned into the overs-available values the simulator takes (opts.availQ).
+"""Weather for an upcoming Test in the schedule build: per-day rows (forecast where the live module has them,
+climatology otherwise) turned into the overs-available values the simulator takes (opts.availQ) by the
+conditional curves of cond.py.
 
-Reads only tracked files (static/weather/climatology.csv, wet_from_rain.csv, timelost.json, grounds_tz.csv) and
-needs only numpy and pandas. Any failure of the forecast falls back to climatology; any failure here returns None
-and the fixture keeps the host country's curve.
+Reads only tracked files (static/weather/overs_given_rain.json, forecast_wet.csv, climatology.csv, grounds_tz.csv)
+and needs only numpy and pandas. Any failure of the forecast falls back to climatology; any failure here returns
+None and the fixture keeps the host country's curve.
 """
 # %% imports
 from datetime import date, timedelta
 
 import numpy as np
 
+from models.intl.weather import cond
 from models.intl.weather import timelost as tl
 
-FORECAST_DAYS = 16          # ask for a forecast only when the first day is this close
+FORECAST_DAYS = 9           # ask for a forecast when the first day is this close (cond.FC_MAX_LEAD is 8 days ahead)
 _MODEL = {}
 
 
 def _model():
     if "m" not in _MODEL:
-        _MODEL["m"] = tl.load_model()
+        _MODEL["m"] = cond.load_model()
     return _MODEL["m"]
 
 
@@ -50,21 +52,34 @@ def for_fixture(venue, country, first_day, days_ahead=None, seed=1):
         dates = [str(d0 + timedelta(days=k)) for k in range(5)]
         fc, source = forecast(venue, dates[0], days_ahead)
         by = {str(r.get("date_local"))[:10]: r for r in fc}
-        days = []
-        for d in dates:
-            r = by.get(d)
-            days.append(dict(r, kind="forecast", w=np.nan) if r is not None else {"kind": "climatology", "date_local": d, "w": np.nan})
+        days = [dict(by[d], kind="forecast") if d in by else {"kind": "climatology", "date_local": d} for d in dates]
         m = _model()
-        q, info = tl.quantiles(days, country, venue, model=m, seed=seed)
+        q, info = cond.quantiles(days, country, venue, model=m, seed=seed)
         cr = tl.clim_rows(m.clim, venue, dates, country)
-        rec = {"source": source, "median_overs": info["median_overs"], "mean_wet_hours": round(info["mean_wet_hours"], 2),
-               "p_dry": round(info["p_dry"], 3), "alpha": m.alpha,
-               "days": [{"date": d, "kind": x["kind"], "rain_mm": _num(x.get("rain_24h_mm")),
-                         "lead_days": _num(x.get("lead_days")), "issued_utc": x.get("issued_utc") or None,
-                         "clim_rain_day": _num((c or {}).get("rain_day")), "clim_wet_hours": _num((c or {}).get("wet_hours"))}
-                        for d, x, c in zip(dates, days, cr)]}
-        for d in rec["days"]:
-            d["rain_mm"] = None if d["rain_mm"] is None else round(d["rain_mm"], 1)
+        n_fc = sum(u == "forecast" for u in info["used"])
+        if fc and not n_fc:
+            source = "climatology (forecast too far ahead)"
+        elif n_fc and n_fc < len(dates):
+            source = f"forecast for {n_fc} of {len(dates)} days, climatology for the rest"
+        elif n_fc:
+            source = "forecast"
+        rec = {"source": source, "median_overs": info["median_overs"], "mean_overs": round(info["mean_overs"], 1),
+               "mean_wet_hours": round(info["mean_wet_hours"], 2), "p_dry": round(info["p_dry"], 3),
+               "p_very_wet": round(info["p_wet10"], 3),
+               "days": [{"date": d, "used": u, "rain_play_mm": _r1(x.get("rain_play_mm")), "rain_mm": _r1(x.get("rain_24h_mm")),
+                         "lead_days": _r1(x.get("lead_days")), "issued_utc": x.get("issued_utc") or None,
+                         "clim_wet_day": _r2((c or {}).get("p_wet")), "clim_wet_hours": _r2((c or {}).get("wet_hours"))}
+                        for d, u, x, c in zip(dates, info["used"], days, cr)]}
         return q, rec
     except Exception as e:  # noqa: BLE001 (falls back to the country curve; reported in the fixture record)
         return None, {"source": "country curve", "error": f"{type(e).__name__}: {e}"}
+
+
+def _r1(x):
+    x = _num(x)
+    return None if x is None else round(x, 1)
+
+
+def _r2(x):
+    x = _num(x)
+    return None if x is None else round(x, 2)
