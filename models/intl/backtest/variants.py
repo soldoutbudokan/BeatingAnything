@@ -7,6 +7,8 @@ A spec is a dict with any of
     fmt         {Fmt field: value} applied to the fold's test format record (e.g. pool_since)
     maxiter     optimiser iterations (default 600, as the baseline folds)
     warm        variant whose fit of the same fold starts the optimiser (default "baseline"; None = cold)
+    fit_from    variant whose fold fits are reused as they are (no refit): only the ratings and simulator
+                parameters are rebuilt, with this spec's fmt settings (fitting.rate_fold)
     note        free text
 Later streams add their variants here, or pass a spec as JSON on the command line.
 """
@@ -108,4 +110,17 @@ VARIANTS.update({   # at the hl8 solution host-season steps have median 0.002, 9
 })
 VARIANTS.update({   # C4, last: team x year walk on batting and bowling (stream 7 does the same outside the fit)
     "hl8_ts": stack("hl8", "hl8 + team x year walk on batting and bowling (first year ridge 30, walk 3000)", ts=30.0, rw_ts=3000.0),
+})
+
+
+# %% stream 10: what the published Test build uses (reports/cricket-test-integration-2026-12-12.md)
+# The baseline fits as they are, ratings rebuilt with the debutant prior for unrated batters and the blended subtype
+# for unrated bowlers. Shock sizes are a simulator edit: models.intl.uncertainty.sizing:edit_lofo (or edit_strict).
+VARIANTS.update({
+    "adopted": {"note": "baseline fits; debutant batting prior; unrated bowlers get a blended real subtype (sub_unrated)",
+                "fit_from": "baseline", "warm": None, "fmt": {"debut_prior": "bat", "sub_unrated": True}},
+    # control for the debutant prior: the same rebuild without it (the cached baseline f2025 ratings used a narrower
+    # rated pool than the harness builds, so baseline:unc_fix_lofo is not a clean control on that fold)
+    "adopted_nodebut": {"note": "as adopted, without the debutant batting prior", "fit_from": "baseline", "warm": None,
+                        "fmt": {"sub_unrated": True}},
 })

@@ -3,6 +3,7 @@
     python -m models.intl.backtest import-scratch [DIR]          scratch fold fits in as variant "baseline"
     python -m models.intl.backtest elo                           rebuild the Elo benchmark
     python -m models.intl.backtest fit VARIANT [FOLD ...] [--spec JSON] [--warm V[:F]|none] [--maxiter N]
+                                                                 (a variant with fit_from only rebuilds ratings on that fit)
     python -m models.intl.backtest resid VARIANT [FOLD ...]
     python -m models.intl.backtest sim VARIANT [FOLD ...] [--name NAME] [--n 3000] [--cli PATH] [--edit MODULE:FUNC]
                                                                  [--job-edit MODULE:FUNC]

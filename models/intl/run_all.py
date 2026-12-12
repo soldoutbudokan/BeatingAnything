@@ -2,6 +2,11 @@
 
     python -m models.intl.run_all [odi] [test] [--force] [--retune] [--skip-download] [--skip-schedule]
 
+The Test build also reads two tracked files made from the walk-forward backtest (models/intl/backtest), which it
+does not re-run: static/shocks_test.json (held-out shock sizes; refresh with
+`python -m models.intl.uncertainty.sizing --write-static baseline`) and static/walkforward_test.json (the evidence
+shown under Diagnostics; refresh with `python -m models.intl.backtest.snapshot`).
+
 Steps are cached on their output files; --force rebuilds everything downstream of the download and --retune
 re-runs the walk-forward search (slow: about 1.5 hours a format on 4 cores). The adopted configuration is
 models/intl/static/hyper_<format>.json; a retune only refreshes the evidence shown under Diagnostics, unless that
@@ -62,11 +67,13 @@ def main(argv):
                 tune.adopt(k)   # a tracked hyper file is never overwritten: delete it to adopt a new search
         step(f"{k}: final fit", [pr / "model.pkl"], lambda k=k: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
         step(f"{k}: walk-forward holdout", [pr / "holdout_eta.npz"], lambda k=k: holdout.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
+        static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
         step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda k=k: ratings.main(k), force,
-             [pr / "model.pkl", pr / "holdout_eta.npz"])
+             [pr / "model.pkl", pr / "holdout_eta.npz"] + static_in)
         step(f"{k}: players, teams, grounds", [ex / "players.json", ex / "teams.json", ex / "venues.json", ex / "ids.json"],
              lambda k=k: export.main(k), force, [pr / "ratings.pkl"])
-        step(f"{k}: diagnostics", [ex / "diagnostics.json"], lambda k=k: diagnostics.main(k), force, [ex / "sim_params.json", ex / "teams.json"])
+        step(f"{k}: diagnostics", [ex / "diagnostics.json"], lambda k=k: diagnostics.main(k), force,
+             [ex / "sim_params.json", ex / "teams.json", final_fit.STATIC / f"walkforward_{k}.json"])
     if "--skip-schedule" not in args:
         schedule.main(keys)
     for k in keys:

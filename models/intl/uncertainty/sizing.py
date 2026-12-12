@@ -12,6 +12,7 @@ Two ways to size the shocks a fold is simulated with:
           The second fold rests on one fold (about 19 matches) and is noisy.
 
     python -m models.intl.uncertainty.sizing VARIANT          sizes per fold, both modes
+    python -m models.intl.uncertainty.sizing --write-static [VARIANT]   pooled sizes -> models/intl/static/shocks_test.json
     python -m models.intl.backtest sim VARIANT --name unc_lofo --edit models.intl.uncertainty.sizing:edit_lofo
 
 The edit functions size from the variant named by the environment variable UNC_VARIANT (default "baseline"),
@@ -113,6 +114,35 @@ def edit_strict(sp, fold):
     return make_edit(os.environ.get("UNC_VARIANT", "baseline"), "strict")(sp, fold)
 
 
+# %% the published build's sizes (static/shocks_test.json)
+def static_sizes(variant="baseline", base=None, fold_list=None, written=None):
+    """Shock sizes pooled over every fold's held-out residuals, for the live build: every fold lies before the live
+    fit's last match, so nothing here looks ahead of a published forecast. Returns the dict the file holds."""
+    from datetime import date
+    fl = list(fold_list or folds.FOLDS)
+    gs = [fold_innings(variant, f, base) for f in fl]
+    mo = pool([moments(g) for g in gs])
+    S = sizes(mo)
+    g = pd.concat(gs, ignore_index=True)
+    sd = {f"{a}_{x}": round(float(np.sqrt(S[a][i, i])), 4) for a in AXES for i, x in enumerate("rw")}
+    return {"note": ("Simulator shock sizes (log-odds, scoring and wicket axes) from the held-out innings residuals of the "
+                     "walk-forward folds: models/intl/uncertainty/sizing.py, pooled over the folds listed. Read by "
+                     "models/intl/ratings.py for the live Test build only."),
+            "variant": variant, "folds": fl, "matches": int(mo["matches"]), "innings": int(len(g)),
+            "first": str(pd.Timestamp(g["date"].min()).date()), "last": str(pd.Timestamp(g["date"].max()).date()),
+            "written": written or str(date.today()), "sd": sd, **{KEYS[a]: chol(S[a]) for a in AXES}}
+
+
+def write_static(variant="baseline", path=None, base=None):
+    """Refresh the tracked shock file from the backtest cache (needs each fold's resid.parquet or unc_innings.parquet)."""
+    from models.intl.config import STATIC, TEST
+    path = path or STATIC / TEST.shock_file
+    out = static_sizes(variant, base)
+    path.write_text(json.dumps(out, indent=1) + "\n")
+    print(f"wrote {path}: {out['matches']} Tests, {out['innings']} innings, {out['first']} to {out['last']}; sd {out['sd']}")
+    return out
+
+
 # %% table
 def size_table(variant="baseline", base=None):
     rows = []
@@ -128,6 +158,10 @@ def size_table(variant="baseline", base=None):
 
 
 if __name__ == "__main__":
+    if "--write-static" in sys.argv:   # python -m models.intl.uncertainty.sizing --write-static [VARIANT]
+        a = [x for x in sys.argv[1:] if x != "--write-static"]
+        write_static(a[0] if a else "baseline")
+        sys.exit(0)
     v = sys.argv[1] if len(sys.argv) > 1 else "baseline"
     print(size_table(v).round(3).to_string(index=False))
     print(json.dumps({f: shock_for(v, f) for f in folds.FOLDS}))

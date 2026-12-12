@@ -9,7 +9,8 @@ subtype carries a large negative term on every class against the dot ball (pace_
 Fix without look-ahead: a blended subtype per group ('pace_X', 'spin_X'), the subtype terms averaged with the
 shares of legal balls each subtype bowled in the fold's training data (the four years before the cut-off), and
 sim_params.sub_unrated pointing at them. Where the real subtype of a bowler is known before the match, passing
-it as team.roles[id].sub is better still (the harness does not do that today).
+it as team.roles[id].sub is better still (the harness does not do that today; the published schedule does).
+Adopted in the published Test build (Fmt.sub_unrated, models/intl/ratings.py).
 
     python -m models.intl.backtest sim baseline --name unc_fix --edit models.intl.uncertainty.unrated:edit_all
 """
@@ -35,14 +36,10 @@ def shares(fold, years=4, base=None):
 
 
 def add_blend(sp, sh):
-    """Add 'pace_X' / 'spin_X' subtype rows (sub, sub_lhb, sub_phase) and point sub_unrated at them."""
-    for g, w in sh.items():
-        key = f"{g}_X"
-        sp["sub"][key] = list(np.round(sum(wt * np.asarray(sp["sub"][s]) for s, wt in w.items()), 4))
-        sp["sub_lhb"][key] = list(np.round(sum(wt * np.asarray(sp["sub_lhb"][s]) for s, wt in w.items()), 4))
-        sp["sub_phase"][key] = np.round(sum(wt * np.asarray(sp["sub_phase"][s]) for s, wt in w.items()), 4).tolist()
-    sp["sub_unrated"] = {g: f"{g}_X" for g in sh}
-    return sp
+    """Add 'pace_X' / 'spin_X' subtype rows (sub, sub_lhb, sub_phase) and point sub_unrated at them. The published
+    build does the same in models.intl.ratings (sub_shares over the last four years of the data)."""
+    from models.intl.ratings import add_sub_unrated
+    return add_sub_unrated(sp, sh)
 
 
 def edit(sp, fold):

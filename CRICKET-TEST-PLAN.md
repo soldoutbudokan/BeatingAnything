@@ -94,7 +94,7 @@ carrying forward, thin-record players being badly underrated.
 | # | Stream | Result | Where |
 |---|---|---|---|
 | 1 | Harness | `python -m models.intl.backtest`. Baseline reproduced on 136 decided Tests: model 0.706, Elo 0.607, Elo frozen at each cut-off 0.602, coin 0.693 | `models/intl/backtest/` |
-| 2 | Market prices | Still running | `models/intl/market/` |
+| 2 | Market prices | 44 backtest Tests priced (36 decided), all from mid-2025. Scorer: `python -m models.intl.market.score` | `models/intl/market/`, `reports/cricket-test-market-*-2026-12-11.md` |
 | 3 | Breaks | 19 tests declared first. Hold: England batting from 2 June 2022; Pakistan spin pitches from 15 October 2024; India turning pitches from February 2021; smaller home edge from 2023. Every rule change and ball change fails. Season steps have fat tails | `reports/cricket-test-breaks-2026-12-11.md` |
 | 4 | Conditions | Time lost by ground and shock size by host country fail out of sample on cricket data alone; rain data was not usable (shared quota). Held-out shock sizes beat the published ones. Simulated matches are 10% too short, which is where the missing draws are | `reports/cricket-test-conditions-2026-12-11.md` |
 | 5 | Squads | Lineups come from the announced squad. South Africa v England moves from 40.8 / 56.3 to 50.3 / 45.9 | `models/intl/schedule.py` |
@@ -121,9 +121,42 @@ numbers as today for the same seed.
 
 Machine: four cores, shared. Fits run with `NUMBA_NUM_THREADS=2`. One simulation run at a time per stream.
 
+## Wave 2 results and what was adopted (December 12)
+
+Walk-forward, 153 held-out Tests (136 decided), pre-toss, two-way log loss. Differences are paired, with 95%
+bootstrap intervals over matches.
+
+| Forecaster | Two-way | Three-way | Minus Elo |
+|---|---|---|---|
+| Published until December 2026 | 0.706 | 1.016 | +0.099 [+0.031, +0.168] |
+| Adopted build (`adopted:lofo`) | 0.626 | 0.883 | +0.019 [-0.022, +0.061] |
+| Elo | 0.607 | | |
+| Coin | 0.693 | | |
+
+The adopted build is better than the old one (two-way -0.080 [-0.135, -0.027]; three-way -0.133 [-0.240, -0.045]).
+It is not shown to be better or worse than Elo. Against the closing consensus price on 34 decided Tests it is
++0.036 [-0.053, +0.131]; 44 priced Tests cannot separate model, Elo and market.
+
+| Change | Result | Decision |
+|---|---|---|
+| Unrated bowlers get a real bowling type (`sub_unrated`) | The simulator fault behind most of the gap to Elo | Adopted |
+| Shock sizes from held-out residuals, with a batting-side shock (`L_side`) | Part of 0.706 to 0.622 | Adopted, `static/shocks_test.json` |
+| Debutant prior for unrated batters | Passed its test on debutants' innings; on match outcomes +0.004 [-0.004, +0.012], no clear difference | Adopted for Tests (`Fmt.debut_prior`) |
+| Shorter half-lives, step terms, recent shift, home-edge walk, Huber, team-by-year | None gained | Off |
+| Team offsets and home-edge scale (stream 7) | -0.019 [-0.048, +0.008] | Off |
+| Calibration by wickets fallen | Worse: +0.006 [+0.000, +0.012] | Removed from `sim.js` |
+
+Stream 10 put these into the published Test build. The ODI build is unchanged. Details and the rebuild commands are
+in `reports/cricket-test-integration-2026-12-12.md`.
+
 ## Open items for the owner
 
 * Free price history is short: OddsPapi starts January 2026, prediction markets list few Tests. A paid archive
-  (The Odds API from 2020, or Betfair's historical data) would give several hundred priced Tests.
-* Rain history and forecasts come from Open-Meteo (`archive-api.open-meteo.com`, `api.open-meteo.com`), allowed
-  in the environment on December 11.
+  (The Odds API from 2020, or Betfair's historical data) would give several hundred priced Tests. About 300 priced
+  Tests are needed to detect a 0.05 log-loss difference from the market; 44 detect only about 0.13.
+* Weather: Open-Meteo hosts are allowed, but the shared free quota ran out during stream 4. A weather source with its
+  own quota (or a paid Open-Meteo key) is needed before rain can enter the model.
+* Home edge: on held-out matches the model gives the home side 54.1% and home sides won 51.7% of 151 Tests with a
+  home side. Stream 7's fixes did not clear the noise. It needs more matches or a better idea.
+* Draws: on the 36 Tests with a closing consensus price the model gave draws 9.4%, the market 15.7%, and 19.4% were
+  drawn. Over all 153 held-out Tests the model's draw rate (12.0%) matches what happened (11.1%).

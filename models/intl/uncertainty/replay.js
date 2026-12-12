@@ -48,7 +48,6 @@ spec.matches.forEach(m => {
     }
     for (let c = 0; c < NC; c++) lg[c] += tbl[dOff + c];
     if (wk >= 7 && !S.tl[stk]) { const tOff = (wk - 7 > 2 ? 2 : wk - 7) * NC; for (let c = 0; c < NC; c++) lg[c] += P.tail[tOff + c]; }
-    if (P.calWk) { const cv = P.calWk[wkc]; for (let c = 0; c < NC; c++) lg[c] += cv[c]; }
     let mx = -1e9, tot = 0;
     for (let c = 0; c < NC; c++) if (lg[c] > mx) mx = lg[c];
     const pr = new Array(NC);

@@ -52,6 +52,8 @@ def fit_fold(variant, fold, spec=None, warm="default", maxiter=None, tol=1e-9, t
     """Fit one fold of a variant and write model.pkl, ratings.pkl, sim_params.json and meta.json to its directory.
     warm: "default" (the spec's warm variant, same fold, if fitted), None (cold), "variant" or "variant:fold"."""
     spec = variants.get(variant, spec)
+    if spec.get("fit_from"):
+        return rate_fold(variant, fold, spec, base, force)
     out = folds.link_data(variant, fold, base)
     meta_p = out / "meta.json"
     fp = variants.fingerprint(spec)
@@ -101,6 +103,42 @@ def fit_fold(variant, fold, spec=None, warm="default", maxiter=None, tol=1e-9, t
     meta = dict(variant=variant, fold=fold, cut=str(folds.cut_of(fold).date()), spec=spec, fingerprint=fp, iters=m["iters"],
                 loss=m["loss"], secs=secs, warm_from=src)
     meta_p.write_text(json.dumps(meta, indent=1, default=str))
+    return meta
+
+
+# %% ratings only, on another variant's fit
+def rate_fold(variant, fold, spec=None, base=None, force=False):
+    """A variant that reuses another variant's fit of the fold (spec["fit_from"]) and rebuilds only the ratings and
+    simulator parameters with its own fmt settings (debutant prior, unrated-bowler subtype). The fit and the held-out
+    residuals are linked, not copied or refitted."""
+    spec = variants.get(variant, spec)
+    src = folds.fold_dir(spec["fit_from"], fold, base)
+    if not (src / "model.pkl").exists():
+        raise RuntimeError(f"{spec['fit_from']}/{fold} has no fit to rate")
+    out = folds.link_data(variant, fold, base)
+    meta_p = out / "meta.json"
+    fp = variants.fingerprint(spec)
+    if meta_p.exists() and (out / "sim_params.json").exists() and not force:
+        meta = json.loads(meta_p.read_text())
+        if meta.get("fingerprint") != fp:
+            raise RuntimeError(f"{variant}/{fold} is cached with different settings; use another variant name or force")
+        return meta
+    for name in ("model.pkl", "resid.parquet"):
+        p = out / name
+        if p.is_symlink() or p.exists():
+            p.unlink()
+        if (src / name).exists():
+            p.symlink_to((src / name).resolve())
+    fm = folds.fold_formats(variant, fold, base, spec.get("fmt"))
+    t = time.time()
+    with folds.using(fm):
+        from models.intl import ratings
+        ratings.main("test")
+    m = load_model(spec["fit_from"], fold, base)
+    meta = dict(variant=variant, fold=fold, cut=str(folds.cut_of(fold).date()), spec=spec, fingerprint=fp, iters=m["iters"],
+                loss=m["loss"], secs=time.time() - t, warm_from=None, fit_from=spec["fit_from"])
+    meta_p.write_text(json.dumps(meta, indent=1, default=str))
+    print(f"[{variant}/{fold}] ratings rebuilt on {spec['fit_from']}'s fit ({meta['secs']:.0f}s)", flush=True)
     return meta
 
 

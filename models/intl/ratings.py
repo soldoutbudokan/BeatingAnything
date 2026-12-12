@@ -14,7 +14,7 @@ import pandas as pd
 
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, PEOPLE, REF, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
-                                RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, SUBTYPES, TYPES6)
+                                RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.intl.fit import XF_LEVELS, build_design, load, step_defs
 from models.intl.prep import age_bucket, xfmt_current
 
@@ -31,10 +31,12 @@ ENV_BLOCKS = ["comp", "comp_spin", "comp_ph", "cs", "cs_spin", "venue", "venue_l
 BAT_BLOCKS += ["bat_recent", "ts_bat"]
 BOWL_BLOCKS += ["bowl_recent", "ts_bowl"]
 REF_ROWS = 40000
-# Unrated-player priors from the age and other-format mix of real debutants (see debut_priors). Off by default:
-# the published priors use the 'unknown' age bucket. INTL_DEBUT_PRIOR=bat (batters only: passed its held-out test)
-# or =1 (batters and bowlers), or main(..., debut_prior="bat" | True).
-DEBUT_PRIOR = {"1": True, "bat": "bat"}.get(os.environ.get("INTL_DEBUT_PRIOR", ""), False)
+# Unrated-player priors from the age and other-format mix of real debutants (see debut_priors). The format record
+# decides (Fmt.debut_prior: "bat" for Tests, batters only, which passed its held-out test; off for ODIs and in the
+# backtest folds). main(..., debut_prior="bat" | True | False) or INTL_DEBUT_PRIOR=bat | 1 | 0 override it.
+DEBUT_PRIOR = {"1": True, "bat": "bat", "0": False}.get(os.environ.get("INTL_DEBUT_PRIOR", ""))
+SUB_GROUPS = {"pace": ("pace_R", "pace_L"), "spin": ("OB", "LB", "SLA", "SLW")}
+SUB_YEARS = 4   # unrated bowlers' blended subtype: real subtypes weighted by their share of legal balls in these years
 
 
 def r3(x, d=3):
@@ -506,7 +508,8 @@ def main(key, debut_prior=None):
     styles = pd.read_parquet(fmt.proc / "styles.parquet")
     names, _ = load_people()
     proj_date = (pd.Timestamp(M.m["ref_date"]) + pd.Timedelta(days=90)).date()
-    BAT, BOWL, pri_b, pri_w = folded_players(M, f, styles, proj_date, DEBUT_PRIOR if debut_prior is None else debut_prior)
+    dp = debut_prior if debut_prior is not None else (DEBUT_PRIOR if DEBUT_PRIOR is not None else (fmt.debut_prior or False))
+    BAT, BOWL, pri_b, pri_w = folded_players(M, f, styles, proj_date, dp)
     ex, exs = extras_dists(f, fmt.ref_since)
     ref = reference_rows(f, fmt)
     R = Ref(M, ref, BAT, BOWL)
@@ -640,6 +643,7 @@ def main(key, debut_prior=None):
                 for s, m in strata_bowl.items()}
     venues = venue_table(M, R, exs)
     shock = estimate_shock(M, f, exs)
+    shock = held_out_shock(fmt, shock)
     out = dict(bat=bat_df, bowl=bowl_df, avg_bat=avg_bat, avg_bowl=avg_bowl, venues=venues, shock=shock, ex=ex, exs=exs,
                pool=pool, names=names, ER=ER, rpw=rpw, mix_bat=mix_bat, mix_bowl=mix_bowl, proj_date=str(proj_date),
                BAT_cov=BAT["cov"], BOWL_cov=BOWL["cov"], bat_inact=pd.Series(BAT["inact"], index=M.idx["bat"]),
@@ -648,7 +652,7 @@ def main(key, debut_prior=None):
         pickle.dump(out, fh)
     write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, styles)
     print(f"{key}: ratings pool={len(pool)} batters={len(bat_df)} bowlers={len(bowl_df)} venues={len(venues)} "
-          f"runs/wicket ref={rpw:.1f} shock={shock['summary']}")
+          f"runs/wicket ref={rpw:.1f} debut prior={dp or 'off'} shock={shock['summary']} ({shock['source']})")
 
 
 # %% venues
@@ -820,6 +824,57 @@ def estimate_shock(M, f, exs):
     return out
 
 
+def load_shock_file(fmt):
+    """Held-out shock sizes for the live build (static/<Fmt.shock_file>), or None. Never read in a backtest fold:
+    the file pools every fold's held-out matches."""
+    if not fmt.shock_file or fmt.proc_dir:
+        return None
+    p = STATIC / fmt.shock_file
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def held_out_shock(fmt, shock, sf=None):
+    """Replace the in-sample match and innings shocks with the held-out sizes of the shock file (and add the
+    batting-side shock) when there is one; the in-sample estimate is kept under 'insample' for comparison. The
+    gradient G (for stating sizes in runs) stays the in-sample one."""
+    sf = sf if sf is not None else load_shock_file(fmt)
+    if sf is None:
+        return shock
+    out = dict(shock, insample={"summary": shock["summary"], "source": shock["source"], "n_innings": shock["n_innings"],
+                                "n_pairs": shock["n_pairs"], "L_match": shock["L_match"], "L_inn": shock["L_inn"]})
+    for k in ("match", "side", "inn"):
+        L = np.asarray(sf["L_" + k], float)
+        out["L_" + k], out["S_" + k] = L, L @ L.T
+    out["summary"] = {"match_sd_r": round(float(np.sqrt(out["S_match"][0, 0])), 3), "match_sd_w": round(float(np.sqrt(out["S_match"][1, 1])), 3),
+                      "side_sd_r": round(float(np.sqrt(out["S_side"][0, 0])), 3), "side_sd_w": round(float(np.sqrt(out["S_side"][1, 1])), 3),
+                      "inn_sd_r": round(float(np.sqrt(out["S_inn"][0, 0])), 3), "inn_sd_w": round(float(np.sqrt(out["S_inn"][1, 1])), 3)}
+    out["source"] = (f"held-out residuals of the walk-forward folds ({sf['matches']} Tests, {sf['first']} to {sf['last']}; "
+                     f"{fmt.shock_file}, written {sf['written']})")
+    out["file"] = {k: sf[k] for k in ("variant", "folds", "matches", "innings", "first", "last", "written")}
+    return out
+
+
+def sub_shares(f, years=SUB_YEARS):
+    """Share of legal balls by real bowling subtype within pace and within spin, over the last `years` of the data."""
+    end = f["date"].max()
+    r = f[(f["date"] > end - pd.DateOffset(years=years)) & f["legal"]]
+    n = r["bowl_subtype"].astype(str).value_counts()
+    return {g: {s: float(n.get(s, 0)) / max(sum(n.get(t, 0) for t in subs), 1) for s in subs} for g, subs in SUB_GROUPS.items()}
+
+
+def add_sub_unrated(sp, sh):
+    """Blended subtypes 'pace_X' / 'spin_X' (each real subtype's exported rows weighted by its share) and
+    sim_params.sub_unrated pointing at them. Without them sim.js gives an unrated bowler the fit's 'type unknown'
+    level, whose terms sit near zero where every real type is about -1 against the dot ball."""
+    for g, w in sh.items():
+        key = f"{g}_X"
+        sp["sub"][key] = list(np.round(sum(wt * np.asarray(sp["sub"][s]) for s, wt in w.items()), 4))
+        sp["sub_lhb"][key] = list(np.round(sum(wt * np.asarray(sp["sub_lhb"][s]) for s, wt in w.items()), 4))
+        sp["sub_phase"][key] = np.round(sum(wt * np.asarray(sp["sub_phase"][s]) for s, wt in w.items()), 4).tolist()
+    sp["sub_unrated"] = {g: f"{g}_X" for g in sh}
+    return sp
+
+
 def build_conditions(M, venues, shock):
     """User dials as logit shifts sized from the data: pitch options move along the shock axes by one match
     standard deviation, or by the gap between the most pace- / spin-friendly fifth of grounds and the average."""
@@ -914,6 +969,10 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
                   "L_inn": r3(shock["L_inn"], 4)},
         "conditions": build_conditions(M, venues, shock),
     }
+    if "L_side" in shock:   # held-out sizes only: one draw per batting side per match
+        params["shock"]["L_side"] = r3(shock["L_side"], 4)
+    if fmt.sub_unrated:
+        add_sub_unrated(params, sub_shares(f))
     if key == "odi":
         nr = len(RRR_EDGES) - 1
         params.update({"chase": r3(M.blk("chase").ravel()), "rrr_edges": RRR_EDGES[1:-1], "rrr_labels": RRR_LABELS, "n_rrr": nr,

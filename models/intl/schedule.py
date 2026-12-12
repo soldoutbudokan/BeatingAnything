@@ -235,6 +235,17 @@ PLAN_COLS = {"test": ("nb", "mid", "old"), "odi": ("pp", "mid", "death")}
 PHASE_OVERS = {"test": (20 / 80, 35 / 80, 25 / 80), "odi": (1.0, 1.0, 1.0)}   # plan entry -> overs per phase
 TYPE_MIX = {"test": {"pace": (0.325, 0.394, 0.281), "spin": (0.074, 0.558, 0.368)},   # share of a bowler's overs by
             "odi": {"pace": (0.25, 0.5, 0.25), "spin": (0.05, 0.85, 0.10)}}          # phase when he has no record
+REAL_SUBS = {"pace_R", "pace_L", "OB", "LB", "SLA", "SLW"}   # bowling subtypes the fit rates (not the unknown types)
+
+
+def known_sub(fmt, players, pid):
+    """A player's own bowling subtype when the exports know it: passed to the engine as roles[id].sub, so a bowler
+    without a bowling rating bowls as his real type rather than the blended one (sim_params.sub_unrated). Only for
+    formats that export the unrated-bowler fix (Tests); ODI lineups are left as they were."""
+    if not fmt.sub_unrated:
+        return None
+    st = ((players or {}).get(pid) or {}).get("bowl_subtype")
+    return st if st in REAL_SUBS else None
 
 
 def bat_score(p):
@@ -340,6 +351,8 @@ def assemble(fmt, team, base, picks, players, rated):
              "bowl": brole}
         if p.get("bat_hand") in ("L", "R"):
             r["hand"] = p["bat_hand"]
+        if known_sub(fmt, players, x["id"]):
+            r["sub"] = known_sub(fmt, players, x["id"])
         roles[x["id"]] = r
     return {"order": order, "plan": swap_plan(fmt, base["plan"], picks, team, players), "roles": roles, "names": names}
 
@@ -419,18 +432,25 @@ def lineup(fmt, team, country, ann, ids, squad=None, players=None, rated=None):
     reg = REGION.get(country, "other")
     base = team["by_region"].get(reg) or team["default"]
     if ann:
-        order, names, roles = [], {}, {}
+        order, names, roles, new = [], {}, {}, set()
         for k, p in enumerate(ann):
             pid = ids.get(p["cricinfo"])
-            if pid is None:   # no rating: the engine gives him the role prior plus the side's team term
-                pid = "espn:" + p["cricinfo"]
+            fix = rated and fmt.sub_unrated   # Tests: players with a cricsheet id but no rating get roles too
+            if pid is None or (fix and pid not in rated["bat"] and pid not in rated["bowl"]):
+                # no rating: the engine gives him the role prior plus the side's team term
+                pid = pid or "espn:" + p["cricinfo"]
                 bowl = "pace_front" if "bowl" in p["pos"].lower() else ("pace_reg" if "allround" in p["pos"].lower() else "pace_part")
                 roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": bowl}
+                new.add(pid)
+            elif fix and pid not in rated["bowl"]:   # rated batter only: bowls (if at all) as a part-timer of his group
+                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": f"{(players or {}).get(pid, {}).get('bowl_group') or 'pace'}_part"}
+            if pid in roles and known_sub(fmt, players, pid):
+                roles[pid]["sub"] = known_sub(fmt, players, pid)
             names[pid] = p["name"]
             order.append(pid)
         plan = plan_from_usage(fmt, team, order)
         have = {p["id"] for p in plan}
-        extra = [p for p in order if p in roles and roles[p]["bowl"] != "pace_part" and p not in have]
+        extra = [p for p in order if p in new and roles[p]["bowl"] != "pace_part" and p not in have]
         if fmt.key == "test":
             plan += [{"id": p, "nb": 20.0, "mid": 20.0, "old": 20.0} for p in extra]
         elif extra or len(plan) < 5:   # rebuild whole-over quotas with a usual 8 overs for each unrated bowler

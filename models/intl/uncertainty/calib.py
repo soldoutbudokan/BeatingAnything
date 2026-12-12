@@ -1,14 +1,15 @@
-"""Held-out level offsets for the simulator, by wickets fallen in the innings: one shift on the scoring axis and
-one on the wicket axis per bucket, sized on other folds' held-out residuals (never the scored fold).
+"""FAILED EXPERIMENT, NO LONGER RUNS. Kept as the record of test T4 in reports/cricket-test-uncertainty-2026-12-11.md.
 
-The held-out per-ball model makes 4% too few runs and too many late wickets: with six or more down, actual
-wickets were 7% below expected on 153 held-out Tests. Innings therefore end too soon in the simulator. The offset
-for a bucket is one Newton step from zero: z = G^-1 r, with r the summed (actual - expected) runs and wickets
-and G the summed per-ball gradients (resid.parquet columns g_rr, g_rw, g_wr, g_ww).
+Held-out level offsets by wickets fallen (one scoring and one wicket shift per bucket, sized on other folds'
+residuals) were tested on top of the unrated-bowler fix and the held-out shocks. They failed: two-way log loss
++0.006 [+0.000, +0.012], three-way +0.012 [+0.003, +0.023], first-innings bias +2 to +12 runs. The simulator option
+that read them (sim_params.calib.wk) has been removed from docs/models/cricket/sim.js, so the edit functions below
+would now change nothing; they raise instead. The offset arithmetic is left for reference.
 
-sim.js reads it as sim_params.calib.wk: ten [scoring, wicket] pairs, one per wickets fallen (0-9).
-
-    python -m models.intl.uncertainty.calib VARIANT        offsets per fold, both modes
+Original description: the held-out per-ball model makes 4% too few runs and too many late wickets: with six or more
+down, actual wickets were 7% below expected on 153 held-out Tests. The offset for a bucket is one Newton step from
+zero: z = G^-1 r, with r the summed (actual - expected) runs and wickets and G the summed per-ball gradients
+(resid.parquet columns g_rr, g_rw, g_wr, g_ww).
 """
 # %% imports
 import os
@@ -65,7 +66,9 @@ def calib_for(variant, fold, mode="lofo", base=None, which=("r", "w")):
 
 
 def make_edit(variant="baseline", mode="lofo", which=("r", "w"), shocks=True, base=None):
-    """edit(sim_params, fold): the wickets-fallen offsets, plus the held-out shock sizes if shocks."""
+    """edit(sim_params, fold): the wickets-fallen offsets, plus the held-out shock sizes if shocks. Retired: sim.js
+    no longer reads sim_params.calib."""
+    raise RuntimeError("calib.wk failed its held-out test (T4) and sim.js no longer reads it")
     from models.intl.uncertainty import sizing
     sz = sizing.make_edit(variant, mode, base=base) if shocks else None
 
@@ -88,13 +91,9 @@ def edit_strict(sp, fold):
 
 
 if __name__ == "__main__":
-    v = sys.argv[1] if len(sys.argv) > 1 else "baseline"
-    for mode in ("lofo", "strict"):
-        for f in folds.FOLDS:
-            print(mode, f, calib_for(v, f, mode))
+    sys.exit("models.intl.uncertainty.calib is a failed experiment (T4) and no longer runs")
 
 
 def edit_fix_all(sp, fold):
-    """Unrated-bowler subtypes, held-out shock sizes and the wickets-fallen offsets, all leave one fold out."""
-    from models.intl.uncertainty import unrated
-    return make_edit(os.environ.get("UNC_VARIANT", "baseline"), "lofo")(unrated.edit(sp, fold), fold)
+    """Retired (T4 failed): unrated-bowler subtypes, held-out shocks and the wickets-fallen offsets."""
+    return make_edit(os.environ.get("UNC_VARIANT", "baseline"), "lofo")(sp, fold)

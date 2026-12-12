@@ -24,9 +24,7 @@
  * sim_params.sub_unrated (optional): {pace: subtype key, spin: subtype key} for bowlers without a rating and
  * without roles[id].sub (default: the fit's unknown types pace_U / spin_U, whose terms are near zero).
  * team.roles[id].sub (optional): a bowler's known subtype (pace_R, OB, ...), used when he has no rating.
- * sim_params.calib.wk (optional): ten [scoring, wicket] log-odds shifts by wickets fallen in the innings (0-9),
- * along the shock axes; held-out calibration offsets from models/intl/uncertainty/calib.py.
- * Every opts key, sim_params.shock.L_side and sim_params.calib are optional: left out, the output is bit-identical for the same seed.
+ * Every opts key, sim_params.shock.L_side and sim_params.sub_unrated are optional: left out, the output is bit-identical for the same seed.
  *
  * Per-ball probabilities are a softmax over 11 outcome classes. The logits are the sum of the exported
  * tables: match situation, settling, environment (year, host country, season, ground), bowling type, bowler,
@@ -91,11 +89,6 @@
     // batting-side shock (optional): one draw per side per match. Absent or all zero, no extra random numbers are drawn.
     var Ls = sh.L_side;
     P.Ls = Ls && (Ls[0][0] || Ls[1][0] || Ls[1][1]) ? Ls : null;
-    // calibration offsets (optional): calib.wk = ten [scoring, wicket] log-odds shifts, by wickets fallen (0-9)
-    P.calWk = null;
-    if (raw.calib && raw.calib.wk) {
-      P.calWk = raw.calib.wk.map(function (z) { var v = new Float64Array(NC); for (var c = 0; c < NC; c++) v[c] = z[0] * P.dirR[c] + z[1] * P.dirW[c]; return v; });
-    }
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
       P.flow = raw.flow;
@@ -351,7 +344,6 @@
           for (c = 0; c < NC; c++) lg[c] += tbl[dOff + c];
           if (wk >= 7 && !S.tl[stk]) { var tOff = (wk - 7 > 2 ? 2 : wk - 7) * NC; for (c = 0; c < NC; c++) lg[c] += P.tail[tOff + c]; }
         }
-        if (P.calWk) { var cv = P.calWk[wk < 9 ? wk : 9]; for (c = 0; c < NC; c++) lg[c] += cv[c]; }
         if (step >= 14) { lg[WIDE] = -50; lg[NOBALL] = -50; }  // pathological run of extras: force a legal ball
         var mx = -1e9, tot2 = 0;
         for (c = 0; c < NC; c++) if (lg[c] > mx) mx = lg[c];

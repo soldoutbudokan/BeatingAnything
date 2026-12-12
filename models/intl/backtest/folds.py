@@ -84,10 +84,14 @@ def fold_formats(variant, fold, base=None, fmt_over=None):
     """Test and ODI format records whose data and export paths are the fold's; the rated pool and reference
     deliveries sit as far behind the cut-off as they do in the live build."""
     c = cut_of(fold)
+    # the live record's adopted simulator inputs are pinned off, so a fold builds what the baseline folds were built
+    # with unless its spec switches them on; the static held-out shock file pools every fold and is never read here
     test = dataclasses.replace(config.TEST, proc_dir=str(fold_dir(variant, fold, base)), export_dir=str(fold_dir(variant, fold, base)),
                                pool_since=str((c - pd.DateOffset(months=48)).date()),
-                               ref_since=str((c - pd.DateOffset(months=58)).date()))
+                               ref_since=str((c - pd.DateOffset(months=58)).date()), debut_prior="", sub_unrated=False, shock_file="")
     if fmt_over:
+        if fmt_over.get("shock_file"):
+            raise ValueError("a backtest fold cannot read the static shock file: it is sized on every fold's held-out matches")
         test = dataclasses.replace(test, **fmt_over)
     odi = dataclasses.replace(config.ODI, proc_dir=str(data_dir(fold, "odi", base)), export_dir=str(fold_dir(variant, fold, base) / "odi"))
     return {"test": test, "odi": odi}

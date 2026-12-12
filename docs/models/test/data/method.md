@@ -6,10 +6,28 @@ is weak. It is written by the build, so the figures below are this build's.
 The model extends the T20 (IPL) workbook's approach to five-day cricket: one model of what happens on a single
 delivery, fitted on every delivery at once, then a simulator that plays those deliveries out as whole matches.
 
+## How the price is made, and how it stands
+
+* **The price.** One model gives the chance of each outcome of a single delivery (dot, runs, extras, wicket) from the
+  batter, the bowler, the ground, the host country and season, the era and the match situation. A simulator plays
+  those deliveries out ball by ball, 6,000 times per fixture, with declarations, the follow-on and the overs the
+  weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
+  simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
+  side's last XI in similar conditions adjusted to the announced squad.
+* **Walk-forward result.** On 153 Tests the model had not seen (136 decided, 2023 to 2026), its two-way log loss is
+  0.626, against 0.607 for a results-only Elo and 0.693 for a coin. It is behind Elo by +0.019 [-0.022, +0.061] (95% interval;
+  not a clear difference); against the coin it is -0.067 [-0.159, +0.032], also not a clear difference. The model published before this build scored 0.706 on the same matches.
+* Against market prices it has not been shown to be better or worse: 44 priced Tests cannot separate the model, Elo and the market (section 12).
+* **A simulator fault was found and fixed** (section 11): bowlers without a rating bowled almost no dot balls.
+* **Tested and rejected** (section 13): shorter memories, break terms, team offsets and a home-edge walk. None
+  improved held-out results by more than noise.
+* **Known weaknesses** (section 15): the home edge is too large on held-out matches, draws are priced below the market
+  on recent Tests, there is no weather input, and the backtest knew the XIs that played.
+
 ## 1. Data
 
-* Every men's Test on cricsheet.org with ball-by-ball data: 899 matches from 2001-12-19 to
-  2026-10-28, 1,730,523 deliveries in the fit.
+* Every men's Test on cricsheet.org with ball-by-ball data: 906 matches from 2001-12-19 to
+  2026-11-27, 1,743,527 deliveries in the fit.
   Cricsheet withholds Afghanistan's matches, so Afghanistan cannot be rated or simulated.
 * One row per delivery with the state before it: innings, over, wickets, score, lead, target, overs bowled in the match so far, striker,
   non-striker, bowler, balls the striker has faced, overs the bowler has bowled in the innings, outcome, extras and dismissal.
@@ -74,10 +92,10 @@ rating redraws his own coefficients from it. It ignores the other terms, so it i
 ## 4. How the settings were chosen
 
 Two walk-forward folds: train on everything before a cut-off, score per-ball log loss on the window after it
-(2024-07-01 to 2025-06-28: 82,621 balls, 51 matches; 2025-07-01 to 2026-10-28: 82,275 balls, 47 matches). An unseen
+(2024-07-01 to 2025-06-28: 82,621 balls, 51 matches; 2025-07-01 to 2026-11-27: 95,279 balls, 54 matches). An unseen
 season takes its country's latest training season, which is what a projection does. Each variant is compared with
 the base ball by ball, with a standard error clustered by match. This is a check of fit quality, not a betting
-backtest.
+backtest. Settings are now judged on match outcomes in the walk-forward backtest (section 11).
 
 | variant | half-life | log loss | v base | SE | verdict |
 |---|---|---|---|---|---|
@@ -96,9 +114,9 @@ backtest.
 
 Adopted: half-life 14 years; penalties bat 40, bat_split 100, bat_type 150, bowl 100, bowl_split 100, cell 30, comp 5, cov 2, cs 200, gs 20, l0 1, rw 3000, sit 3, team 30, venue 300, venue2 600, xf 2.
 
-On the holdout the adopted model scores 1.0964 nats per ball against 1.1184 for outcome
-frequencies alone. It expected 262.9 runs and 8.96 wickets per innings; the innings
-produced 265.8 and 8.91.
+On the holdout the adopted model scores 1.0936 nats per ball against 1.1155 for outcome
+frequencies alone. It expected 266.6 runs and 9.06 wickets per innings; the innings
+produced 268.2 and 8.84.
 
 ## 5. Conditions the model cannot see
 
@@ -106,22 +124,22 @@ Both sides of a match share a pitch and weather. The model measures that as the 
 residual runs and wickets (actual minus expected, summed over each innings), on recent matches between full members.
 It becomes a match-level shock on two axes of the logits, scoring shots and wickets, drawn once per simulated match
 and applied to every ball. What is left of an innings' residual variance after sampling noise and the shared part
-becomes an innings-level shock. The estimate is in-sample: fitted ground and season terms absorb part of a match's
-conditions, so the match-level spread is if anything understated. This build:
+becomes an innings-level shock. The sizes come from held-out matches: each walk-forward fold's residuals on the six months after its cut-off, pooled over the eight folds, which also adds a shock per batting side. In-sample sizes were smaller (fitted ground and season terms absorb part of a match's conditions) and made the model too sure. This build:
 
-* Match shock, scoring axis (SD, log-odds): 0.057 (about +0.13 runs per over)
-* Match shock, wicket axis (SD, log-odds): 0.024 (wicket rate x 1.02 at +1 SD)
-* Innings shock, scoring axis (SD): 0.134
-* Innings shock, wicket axis (SD): 0.078
-* Share of the unexplained scoring variance that both sides share: 0.13
-* Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD): 0.127 / 0.157 / 0.166 / 0.218 from 365 innings; noisier, and it includes the error of ratings projected forward
+* Match shock, scoring axis (SD, log-odds): 0.095 (about +0.21 runs per over)
+* Match shock, wicket axis (SD, log-odds): 0.123 (wicket rate x 1.13 at +1 SD)
+* Batting-side shock, scoring axis (SD): 0.093
+* Batting-side shock, wicket axis (SD): 0.225 (wicket rate x 1.25 at +1 SD)
+* Innings shock, scoring axis (SD): 0.172
+* Innings shock, wicket axis (SD): 0.022
+* In-sample estimate, no side shock (match scoring / match wicket / innings scoring / innings wicket SD): 0.053 / 0.022 / 0.137 / 0.076 from 1085 innings since 2019 (not used)
 
 **Home advantage.** Tests are almost never played on neutral ground, so a batting-at-home and a bowling-at-home term cannot be told apart from the overall level. The model carries one signed home edge instead (plus its spin part): it helps the home side with bat and ball by the same amount on the logit scale, and a neutral ground sits half-way. Each player also has his own shrunk away-from-home split.
-England, India, Australia, South Africa against each other in average conditions, 3,000 simulated matches a pairing and setting: the same two XIs with one side at home, on neutral ground, and away.
+India, England, Australia, New Zealand against each other in average conditions, 3,000 simulated matches a pairing and setting: the same two XIs with one side at home, on neutral ground, and away.
 
-* Win probability at home / neutral / away: 54.4% / 45.0% / 35.5%
-* Total batting first at home / neutral / away: 348 / 332 / 315
-* Draw at home or away / neutral: 10.0% / 9.9%
+* Win probability at home / neutral / away: 50.5% / 42.4% / 35.3%
+* Total batting first at home / neutral / away: 345 / 331 / 314
+* Draw at home or away / neutral: 14.1% / 15.0%
 
 **Pitch dial.** The simulator's pitch options move along those axes: *flat* is one match SD easier to score on and
 harder to take wickets on, *hard to bat on* the reverse, *green seamer* adds the pace-wicket gap between the most
@@ -146,9 +164,9 @@ works in overs.
   length and on pace or spin, and the next bowler is drawn by share. The second new ball at 80 overs resets both
   ends. Spell length feeds back into the per-ball model.
 
-* Innings 1: declared / all innings since 2010: 125 / 682 (model expects 127.4)
-* Innings 2: declared / all innings since 2010: 68 / 679 (model expects 73.0)
-* Innings 3: declared / all innings since 2010: 202 / 672 (model expects 202.7)
+* Innings 1: declared / all innings since 2010: 126 / 689 (model expects 127.6)
+* Innings 2: declared / all innings since 2010: 70 / 686 (model expects 74.8)
+* Innings 3: declared / all innings since 2010: 204 / 679 (model expects 204.9)
 * Follow-on enforced when available (since 2010): 63 of 132
 * Mean spell, pace / spin (overs): 4.3 / 6.3
 
@@ -178,7 +196,7 @@ state, and the model's probabilities are averaged. That gives context-neutral, o
 
 One engine, `docs/models/cricket/sim.js`, runs in the browser and in the build (under node), so a published number
 and a number you re-run come from the same code. Ball by ball: the class probabilities are the softmax of the sum of
-the tables above for the current striker, bowler, over, wickets and match state, plus the match and innings shocks
+the tables above for the current striker, bowler, over, wickets and match state, plus the match, batting-side and innings shocks
 and any dials. Strikers rotate on odd runs and at the end of each over; a wicket brings in the next batter.
 An innings ends all out, on a declaration, when the target is reached or when time runs out; the follow-on, innings victories, ties and draws follow the laws.
 
@@ -194,42 +212,166 @@ side is the one whose country hosts, and each side gets the announced XI once ES
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
 
-## 11. Simulator replay
+## 11. Walk-forward backtest
 
-Each match is re-simulated with the real XIs, batting order of appearance, each bowler's real share of the bowling by phase, the ground and the side that batted first. The ratings were fitted on these same matches, so this checks that the simulator turns per-ball probabilities into realistic matches. It is not evidence of predictive skill, and the win-probability table flatters the model for the same reason.
+Walk-forward backtest: each fold is fitted on data before its cut-off and scores the Tests in the six months after it. Shock sizes for a fold come from the other folds' held-out matches (strict: earlier folds only). The XIs are the ones that played. Written by models/intl/backtest/snapshot.py from the backtest cache.
 
-189 matches since 2022-01-01, 300 simulations each:
+| forecaster | two-way log loss | rescaled | best scale | three-way log loss | favourite said / won % | draw said / was % |
+|---|---|---|---|---|---|---|
+| Model as published (walk-forward) | 0.626 | 0.625 | 0.68 | 0.883 | 71.5 / 69.9 | 12.0 / 11.1 |
+| Same, shocks sized on earlier folds only | 0.626 | 0.624 | 0.66 | 0.886 | 72.2 / 69.1 | 11.3 / 11.1 |
+| Model before this build (published until December 2026) | 0.706 | 0.636 | 0.41 | 1.016 | 75.5 / 64.0 | 5.4 / 11.1 |
+| Elo (results only) | 0.607 | 0.607 | 0.73 |  | 72.8 / 69.1 |  |
+| Elo frozen at each cut-off | 0.602 | 0.606 | 0.76 |  | 72.4 / 70.6 |  |
+| Coin (50/50) | 0.693 |  |  |  |  |  |
+
+Two-way log loss scores the winner of decided matches (a coin scores 0.693; lower is better). "Rescaled" applies a
+log-odds scale fitted on the other folds; a best scale below 1 means the forecasts are too sure. Paired differences
+(mean over the same matches, 95% bootstrap interval; negative favours the published model):
+
+* Against Elo (results only), two-way: +0.019 [-0.022, +0.061]
+* Against Coin (50/50), two-way: -0.067 [-0.159, +0.032]
+* Against Same, shocks sized on earlier folds only, two-way: +0.000 [-0.007, +0.007]
+* Against Same, shocks sized on earlier folds only, three-way: -0.003 [-0.014, +0.008]
+* Against Model before this build (published until December 2026), two-way: -0.080 [-0.135, -0.027]
+* Against Model before this build (published until December 2026), three-way: -0.133 [-0.240, -0.045]
+
+Favourites by quoted chance, decided matches:
+
+| quoted | matches | model said | won | Elo matches | Elo said | won |
+|---|---|---|---|---|---|---|
+| 50-60% | 40 | 55.5% | 65.0% | 29 | 55.4% | 62.1% |
+| 60-70% | 23 | 65.2% | 56.5% | 30 | 65.2% | 53.3% |
+| 70-80% | 29 | 75.4% | 79.3% | 32 | 75.3% | 71.9% |
+| 80-90% | 34 | 84.4% | 73.5% | 32 | 84.6% | 84.4% |
+| 90-100% | 10 | 94.7% | 80.0% | 13 | 93.4% | 76.9% |
+
+Draws by quarter of the quoted draw chance:
+
+| group | matches | said | drawn |
+|---|---|---|---|
+| all | 153 | 12.0% | 11.1% |
+| quarter 1 by quoted draw chance | 36 | 4.7% | 2.8% |
+| quarter 2 by quoted draw chance | 40 | 8.5% | 7.5% |
+| quarter 3 by quoted draw chance | 38 | 12.3% | 7.9% |
+| quarter 4 by quoted draw chance | 39 | 22.2% | 25.6% |
+
+* Home sides were quoted 54.1% to win and won 51.7% (151 matches): the home edge is too large out of sample.
+* First-innings totals: 90.8% fell inside the simulated 5-95% range and 54.2% inside the 25-75% range
+  (306 innings); mean forecast minus actual +4.4 runs.
+* Match length: 286 overs and 1,017 runs simulated per match against 284 and 1,017.
+* With shock sizes from earlier folds only (no later fold used): +0.000 [-0.007, +0.007] against the leave-one-fold-out sizes.
+
+**The simulator fault that was found and fixed.** A bowler the model had no rating for (a debutant, or a part-timer
+who had never bowled in a Test) was given the fit's "type unknown" bowling term. In the fit that term belongs to a
+handful of bowlers whose type is not recorded and sits near zero, while every real bowling type is about -1 on
+every outcome against the dot ball. Such bowlers therefore bowled almost no dot balls: on held-out deliveries they
+conceded 1.6 times the model's runs and took 2.5 times its wickets. In the backtest, simulated Tests were too short
+(256 overs against 284 actual) and drew too rarely (5.4% quoted, 11.1% drawn). An unrated bowler now bowls as the average real type of
+his group (pace or spin, weighted by how often each type bowled in the last four years), or as his own known type
+when the exports hold it. With the fix and held-out shocks, simulated Tests last 286 overs.
+
+**Shock sizes are now held out.** The shocks were sized in sample, where the fitted ground and season terms soak up
+part of each match's conditions, which made the forecasts too sure. They are now sized on the held-out matches of the
+eight folds (153 Tests, 2023-01-02 to 2026-11-27), with a new shock per batting side. In the
+backtest each fold uses sizes from the other seven folds only.
+
+**Debutant prior.** A batter without a rating starts from the average of real debutants' age and other-format
+record, not from the "age unknown" level, which overstated a newcomer's chance of getting out by about 15%. It
+passed its own test on debutants' innings. On match outcomes it makes no clear difference: against the same build
+without it, two-way +0.004 [-0.004, +0.012], three-way +0.004 [-0.010, +0.017] (the backtest's paired test; positive is worse). The
+prior is not used for bowlers, where it failed its test.
+
+## 12. Against the market
+
+Prices exist for 44 of the backtest Tests (36 decided), all from mid-2025 on: Kalshi, Polymarket,
+Pinnacle and Betfair, combined as the median of the sources. The model's forecasts are the walk-forward ones above. Two-way
+log loss on decided matches; "minus market" is the mean difference from the consensus with a 95% interval (negative
+would favour the model):
+
+| price | forecaster | matches | log loss | minus market [95%] |
+|---|---|---|---|---|
+| close | Market (consensus) | 34 | 0.677 |  |
+| close | Model as published | 34 | 0.713 | +0.036 [-0.053, +0.131] |
+| close | Elo | 34 | 0.664 | -0.013 [-0.079, +0.062] |
+| h24 | Market (consensus) | 31 | 0.675 |  |
+| h24 | Model as published | 31 | 0.692 | +0.017 [-0.088, +0.134] |
+| h24 | Elo | 31 | 0.654 | -0.021 [-0.088, +0.058] |
+
+* **The model has not been shown to beat the market**, and it has not been shown to lose to it. Every interval is about
+  0.2 wide and includes zero. The same holds for Elo.
+* 44 priced Tests cannot separate the model, Elo and the market. At the model's present disagreement with the market a
+  difference of 0.13 in log loss is the smallest these Tests would find (80% power); about 300 priced Tests would find 0.05.
+* Calibration slope on the closing prices (1 is calibrated, below 1 too sure): model 0.31 (SE 0.29), market 0.42 (SE 0.34).
+  The model was too sure on these matches, by more than two standard errors. The market's slope is within two standard errors of 1.
+* Betting the model's disagreements 24 hours out (edge above 3 points, flat stakes, costs included): 34 bets, return
+  +36% [-17%, +97%]. Closing-line value of the same bets -4.0%
+  [-8.5%, +0.3%]: the prices did not move toward the model.
+* The backtest's forecasts use the XIs that played, which the market only learns at the toss. That favours the model
+  against prices taken 24 hours out.
+
+## 13. What was tested and rejected
+
+Each change was scored on the same held-out Tests (two-way log loss against the model it was added to, 95% interval;
+positive is worse) or, where marked, on a per-ball outcome screen of three folds. None was adopted.
+
+| change | held-out result | verdict |
+|---|---|---|
+| Half-life 8 years instead of 14 | +0.008 [+0.001, +0.014] | worse |
+| Half-life 5 years, penalties rescaled | screen: gap MSE -0.0012 (SE 0.0037) | no clear difference; not simulated |
+| Half-life 3 years, penalties rescaled | screen: gap MSE +0.0024 (SE 0.0066) | worse on the screen |
+| Second, 3-year memory for players | +0.008 [-0.004, +0.019] | no gain |
+| Break steps: England batting from June 2022, Pakistan pitches from October 2024 | +0.020 [-0.001, +0.041] | worse |
+| Home edge on a yearly random walk | screen: gap MSE +0.0035 (SE 0.0100) | worse on the screen |
+| Heavy-tailed (Huber) season walk | screen: gap MSE +0.0003 (SE 0.0020) | no gain |
+| Team-by-year walk in the fit | screen: gap MSE +0.0017 (SE 0.0047) | no gain |
+| Team offsets from recent residuals, plus a home-edge scale | -0.019 [-0.048, +0.008] | gain inside noise; not adopted |
+| Home-edge scale alone | -0.008 [-0.021, +0.004] | gain inside noise; not adopted |
+| Run and wicket offsets by wickets fallen | +0.006 [+0.000, +0.012]; three-way +0.012 [+0.003, +0.023] | worse; removed |
+
+The per-ball log loss that chose the original settings barely depends on who is playing, and several of these
+changes improved it while making match forecasts no better or worse. Settings are now judged on match outcomes.
+
+## 14. Simulator replay (in sample)
+
+In sample. Each match is re-simulated with the real XIs, batting order of appearance, each bowler's real share of the bowling by phase, the ground and the side that batted first. The ratings were fitted on these same matches, so this checks that the simulator turns per-ball probabilities into realistic matches. It is not evidence of predictive skill, and the win-probability table flatters the model for the same reason.
+
+196 matches since 2022-01-01, 300 simulations each:
 
 | quantity | real | simulated |
 |---|---|---|
-| First innings of the match: mean total | 325.6 | 332.9 |
-| First innings of the match: SD of totals | 141.4 | 141.9 |
-| First innings: wickets lost | 9.5 | 9.4 |
-| First innings: all out (%) | 84.7 | 84.4 |
-| First innings: overs | 91.7 | 91.9 |
-| Side batting first wins (%) | 44.4 | 50.0 |
-| Match runs | 1016.3 | 1026.4 |
-| Match runs: SD | 261.7 | 258.6 |
-| Second side's first innings: mean total | 310.9 | 304.3 |
-| First innings: declared (%) | 15.3 | 15.5 |
-| Draw (%) | 10.6 | 8.1 |
-| Overs bowled in the match | 288.9 | 287.6 |
-| Follow-on enforced (%) | 8.5 | 10.1 |
-| Second-innings totals (third and fourth innings of the match) | 213.0 | 219.2 |
+| First innings of the match: mean total | 324.7 | 334.1 |
+| First innings of the match: SD of totals | 141.2 | 152.1 |
+| First innings: wickets lost | 9.5 | 9.2 |
+| First innings: all out (%) | 84.7 | 80.7 |
+| First innings: overs | 91.6 | 93.6 |
+| Side batting first wins (%) | 42.9 | 45.0 |
+| Match runs | 1018.9 | 1016.7 |
+| Match runs: SD | 260.2 | 284.9 |
+| Second side's first innings: mean total | 316.0 | 314.0 |
+| First innings: declared (%) | 15.3 | 19.2 |
+| Draw (%) | 12.2 | 13.1 |
+| Overs bowled in the match | 289.5 | 288.3 |
+| Follow-on enforced (%) | 8.2 | 10.7 |
+| Second-innings totals (third and fourth innings of the match) | 213.0 | 213.0 |
 
 Pre-match win probability of the side batting first, in fifths:
 
 | model said | matches | mean prediction | won |
 |---|---|---|---|
-| 2-23% | 38 | 14% | 21% |
-| 23-41% | 39 | 32% | 18% |
-| 41-57% | 37 | 50% | 43% |
-| 58-81% | 39 | 68% | 56% |
-| 81-97% | 36 | 88% | 86% |
+| 2-23% | 41 | 15% | 15% |
+| 24-37% | 39 | 31% | 23% |
+| 37-50% | 38 | 44% | 42% |
+| 51-67% | 39 | 58% | 56% |
+| 68-93% | 39 | 78% | 79% |
 
-## 12. Known weaknesses
+## 15. Known weaknesses
 
-* No market comparison has been run. Nothing here shows the model beats a price.
+* **The home edge is too large on held-out matches.** Home sides were quoted 54.1% to win and won 51.7% of 151 walk-forward Tests. The edge is one fixed term fitted over 14 years of data; the raw edge has fallen since 2023. A walk on the edge and a scale on it were tested and did not help beyond noise (section 13).
+* **Draws are underpriced against the market on recent Tests.** On 36 priced Tests (2025-26) the model quoted draws at 9.4%, the market at 15.7%; 19.4% were drawn. Over all 153 walk-forward Tests the model's draw rate matches the outcome (section 11).
+* **No weather input.** Overs available come from each host country's history, not from a forecast for the match.
+* **The backtest knew the XIs.** Walk-forward forecasts use the XIs that played. Published forecasts before the toss use the announced squad or the last XI, so they carry selection error the backtest did not.
+* **Not shown to beat the market or Elo.** The model is behind a results-only Elo on held-out Tests (not a clear difference) and level with the market within very wide intervals.
 * Afghanistan is missing from the data. Associates play few matches and lean on their priors.
 * No ball tracking: "expected" means expected given the situation, opposition, ground and era, not line and length.
 * Fielding, keeping and captaincy are not modelled separately.

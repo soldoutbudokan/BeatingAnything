@@ -47,7 +47,7 @@ class SimOptions(unittest.TestCase):
         self.assertGreater(short["p_draw"], base["p_draw"])
         self.assertLess(run(availQ=[150, 160], overs=400)["p_draw"], short["p_draw"])   # overs wins over availQ
 
-    def test_unrated_bowler_subtype_and_calib(self):
+    def test_unrated_bowler_subtype_and_no_calib(self):
         p = simcheck.synthetic_params("test")
         job = dict(simcheck.fixtures("test")[1], n=400)      # side B has an unrated pace bowler
 
@@ -66,8 +66,8 @@ class SimOptions(unittest.TestCase):
         self.assertEqual(runs(q, "pace_U"), base)            # roles[id].sub wins over sub_unrated
         self.assertEqual(runs(p, "nonsense"), base)          # an unknown subtype falls back
         c = json_copy(p)
-        c["calib"] = {"wk": [[0.2, -0.3]] * 10}
-        self.assertGreater(runs(c), base + 30)
+        c["calib"] = {"wk": [[0.2, -0.3]] * 10}          # the wickets-fallen offsets failed their test and were removed
+        self.assertEqual(runs(c), base)
 
     def test_diag_records(self):
         job = dict(simcheck.fixtures("test")[0], n=50)
