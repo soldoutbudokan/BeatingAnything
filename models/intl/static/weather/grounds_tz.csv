@@ -1,0 +1,97 @@
+venue,country,city,lat,lon,tz
+adelaide oval,Australia,Adelaide,-34.9156,138.5961,Australia/Adelaide
+melbourne cricket ground,Australia,Melbourne,-37.82,144.9834,Australia/Melbourne
+perth stadium,Australia,Perth,-31.9512,115.889,Australia/Perth
+waca,Australia,Perth,-31.96,115.8797,Australia/Perth
+sydney cricket ground,Australia,Sydney,-33.8917,151.2247,Australia/Sydney
+brisbane cricket ground,Australia,Brisbane,-27.4859,153.0381,Australia/Brisbane
+manuka oval,Australia,Canberra,-35.3181,149.1346,Australia/Sydney
+marrara cricket ground,Australia,Darwin,-12.399,130.887,Australia/Darwin
+bellerive oval,Australia,Hobart,-42.8774,147.3737,Australia/Hobart
+great barrier reef arena,Australia,Mackay,-21.157,149.172,Australia/Brisbane
+bir shrestha shahid ruhul amin stadium,Bangladesh,Chattogram,22.36,91.82,Asia/Dhaka
+chittagong stadium,Bangladesh,Chattogram,22.36,91.82,Asia/Dhaka
+zahur ahmed chowdhury stadium,Bangladesh,Chattogram,22.33,91.81,Asia/Dhaka
+bir sreshtho flight lieutenant matiur rahman stadium,Bangladesh,Chattogram,22.33,91.81,Asia/Dhaka
+sylhet international cricket stadium,Bangladesh,Sylhet,24.92,91.87,Asia/Dhaka
+shaheed chandu stadium,Bangladesh,Bogra,24.85,89.37,Asia/Dhaka
+bangabandhu national stadium,Bangladesh,Dhaka,23.7275,90.4106,Asia/Dhaka
+shere bangla national stadium,Bangladesh,Dhaka,23.8069,90.3634,Asia/Dhaka
+khan shaheb osman ali stadium,Bangladesh,Fatullah,23.64,90.48,Asia/Dhaka
+narayanganj osmani stadium,Bangladesh,Fatullah,23.64,90.48,Asia/Dhaka
+sheikh abu naser stadium,Bangladesh,Khulna,22.81,89.56,Asia/Dhaka
+edgbaston,England,Birmingham,52.4559,-1.9025,Europe/London
+sophia gardens,England,Cardiff,51.4871,-3.1912,Europe/London
+riverside ground,England,Chester-le-Street,54.8496,-1.5617,Europe/London
+headingley,England,Leeds,53.8177,-1.5822,Europe/London
+kennington oval,England,London,51.4837,-0.115,Europe/London
+lords,England,London,51.5294,-0.1727,Europe/London
+old trafford,England,Manchester,53.4568,-2.2869,Europe/London
+trent bridge,England,Nottingham,52.9369,-1.1322,Europe/London
+rose bowl,England,Southampton,50.9242,-1.322,Europe/London
+narendra modi stadium,India,Ahmedabad,23.0917,72.5975,Asia/Kolkata
+m chinnaswamy stadium,India,Bengaluru,12.9788,77.5996,Asia/Kolkata
+punjab cricket association stadium,India,Mohali,30.6909,76.7375,Asia/Kolkata
+ma chidambaram stadium,India,Chennai,13.0628,80.2793,Asia/Kolkata
+arun jaitley stadium,India,Delhi,28.6379,77.2432,Asia/Kolkata
+hpca stadium,India,Dharamsala,32.1976,76.3259,Asia/Kolkata
+barsapara stadium,India,Guwahati,26.1445,91.7362,Asia/Kolkata
+rajiv gandhi international stadium,India,Hyderabad,17.4065,78.5505,Asia/Kolkata
+holkar stadium,India,Indore,22.7244,75.8797,Asia/Kolkata
+green park,India,Kanpur,26.4826,80.3475,Asia/Kolkata
+eden gardens,India,Kolkata,22.5646,88.3433,Asia/Kolkata
+brabourne stadium,India,Mumbai,18.9322,72.8247,Asia/Kolkata
+wankhede stadium,India,Mumbai,18.9389,72.8258,Asia/Kolkata
+vca stadium jamtha,India,Nagpur,21.0103,79.0464,Asia/Kolkata
+vidarbha cricket association ground,India,Nagpur,21.1497,79.0806,Asia/Kolkata
+maharashtra cricket association stadium,India,Pune,18.6742,73.7066,Asia/Kolkata
+niranjan shah stadium,India,Rajkot,22.3631,70.7128,Asia/Kolkata
+saurashtra cricket association stadium,India,Rajkot,22.3631,70.7128,Asia/Kolkata
+jsca international stadium,India,Ranchi,23.3105,85.2756,Asia/Kolkata
+aca-vdca stadium,India,Visakhapatnam,17.7973,83.3524,Asia/Kolkata
+civil service cricket club,Ireland,Belfast,54.6033,-5.8317,Europe/London
+malahide cricket ground,Ireland,Dublin,53.4498,-6.161,Europe/Dublin
+eden park,New Zealand,Auckland,-36.875,174.7447,Pacific/Auckland
+hagley oval,New Zealand,Christchurch,-43.5354,172.625,Pacific/Auckland
+jade stadium,New Zealand,Christchurch,-43.5427,172.6564,Pacific/Auckland
+university oval,New Zealand,Dunedin,-45.8615,170.5146,Pacific/Auckland
+seddon park,New Zealand,Hamilton,-37.7858,175.2737,Pacific/Auckland
+bay oval,New Zealand,Mount Maunganui,-37.662,176.2128,Pacific/Auckland
+mclean park,New Zealand,Napier,-39.5007,176.9113,Pacific/Auckland
+basin reserve,New Zealand,Wellington,-41.3005,174.7793,Pacific/Auckland
+multan cricket stadium,Pakistan,Multan,30.17,71.51,Asia/Karachi
+iqbal stadium,Pakistan,Faisalabad,31.4128,73.0925,Asia/Karachi
+national bank cricket arena,Pakistan,Karachi,24.8936,67.0806,Asia/Karachi
+national stadium karachi,Pakistan,Karachi,24.8936,67.0806,Asia/Karachi
+gaddafi stadium,Pakistan,Lahore,31.5134,74.3335,Asia/Karachi
+rawalpindi cricket stadium,Pakistan,Rawalpindi,33.6461,73.0763,Asia/Karachi
+mangaung oval,South Africa,Bloemfontein,-29.1172,26.2087,Africa/Johannesburg
+newlands,South Africa,Cape Town,-33.9706,18.4686,Africa/Johannesburg
+supersport park,South Africa,Centurion,-25.8603,28.1786,Africa/Johannesburg
+kingsmead,South Africa,Durban,-29.8507,31.0296,Africa/Johannesburg
+st georges park,South Africa,Gqeberha,-33.9637,25.611,Africa/Johannesburg
+the wanderers stadium,South Africa,Johannesburg,-26.1316,28.0573,Africa/Johannesburg
+senwes park,South Africa,Potchefstroom,-26.6966,27.0926,Africa/Johannesburg
+galle international stadium,Sri Lanka,Galle,6.0306,80.2148,Asia/Colombo
+pallekele international cricket stadium,Sri Lanka,Kandy,7.2803,80.7224,Asia/Colombo
+asgiriya stadium,Sri Lanka,Kandy,7.301,80.64,Asia/Colombo
+p saravanamuttu stadium,Sri Lanka,Colombo,6.916,79.871,Asia/Colombo
+r premadasa stadium,Sri Lanka,Colombo,6.9398,79.8714,Asia/Colombo
+sinhalese sports club ground,Sri Lanka,Colombo,6.906,79.8726,Asia/Colombo
+dubai international cricket stadium,United Arab Emirates,Dubai,25.0467,55.2186,Asia/Dubai
+sharjah cricket stadium,United Arab Emirates,Sharjah,25.3305,55.4208,Asia/Dubai
+zayed cricket stadium,United Arab Emirates,Abu Dhabi,24.4166,54.4542,Asia/Dubai
+antigua recreation ground,West Indies,St John's,17.1186,-61.8436,America/Antigua
+sir vivian richards stadium,West Indies,North Sound,17.1047,-61.7849,America/Antigua
+kensington oval,West Indies,Bridgetown,13.1043,-59.6213,America/Barbados
+windsor park,West Indies,Roseau,15.299,-61.3858,America/Dominica
+national cricket stadium,West Indies,St George's,12.0636,-61.7474,America/Grenada
+daren sammy stadium,West Indies,Gros Islet,14.0791,-60.9497,America/St_Lucia
+providence stadium,West Indies,Providence,6.7982,-58.1652,America/Guyana
+sabina park,West Indies,Kingston,17.9761,-76.7826,America/Jamaica
+queens park oval,West Indies,Port of Spain,10.668,-61.5243,America/Port_of_Spain
+brian lara cricket academy,West Indies,Tarouba,10.2689,-61.4211,America/Port_of_Spain
+warner park,West Indies,Basseterre,17.3024,-62.7177,America/St_Kitts
+arnos vale ground,West Indies,Kingstown,13.1435,-61.2097,America/St_Vincent
+harare sports club,Zimbabwe,Harare,-17.8133,31.0503,Africa/Harare
+queens sports club,Zimbabwe,Bulawayo,-20.1572,28.5787,Africa/Harare
