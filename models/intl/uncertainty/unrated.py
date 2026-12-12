@@ -37,8 +37,8 @@ def shares(fold, years=4, base=None):
 
 def add_blend(sp, sh):
     """Add 'pace_X' / 'spin_X' subtype rows (sub, sub_lhb, sub_phase) and point sub_unrated at them. The published
-    build does the same in models.intl.ratings (sub_shares over the last four years of the data)."""
-    from models.intl.ratings import add_sub_unrated
+    build uses the same helper (models.intl.subtypes) with shares over the last four years of the data."""
+    from models.intl.subtypes import add_sub_unrated
     return add_sub_unrated(sp, sh)
 
 

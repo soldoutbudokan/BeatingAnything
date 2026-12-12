@@ -107,6 +107,13 @@ class Sizing(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from models.intl.backtest import folds
+        try:
+            import pyarrow  # noqa: F401
+        except ImportError:
+            try:
+                import fastparquet  # noqa: F401
+            except ImportError:
+                raise unittest.SkipTest("no parquet engine installed")
         cls.td = tempfile.TemporaryDirectory()
         cls.base = Path(cls.td.name)
         for f, d in synthetic_resid().items():

@@ -16,6 +16,7 @@ from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, L
                                 NEED4_EDGES, PEOPLE, REF, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
                                 RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.intl.fit import XF_LEVELS, build_design, load, step_defs
+from models.intl.subtypes import SUB_GROUPS, SUB_YEARS, add_sub_unrated, sub_shares  # noqa: F401  (re-exported)
 from models.intl.prep import age_bucket, xfmt_current
 
 C = {c: i for i, c in enumerate(CLASSES)}
@@ -35,8 +36,6 @@ REF_ROWS = 40000
 # decides (Fmt.debut_prior: "bat" for Tests, batters only, which passed its held-out test; off for ODIs and in the
 # backtest folds). main(..., debut_prior="bat" | True | False) or INTL_DEBUT_PRIOR=bat | 1 | 0 override it.
 DEBUT_PRIOR = {"1": True, "bat": "bat", "0": False}.get(os.environ.get("INTL_DEBUT_PRIOR", ""))
-SUB_GROUPS = {"pace": ("pace_R", "pace_L"), "spin": ("OB", "LB", "SLA", "SLW")}
-SUB_YEARS = 4   # unrated bowlers' blended subtype: real subtypes weighted by their share of legal balls in these years
 
 
 def r3(x, d=3):
@@ -852,27 +851,6 @@ def held_out_shock(fmt, shock, sf=None):
                      f"{fmt.shock_file}, written {sf['written']})")
     out["file"] = {k: sf[k] for k in ("variant", "folds", "matches", "innings", "first", "last", "written")}
     return out
-
-
-def sub_shares(f, years=SUB_YEARS):
-    """Share of legal balls by real bowling subtype within pace and within spin, over the last `years` of the data."""
-    end = f["date"].max()
-    r = f[(f["date"] > end - pd.DateOffset(years=years)) & f["legal"]]
-    n = r["bowl_subtype"].astype(str).value_counts()
-    return {g: {s: float(n.get(s, 0)) / max(sum(n.get(t, 0) for t in subs), 1) for s in subs} for g, subs in SUB_GROUPS.items()}
-
-
-def add_sub_unrated(sp, sh):
-    """Blended subtypes 'pace_X' / 'spin_X' (each real subtype's exported rows weighted by its share) and
-    sim_params.sub_unrated pointing at them. Without them sim.js gives an unrated bowler the fit's 'type unknown'
-    level, whose terms sit near zero where every real type is about -1 against the dot ball."""
-    for g, w in sh.items():
-        key = f"{g}_X"
-        sp["sub"][key] = list(np.round(sum(wt * np.asarray(sp["sub"][s]) for s, wt in w.items()), 4))
-        sp["sub_lhb"][key] = list(np.round(sum(wt * np.asarray(sp["sub_lhb"][s]) for s, wt in w.items()), 4))
-        sp["sub_phase"][key] = np.round(sum(wt * np.asarray(sp["sub_phase"][s]) for s, wt in w.items()), 4).tolist()
-    sp["sub_unrated"] = {g: f"{g}_X" for g in sh}
-    return sp
 
 
 def build_conditions(M, venues, shock):
