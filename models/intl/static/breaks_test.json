@@ -1,0 +1,1430 @@
+{
+ "written": "2026-12-11",
+ "note": "Effects are log-scale differences in differences (target minus control, post minus pre) unless the measure is draw_share. SEs: bootstrap over matches. Residuals are the live model's (in-sample 2016-2026; held-out = six to twelve months after each walk-forward cut-off).",
+ "hypotheses": [
+  {
+   "id": "H01",
+   "name": "Kookaburra reinforced seam, Australia",
+   "date": "2021-12-01",
+   "scope": "host: Australia (ball)",
+   "source": "https://www.espncricinfo.com/ci/content/story/1510752.html ; https://www.wisden.com/series/australia-vs-india-m-202425/cricket-news/explained-how-the-2021-kookaburra-update-helped-nuke-batting-averages-worldwide",
+   "affected_terms": [
+    "cs",
+    "cs_spin"
+   ],
+   "recommended_term": "none of its own; heavy-tailed (Huber) cs walk",
+   "measure": "log_wr_pace",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2016-07-01",
+     "2021-12-01"
+    ],
+    "post": [
+     "2021-12-01",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.1967,
+   "se": 0.089,
+   "z": 2.2088,
+   "p_one_sided": 0.0136,
+   "p_holm": 0.1903,
+   "n_matches": {
+    "pre_target": 26,
+    "post_target": 27
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": -0.2042,
+     "se": 0.0852
+    }
+   },
+   "resid_insample": {
+    "effect": 0.1068,
+    "se": 0.0629
+   },
+   "resid_heldout_post_level": {
+    "effect": 0.0823,
+    "se": 0.0631
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.1154,
+     "se": 0.1823
+    },
+    "placebo_minus2y": {
+     "effect": 0.1395,
+     "se": 0.1229
+    }
+   },
+   "verdict": "weak",
+   "model_misses": false
+  },
+  {
+   "id": "H02",
+   "name": "Kookaburra change, all Kookaburra hosts vs Dukes/SG hosts",
+   "date": "2021-12-01",
+   "scope": "hosts: Australia, New Zealand, South Africa, Pakistan, Sri Lanka, Zimbabwe vs England, West Indies, India, Ireland",
+   "source": "https://www.espncricinfo.com/ci/content/story/1510752.html",
+   "affected_terms": [
+    "cs"
+   ],
+   "recommended_term": "none",
+   "measure": "log_wr_pace",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2016-07-01",
+     "2021-12-01"
+    ],
+    "post": [
+     "2021-12-01",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.0135,
+   "se": 0.0647,
+   "z": 0.2093,
+   "p_one_sided": 0.4171,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 113,
+    "post_target": 108
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": -0.0335,
+     "se": 0.0577
+    }
+   },
+   "resid_insample": {
+    "effect": 0.0858,
+    "se": 0.0451
+   },
+   "resid_heldout_post_level": {
+    "effect": -0.0041,
+    "se": 0.0454
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.0373,
+     "se": 0.1091
+    },
+    "placebo_minus2y": {
+     "effect": 0.0824,
+     "se": 0.0953
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H03",
+   "name": "Saliva ban (interim June 2020, permanent Oct 2022)",
+   "date": "2020-07-08",
+   "scope": "global",
+   "source": "https://www.icc-cricket.com/news/interim-regulation-changes-approved ; https://www.icc-cricket.com/news/icc-announces-changes-to-playing-conditions",
+   "affected_terms": [
+    "gs"
+   ],
+   "recommended_term": "none",
+   "measure": "log_pace_vs_spin",
+   "expected_sign": -1,
+   "windows": {
+    "pre": [
+     "2017-07-01",
+     "2020-04-01"
+    ],
+    "post": [
+     "2020-07-08",
+     "2023-07-08"
+    ],
+    "post2": null
+   },
+   "effect": -0.0574,
+   "se": 0.0678,
+   "z": -0.8469,
+   "p_one_sided": 0.1985,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 122,
+    "post_target": 119
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": 0.0298,
+     "se": 0.0369
+    }
+   },
+   "resid_insample": {
+    "effect": -0.0504,
+    "se": 0.0524
+   },
+   "resid_heldout_post_level": {
+    "effect": -0.0005,
+    "se": 0.0976
+   },
+   "robustness": {
+    "short2y": {
+     "effect": -0.013,
+     "se": 0.0881
+    },
+    "placebo_minus2y": {
+     "effect": 0.0634,
+     "se": 0.0725
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H04",
+   "name": "Home (non-neutral) umpires, July 2020 to April 2022",
+   "date": "2020-07-08",
+   "scope": "global, home bowlers",
+   "source": "https://www.icc-cricket.com/news/interim-regulation-changes-approved ; https://www.espncricinfo.com/ci/content/story/1310322.html",
+   "affected_terms": [
+    "ha"
+   ],
+   "recommended_term": "none",
+   "measure": "lbw_home_vs_away",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2016-10-01",
+     "2020-04-01"
+    ],
+    "post": [
+     "2020-07-08",
+     "2022-05-01"
+    ],
+    "post2": [
+     "2022-05-01",
+     "2026-12-01"
+    ]
+   },
+   "effect": 0.062,
+   "se": 0.1819,
+   "z": 0.3408,
+   "p_one_sided": 0.3666,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 339,
+    "post_target": 72
+   },
+   "secondary": {},
+   "resid_insample": null,
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": 0.1539,
+     "se": 0.2344
+    },
+    "placebo_minus2y": {
+     "effect": -0.1369,
+     "se": 0.1956
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H05",
+   "name": "Covid era home edge (bubbles, empty grounds), July 2020 to April 2022",
+   "date": "2020-07-08",
+   "scope": "global, home edge",
+   "source": "https://www.icc-cricket.com/news/interim-regulation-changes-approved",
+   "affected_terms": [
+    "ha"
+   ],
+   "recommended_term": "none",
+   "measure": "home_edge",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2016-10-01",
+     "2020-04-01"
+    ],
+    "post": [
+     "2020-07-08",
+     "2022-05-01"
+    ],
+    "post2": null
+   },
+   "effect": -0.0909,
+   "se": 0.0868,
+   "z": -1.0474,
+   "p_one_sided": 0.8525,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 161,
+    "post_target": 72
+   },
+   "secondary": {},
+   "resid_insample": {
+    "effect": -0.0002,
+    "se": 0.0538
+   },
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": -0.1086,
+     "se": 0.1102
+    },
+    "placebo_minus2y": {
+     "effect": 0.0769,
+     "se": 0.1007
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H06",
+   "name": "DRS umpire's call margin cut (Oct 2016)",
+   "date": "2016-10-01",
+   "scope": "global",
+   "source": "https://www.espncricinfo.com/ci-icc/content/story/1031741.html ; https://www.espncricinfo.com/print/story/1058755",
+   "affected_terms": [
+    "gs"
+   ],
+   "recommended_term": "none",
+   "measure": "log_lbw_vs_bowled",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2013-10-01",
+     "2016-10-01"
+    ],
+    "post": [
+     "2016-10-01",
+     "2019-10-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.0537,
+   "se": 0.0812,
+   "z": 0.6606,
+   "p_one_sided": 0.2544,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 126,
+    "post_target": 137
+   },
+   "secondary": {},
+   "resid_insample": null,
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": 0.0613,
+     "se": 0.1071
+    },
+    "placebo_minus2y": {
+     "effect": 0.0504,
+     "se": 0.0998
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H07",
+   "name": "DRS wicket zone raised to top of bails (April 2021)",
+   "date": "2021-04-21",
+   "scope": "global",
+   "source": "https://www.espncricinfo.com/print/story/1257516",
+   "affected_terms": [
+    "gs"
+   ],
+   "recommended_term": "none",
+   "measure": "log_lbw_vs_bowled",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2018-04-21",
+     "2021-04-21"
+    ],
+    "post": [
+     "2021-04-21",
+     "2024-04-21"
+    ],
+    "post2": null
+   },
+   "effect": -0.0795,
+   "se": 0.0892,
+   "z": -0.8916,
+   "p_one_sided": 0.8137,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 109,
+    "post_target": 117
+   },
+   "secondary": {},
+   "resid_insample": null,
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": -0.0024,
+     "se": 0.1142
+    },
+    "placebo_minus2y": {
+     "effect": -0.0187,
+     "se": 0.1131
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H08",
+   "name": "Bat edge and depth limits (28 Sep 2017)",
+   "date": "2017-09-28",
+   "scope": "global",
+   "source": "https://www.icc-cricket.com/news/new-playing-conditions-set-to-be-introduced",
+   "affected_terms": [
+    "gs"
+   ],
+   "recommended_term": "none",
+   "measure": "log_bnd_vs_run",
+   "expected_sign": -1,
+   "windows": {
+    "pre": [
+     "2014-09-28",
+     "2017-09-28"
+    ],
+    "post": [
+     "2017-09-28",
+     "2020-09-28"
+    ],
+    "post2": null
+   },
+   "effect": -0.0283,
+   "se": 0.0397,
+   "z": -0.7118,
+   "p_one_sided": 0.2383,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 135,
+    "post_target": 115
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": -0.1069,
+     "se": 0.035
+    }
+   },
+   "resid_insample": null,
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": -0.0434,
+     "se": 0.0451
+    },
+    "placebo_minus2y": {
+     "effect": -0.0391,
+     "se": 0.0443
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H09",
+   "name": "World Test Championship from 1 Aug 2019",
+   "date": "2019-08-01",
+   "scope": "global",
+   "source": "https://ashes.ecb.co.uk/news/1296623/inaugural-icc-world-test-championship-to-begin-at-edgbaston",
+   "affected_terms": [
+    "gs"
+   ],
+   "recommended_term": "none",
+   "measure": "draw_share",
+   "expected_sign": -1,
+   "windows": {
+    "pre": [
+     "2015-08-01",
+     "2019-08-01"
+    ],
+    "post": [
+     "2019-08-01",
+     "2023-08-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.0339,
+   "se": 0.0384,
+   "z": 0.8822,
+   "p_one_sided": 0.8112,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 176,
+    "post_target": 158
+   },
+   "secondary": {
+    "log_rr": {
+     "effect": -0.0009,
+     "se": 0.0142
+    }
+   },
+   "resid_insample": null,
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": 0.0359,
+     "se": 0.056
+    },
+    "placebo_minus2y": {
+     "effect": -0.0223,
+     "se": 0.0475
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H10",
+   "name": "Home edge shrinks (2023 on vs 2017-2020)",
+   "date": "2023-01-01",
+   "scope": "global, home edge",
+   "source": "CRICKET-TEST-PLAN.md, known fault 2 (raw edge 36% 2017-20, 21% 2021-22, 4-13% since). Not an outside report: already seen, so confirmatory only.",
+   "affected_terms": [
+    "ha"
+   ],
+   "recommended_term": "home edge on a yearly random walk (ha x year)",
+   "measure": "home_edge",
+   "expected_sign": -1,
+   "windows": {
+    "pre": [
+     "2017-01-01",
+     "2021-01-01"
+    ],
+    "post": [
+     "2023-01-01",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": -0.2055,
+   "se": 0.0712,
+   "z": -2.8872,
+   "p_one_sided": 0.0019,
+   "p_holm": 0.033,
+   "n_matches": {
+    "pre_target": 152,
+    "post_target": 153
+   },
+   "secondary": {},
+   "resid_insample": {
+    "effect": -0.1108,
+    "se": 0.0452
+   },
+   "resid_heldout_post_level": {
+    "effect": -0.0592,
+    "se": 0.0309
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.1139,
+     "se": 0.0644
+    },
+    "placebo_minus2y": {
+     "effect": -0.1853,
+     "se": 0.1104
+    }
+   },
+   "verdict": "holds",
+   "model_misses": true
+  },
+  {
+   "id": "H11",
+   "name": "India turning pitches from Feb 2021",
+   "date": "2021-02-01",
+   "scope": "host: India",
+   "source": "https://www.espncricinfo.com/print/story/1254786 ; https://www.espncricinfo.com/print/story/1250862",
+   "affected_terms": [
+    "cs_spin"
+   ],
+   "recommended_term": "host policy step: India x spin from 2021-02-01 (or Huber cs_spin walk)",
+   "measure": "log_wr_spin",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2016-07-01",
+     "2021-02-01"
+    ],
+    "post": [
+     "2021-02-01",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.3158,
+   "se": 0.1117,
+   "z": 2.8278,
+   "p_one_sided": 0.0023,
+   "p_holm": 0.0375,
+   "n_matches": {
+    "pre_target": 23,
+    "post_target": 26
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": -0.2518,
+     "se": 0.0932
+    }
+   },
+   "resid_insample": {
+    "effect": 0.2285,
+    "se": 0.0877
+   },
+   "resid_heldout_post_level": {
+    "effect": 0.0198,
+    "se": 0.093
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.4648,
+     "se": 0.2313
+    },
+    "placebo_minus2y": {
+     "effect": 0.0168,
+     "se": 0.2145
+    }
+   },
+   "verdict": "holds",
+   "model_misses": true
+  },
+  {
+   "id": "H12",
+   "name": "Pakistan flat pitches, 2022",
+   "date": "2022-03-01",
+   "scope": "host: Pakistan",
+   "source": "https://www.espncricinfo.com/page2/content/story/1304793.html ; https://www.espn.com/cricket/story/_/id/35242929/pak-vs-eng-2022-23-test-series-rawalpindi-pitch-earns-second-average-rating-2022",
+   "affected_terms": [
+    "cs"
+   ],
+   "recommended_term": "none (underpowered)",
+   "measure": "log_rpw",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2019-12-01",
+     "2022-03-01"
+    ],
+    "post": [
+     "2022-03-01",
+     "2023-01-15"
+    ],
+    "post2": null
+   },
+   "effect": 0.21,
+   "se": 0.1876,
+   "z": 1.1194,
+   "p_one_sided": 0.1315,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 5,
+    "post_target": 8
+   },
+   "secondary": {
+    "draw_share": {
+     "effect": 0.3148,
+     "se": 0.2823
+    }
+   },
+   "resid_insample": {
+    "effect": 0.115,
+    "se": 0.1045
+   },
+   "resid_heldout_post_level": null,
+   "robustness": {
+    "short2y": {
+     "effect": 0.3734,
+     "se": 0.1355
+    },
+    "placebo_minus2y": {
+     "effect": -0.3115,
+     "se": 0.2365
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H13",
+   "name": "Pakistan spin pitches from Oct 2024",
+   "date": "2024-10-15",
+   "scope": "host: Pakistan",
+   "source": "https://www.espncricinfo.com/ci/content/story/1455093.html ; https://www.espncricinfo.com/ci/content/story/1455250.html",
+   "affected_terms": [
+    "cs_spin",
+    "cs"
+   ],
+   "recommended_term": "host policy step: Pakistan x spin from 2024-10-15",
+   "measure": "log_wr_spin",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2022-03-01",
+     "2024-10-15"
+    ],
+    "post": [
+     "2024-10-15",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.7208,
+   "se": 0.1709,
+   "z": 4.2185,
+   "p_one_sided": 0.0,
+   "p_holm": 0.0002,
+   "n_matches": {
+    "pre_target": 11,
+    "post_target": 8
+   },
+   "secondary": {
+    "log_wr_pace": {
+     "effect": 0.2504,
+     "se": 0.2181
+    },
+    "log_rpw": {
+     "effect": -0.5284,
+     "se": 0.1438
+    }
+   },
+   "resid_insample": {
+    "effect": 0.4359,
+    "se": 0.1162
+   },
+   "resid_heldout_post_level": {
+    "effect": 0.4561,
+    "se": 0.1073
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.6098,
+     "se": 0.1537
+    },
+    "placebo_minus2y": {
+     "effect": 0.3281,
+     "se": 0.24
+    }
+   },
+   "verdict": "holds",
+   "model_misses": true
+  },
+  {
+   "id": "H14",
+   "name": "England flatter home pitches from June 2022 (visitors' batting)",
+   "date": "2022-06-02",
+   "scope": "host: England",
+   "source": "https://www.thedailystar.net/node/3295106 ; https://www.espncricinfo.com/ci/content/story/1510752.html",
+   "affected_terms": [
+    "cs"
+   ],
+   "recommended_term": "none",
+   "measure": "log_rpw",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2018-06-01",
+     "2022-06-02"
+    ],
+    "post": [
+     "2022-06-02",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.0053,
+   "se": 0.1109,
+   "z": 0.048,
+   "p_one_sided": 0.4808,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 24,
+    "post_target": 31
+   },
+   "secondary": {
+    "log_rr": {
+     "effect": -0.0262,
+     "se": 0.043
+    }
+   },
+   "resid_insample": {
+    "effect": 0.0201,
+    "se": 0.069
+   },
+   "resid_heldout_post_level": {
+    "effect": -0.0417,
+    "se": 0.06
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.0036,
+     "se": 0.1334
+    },
+    "placebo_minus2y": {
+     "effect": -0.0349,
+     "se": 0.1737
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H15",
+   "name": "England batting under McCullum and Stokes from June 2022",
+   "date": "2022-06-02",
+   "scope": "team: England batting",
+   "source": "https://www.icc-cricket.com/news/brendon-mccullum-appointed-england-mens-test-head-coach",
+   "affected_terms": [
+    "bat_team"
+   ],
+   "recommended_term": "team regime step: England batting from 2022-06-02",
+   "measure": "log_rr",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2018-06-01",
+     "2022-06-02"
+    ],
+    "post": [
+     "2022-06-02",
+     "2026-07-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.2443,
+   "se": 0.0365,
+   "z": 6.6894,
+   "p_one_sided": 0.0,
+   "p_holm": 0.0,
+   "n_matches": {
+    "pre_target": 50,
+    "post_target": 49
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": 0.1892,
+     "se": 0.0886
+    }
+   },
+   "resid_insample": {
+    "effect": 0.1044,
+    "se": 0.0242
+   },
+   "resid_heldout_post_level": {
+    "effect": 0.0751,
+    "se": 0.0248
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.3131,
+     "se": 0.0524
+    },
+    "placebo_minus2y": {
+     "effect": -0.0087,
+     "se": 0.048
+    }
+   },
+   "verdict": "holds",
+   "model_misses": true
+  },
+  {
+   "id": "H16",
+   "name": "South Africa under Shukri Conrad from Feb 2023",
+   "date": "2023-02-28",
+   "scope": "team: South Africa",
+   "source": "https://www.icc-cricket.com/news/south-africa-announce-appointment-of-new-mens-team-head-coaches",
+   "affected_terms": [
+    "bat_team"
+   ],
+   "recommended_term": "team x season walk on batting (light), no named step",
+   "measure": "log_rpw",
+   "expected_sign": 1,
+   "windows": {
+    "pre": [
+     "2020-03-01",
+     "2023-02-28"
+    ],
+    "post": [
+     "2023-02-28",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.297,
+   "se": 0.1429,
+   "z": 2.0792,
+   "p_one_sided": 0.0188,
+   "p_holm": 0.2444,
+   "n_matches": {
+    "pre_target": 19,
+    "post_target": 26
+   },
+   "secondary": {
+    "log_rr": {
+     "effect": 0.032,
+     "se": 0.0538
+    }
+   },
+   "resid_insample": {
+    "effect": 0.1298,
+    "se": 0.0925
+   },
+   "resid_heldout_post_level": {
+    "effect": 0.1282,
+    "se": 0.0657
+   },
+   "robustness": {
+    "short2y": {
+     "effect": 0.2949,
+     "se": 0.1659
+    },
+    "placebo_minus2y": {
+     "effect": -0.057,
+     "se": 0.1659
+    }
+   },
+   "verdict": "weak",
+   "model_misses": false
+  },
+  {
+   "id": "H17",
+   "name": "India under Gambhir from Sep 2024",
+   "date": "2024-09-19",
+   "scope": "team: India",
+   "source": "https://www.bcci.tv/news/article/mr-gautam-gambhir-appointed-as-head-coach-team-india-senior-men",
+   "affected_terms": [
+    "bat_team",
+    "bowl_team"
+   ],
+   "recommended_term": "none",
+   "measure": "log_rpw",
+   "expected_sign": -1,
+   "windows": {
+    "pre": [
+     "2021-09-01",
+     "2024-09-19"
+    ],
+    "post": [
+     "2024-09-19",
+     "2026-12-01"
+    ],
+    "post2": null
+   },
+   "effect": 0.024,
+   "se": 0.1392,
+   "z": 0.1724,
+   "p_one_sided": 0.5684,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": 25,
+    "post_target": 23
+   },
+   "secondary": {
+    "log_rr": {
+     "effect": -0.0362,
+     "se": 0.052
+    }
+   },
+   "resid_insample": {
+    "effect": -0.108,
+    "se": 0.0846
+   },
+   "resid_heldout_post_level": {
+    "effect": -0.0734,
+    "se": 0.0787
+   },
+   "robustness": {
+    "short2y": {
+     "effect": -0.0269,
+     "se": 0.1624
+    },
+    "placebo_minus2y": {
+     "effect": 0.1391,
+     "se": 0.132
+    }
+   },
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H18",
+   "name": "Pakistan's UAE 'home' coded neutral (to Dec 2019)",
+   "date": "2019-12-11",
+   "scope": "team: Pakistan in UAE",
+   "source": "https://www.espncricinfo.com/page2/content/story/1209620.html",
+   "affected_terms": [
+    "ha"
+   ],
+   "recommended_term": "none",
+   "measure": "pak_uae_edge_resid",
+   "expected_sign": 1,
+   "windows": {
+    "pre": null,
+    "post": [
+     "2016-01-01",
+     "2019-12-11"
+    ],
+    "post2": null
+   },
+   "effect": -0.0198,
+   "se": 0.1008,
+   "z": -0.1963,
+   "p_one_sided": 0.5778,
+   "p_holm": 1.0,
+   "n_matches": {
+    "pre_target": null,
+    "post_target": 10
+   },
+   "secondary": {},
+   "resid_insample": null,
+   "resid_heldout_post_level": null,
+   "robustness": {},
+   "verdict": "fails",
+   "model_misses": false
+  },
+  {
+   "id": "H19",
+   "name": "Soft Dukes balls in England, 2025",
+   "date": "2025-06-01",
+   "scope": "host: England (ball)",
+   "source": "https://www.espncricinfo.com/ci/content/story/1494310.html ; https://www.tribuneindia.com/news/sports/india-england-tests-soft-dukes-ball-to-be-examined-after-complaints",
+   "affected_terms": [
+    "cs"
+   ],
+   "recommended_term": "none (one-season ball batch; did not persist into 2026)",
+   "measure": "log_wr_pace",
+   "expected_sign": -1,
+   "windows": {
+    "pre": [
+     "2022-06-01",
+     "2024-10-01"
+    ],
+    "post": [
+     "2025-06-01",
+     "2025-10-01"
+    ],
+    "post2": null
+   },
+   "effect": -0.4354,
+   "se": 0.167,
+   "z": -2.6071,
+   "p_one_sided": 0.0046,
+   "p_holm": 0.0685,
+   "n_matches": {
+    "pre_target": 20,
+    "post_target": 6
+   },
+   "secondary": {
+    "log_rpw": {
+     "effect": 0.2772,
+     "se": 0.1993
+    }
+   },
+   "resid_insample": {
+    "effect": -0.2485,
+    "se": 0.1042
+   },
+   "resid_heldout_post_level": {
+    "effect": -0.3135,
+    "se": 0.1054
+   },
+   "robustness": {
+    "short2y": {
+     "effect": -0.3501,
+     "se": 0.1691
+    },
+    "placebo_minus2y": {
+     "effect": -0.1069,
+     "se": 0.1117
+    }
+   },
+   "verdict": "weak",
+   "model_misses": true
+  }
+ ],
+ "not_tested": [
+  {
+   "id": "N01",
+   "name": "Day-night pink-ball Tests",
+   "date": "2015-11-27",
+   "source": "https://www.espncricinfo.com/story/what-we--the-first-day-night-test-2015-1143576",
+   "why": "The frame has no day-night flag; building one from a sourced list was out of scope for this pass."
+  },
+  {
+   "id": "N02",
+   "name": "SG ball seam change in India",
+   "date": "unverified",
+   "source": "https://www.espncricinfo.com/print/story/1250862",
+   "why": "SG denied any change in 2021 ('nothing has changed in the seam'); no dated design change found."
+  },
+  {
+   "id": "N03",
+   "name": "Dukes 2019 / 2022 batch changes",
+   "date": "unverified",
+   "source": "",
+   "why": "Only a passing mention of a 2022 Covid-leather batch; no dated source. Not declared."
+  },
+  {
+   "id": "N04",
+   "name": "WTC over-rate penalty halved for 2021-23",
+   "date": "2021-08-04",
+   "source": "https://www.cricket.com.au/news/3309668/england-india-docked-wtc-points-in-first-test",
+   "why": "Affects points, not balls; no plausible ball-level effect to test."
+  }
+ ],
+ "exploratory": [
+  {
+   "family": "host x season (raw)",
+   "seq": "Australia",
+   "measure": "log_wr_pace",
+   "effect": 0.3617,
+   "z": 4.839,
+   "split_after": "2022/23",
+   "split_before": "2023/24",
+   "p_perm": 0.0005,
+   "p_bonferroni": 0.0165
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "West Indies",
+   "measure": "log_wr_spin",
+   "effect": 0.7528,
+   "z": 4.5925,
+   "split_after": "2005",
+   "split_before": "2006",
+   "p_perm": 0.004,
+   "p_bonferroni": 0.1319
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "Australia",
+   "measure": "log_rpw",
+   "effect": -0.2264,
+   "z": -4.116,
+   "split_after": "2017/18",
+   "split_before": "2018/19",
+   "p_perm": 0.011,
+   "p_bonferroni": 0.3628
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "India",
+   "measure": "log_wr_pace",
+   "effect": 0.3491,
+   "z": 4.0068,
+   "split_after": "2017/18",
+   "split_before": "2018/19",
+   "p_perm": 0.0115,
+   "p_bonferroni": 0.3793
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "South Africa",
+   "measure": "log_wr_pace",
+   "effect": 0.2084,
+   "z": 4.3402,
+   "split_after": "2016",
+   "split_before": "2016/17",
+   "p_perm": 0.014,
+   "p_bonferroni": 0.4618
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "Zimbabwe",
+   "measure": "log_wr_pace",
+   "effect": 0.4639,
+   "z": 6.5843,
+   "split_after": "2022/23",
+   "split_before": "2024/25",
+   "p_perm": 0.024,
+   "p_bonferroni": 0.7916
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "West Indies",
+   "measure": "log_wr_pace",
+   "effect": 0.3084,
+   "z": 4.4662,
+   "split_after": "2017",
+   "split_before": "2018",
+   "p_perm": 0.0335,
+   "p_bonferroni": 1.0
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "India",
+   "measure": "log_wr_spin",
+   "effect": 0.3407,
+   "z": 3.9489,
+   "split_after": "2019/20",
+   "split_before": "2020/21",
+   "p_perm": 0.0355,
+   "p_bonferroni": 1.0
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "India",
+   "measure": "log_rpw",
+   "effect": -0.2553,
+   "z": -4.016,
+   "split_after": "2011/12",
+   "split_before": "2012",
+   "p_perm": 0.043,
+   "p_bonferroni": 1.0
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "West Indies",
+   "measure": "log_rpw",
+   "effect": -0.386,
+   "z": -4.0556,
+   "split_after": "2008/09",
+   "split_before": "2009",
+   "p_perm": 0.06,
+   "p_bonferroni": 1.0
+  },
+  {
+   "family": "host x season (raw)",
+   "seq": "England",
+   "measure": "log_wr_pace",
+   "effect": 0.1592,
+   "z": 3.8115,
+   "split_after": "2014",
+   "split_before": "2015",
+   "p_perm": 0.06,
+   "p_bonferroni": 1.0
+  },
+  {
+   "family": "host x season (residual)",
+   "seq": "Bangladesh",
+   "measure": "r_log_rpw",
+   "effect": 0.2126,
+   "z": 4.6789,
+   "split_after": "2025",
+   "split_before": "2025/26",
+   "p_perm": 0.0245,
+   "p_bonferroni": 0.2449
+  },
+  {
+   "family": "team x series (residual)",
+   "seq": "South Africa bat",
+   "measure": "r_log_rpw",
+   "effect": 0.2233,
+   "z": 3.2854,
+   "split_after": "2024-02 South Africa tour of New Zealand",
+   "split_before": "2024-08 South Africa tour of West Indies",
+   "p_perm": 0.058,
+   "p_bonferroni": 1.0
+  }
+ ],
+ "heavy_tail": [
+  {
+   "measure": "log_rpw",
+   "n_steps": 221,
+   "tau": 0.171,
+   "observed": {
+    "kurt": 0.5142458458698496,
+    "tail25": 0.03167420814479638,
+    "maxabs": 3.4447070138981113
+   },
+   "null_mean": {
+    "kurt": -0.0631255144731452,
+    "tail25": 0.011419683257918553,
+    "maxabs": 2.952231357725187
+   },
+   "p": {
+    "kurt": 0.048987753061734564,
+    "tail25": 0.018745313671582105,
+    "maxabs": 0.09922519370157461
+   },
+   "largest": [
+    {
+     "host": "Pakistan",
+     "from_": "2007/08",
+     "to": "2008/09",
+     "step": 0.729526627632902,
+     "z": 3.4447070138981113
+    },
+    {
+     "host": "West Indies",
+     "from_": "2020/21",
+     "to": "2021",
+     "step": -0.5568561579222413,
+     "z": -2.918549907922528
+    },
+    {
+     "host": "United Arab Emirates",
+     "from_": "2010/11",
+     "to": "2011/12",
+     "step": -0.5834061460655264,
+     "z": -2.8438955991118795
+    },
+    {
+     "host": "Pakistan",
+     "from_": "2008/09",
+     "to": "2019/20",
+     "step": -0.7458400708592201,
+     "z": -2.7939555581960196
+    }
+   ]
+  },
+  {
+   "measure": "log_wpb",
+   "n_steps": 221,
+   "tau": 0.1604,
+   "observed": {
+    "kurt": 0.48480293969700394,
+    "tail25": 0.027149321266968326,
+    "maxabs": 3.4413044577059706
+   },
+   "null_mean": {
+    "kurt": -0.06901988724161377,
+    "tail25": 0.0113631221719457,
+    "maxabs": 2.961625137596952
+   },
+   "p": {
+    "kurt": 0.051237190702324416,
+    "tail25": 0.04648837790552362,
+    "maxabs": 0.10172456885778555
+   },
+   "largest": [
+    {
+     "host": "West Indies",
+     "from_": "2020/21",
+     "to": "2021",
+     "step": 0.5844003405824134,
+     "z": 3.4413044577059706
+    },
+    {
+     "host": "Sri Lanka",
+     "from_": "2003/04",
+     "to": "2005",
+     "step": 0.5522754335765185,
+     "z": 3.17648931076865
+    },
+    {
+     "host": "Sri Lanka",
+     "from_": "2005",
+     "to": "2006",
+     "step": -0.6295268729059211,
+     "z": -2.7900005991351837
+    },
+    {
+     "host": "West Indies",
+     "from_": "2021",
+     "to": "2021/22",
+     "step": -0.5386346263366875,
+     "z": -2.697528428121884
+    }
+   ]
+  },
+  {
+   "measure": "r_log_rpw",
+   "n_steps": 103,
+   "tau": 0.0431,
+   "observed": {
+    "kurt": 0.08780580881209765,
+    "tail25": 0.04854368932038835,
+    "maxabs": 3.2217766013575377
+   },
+   "null_mean": {
+    "kurt": -0.1971987385996186,
+    "tail25": 0.009082524271844658,
+    "maxabs": 2.648631656613573
+   },
+   "p": {
+    "kurt": 0.20669832541864533,
+    "tail25": 0.0047488127968008,
+    "maxabs": 0.09722569357660585
+   },
+   "largest": [
+    {
+     "host": "West Indies",
+     "from_": "2021",
+     "to": "2021/22",
+     "step": 0.24233216195313378,
+     "z": 3.2217766013575377
+    },
+    {
+     "host": "Bangladesh",
+     "from_": "2025",
+     "to": "2025/26",
+     "step": 0.19695793120372862,
+     "z": 3.065494842537231
+    },
+    {
+     "host": "United Arab Emirates",
+     "from_": "2016/17",
+     "to": "2017/18",
+     "step": -0.2151959104859822,
+     "z": -2.7871130056874427
+    },
+    {
+     "host": "Bangladesh",
+     "from_": "2023/24",
+     "to": "2024/25",
+     "step": 0.2029220354493262,
+     "z": 2.7769901321576924
+    }
+   ]
+  },
+  {
+   "measure": "r_log_wpb",
+   "n_steps": 103,
+   "tau": 0.0476,
+   "observed": {
+    "kurt": 2.9905453716916384,
+    "tail25": 0.05825242718446602,
+    "maxabs": 5.751289720362989
+   },
+   "null_mean": {
+    "kurt": -0.18596001680375446,
+    "tail25": 0.009274271844660193,
+    "maxabs": 2.654538887818402
+   },
+   "p": {
+    "kurt": 0.0004998750312421895,
+    "tail25": 0.0012496875781054736,
+    "maxabs": 0.00024993751562109475
+   },
+   "largest": [
+    {
+     "host": "West Indies",
+     "from_": "2021",
+     "to": "2021/22",
+     "step": -0.31851386884619703,
+     "z": -5.751289720362989
+    },
+    {
+     "host": "West Indies",
+     "from_": "2021/22",
+     "to": "2022",
+     "step": 0.3294591948803891,
+     "z": 4.064483207552934
+    },
+    {
+     "host": "England",
+     "from_": "2024",
+     "to": "2025",
+     "step": -0.23505110878123325,
+     "z": -2.949063255969645
+    },
+    {
+     "host": "West Indies",
+     "from_": "2019",
+     "to": "2020/21",
+     "step": -0.22082057888149897,
+     "z": -2.9231530389262015
+    }
+   ]
+  }
+ ]
+}

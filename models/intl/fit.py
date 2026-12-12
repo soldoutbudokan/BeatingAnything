@@ -6,6 +6,7 @@ advantage, team-level priors, the other format's record, and for Tests the state
 (ball age, pitch wear, lead, target, time left, spell length).
 """
 # %% imports
+import json
 import sys
 import time
 
@@ -14,12 +15,18 @@ import pandas as pd
 import scipy.sparse as sp
 
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REM4_EDGES,
-                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SPELL_EDGES, SUBTYPES, TYPES6)
+                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.ipl.fit import Design, Fitter, predict_eta, probs_from_eta, weights  # noqa: F401  (re-exported)
 
 KM = K - 1
-RW_BLOCKS = {"cs": 1, "cs_spin": 1, "gs": 1, "gs_ph": 2, "gs_spin": 1}   # block -> columns per season label
+# block -> columns per label of a random-walk block. ha_y (home edge by year), ts_* (team x year) exist only when
+# their penalty keys are given (rw_ha, ts)
+RW_BLOCKS = {"cs": 1, "cs_spin": 1, "gs": 1, "gs_ph": 2, "gs_spin": 1, "ha_y": 2, "ts_bat": 1, "ts_bowl": 1}
+RW_LAM = {"cs": "rw", "cs_spin": "rw", "ha_y": "rw_ha", "ts_bat": "rw_ts", "ts_bowl": "rw_ts"}   # walk penalty per block
+RW_GROUPED = ("cs", "ts_")   # labels 'group|time': the walk stays inside a group
+HUBER = {"cs": "huber_cs", "cs_spin": "huber_cs", "ts_bat": "huber_ts", "ts_bowl": "huber_ts"}   # knee of a Huber walk
 XF_LEVELS = 4
+BREAKS = STATIC / "breaks_test.json"
 
 
 # %% design
@@ -35,6 +42,44 @@ def indices(f):
     teams = sorted(set(f["bat_team"].astype(str).unique()) | set(f["bowl_team"].astype(str).unique()))
     return dict(bat=players_bat, bowl=players_bowl, venues=venues, comps=comps, comp_seasons=comp_seasons, years=years,
                 teams=teams)
+
+
+def step_defs(path=None):
+    """Step terms declared in the breaks file (models/intl/static/breaks_test.json), by hypothesis id. A scope
+    'team: X batting|bowling' gives a team step (one column, on that side's balls from the date); 'host: X' a host
+    step (two columns: all balls and spin balls in that country from the date). Anything else is not a step."""
+    out = {}
+    for h in json.loads((path or BREAKS).read_text())["hypotheses"]:
+        sc = h.get("scope", "")
+        if sc.startswith("team:") and sc.split()[-1] in ("batting", "bowling"):
+            out[h["id"]] = dict(kind="bat" if sc.split()[-1] == "batting" else "bowl", who=sc[5:].rsplit(" ", 1)[0].strip(),
+                                date=h["date"], name=h["name"])
+        elif sc.startswith("host:") and "(" not in sc:
+            out[h["id"]] = dict(kind="host", who=sc[5:].strip(), date=h["date"], name=h["name"])
+    return out
+
+
+def steps_on(lam):
+    """Step ids switched on in a penalty dict: key 'step_<id>' (its value is the step's ridge penalty)."""
+    return sorted(k[5:] for k in lam if k.startswith("step_"))
+
+
+def fit_idx(f, lam, ref, idx=None):
+    """Label index of a fit. With the player-recent blocks on it also carries the date their window starts
+    (lam['recent_yrs'] years before the fit's reference date), so held-out rows and ratings see the same window."""
+    idx = dict(idx or indices(f))
+    if "bat_recent" in lam or "bowl_recent" in lam:
+        idx["recent_from"] = str((pd.Timestamp(ref) - pd.Timedelta(days=round(365.25 * lam.get("recent_yrs", 3.0)))).date())
+    return idx
+
+
+def team_year_index(f, idx, team_col):
+    """Row index into a team x year block (labels 'team|year', teams then years): the row's year, or the team's
+    latest label year before it when the row's year has no label (never happens in sample)."""
+    ny = len(idx["years"])
+    ti = f[team_col].astype(str).map({t: i for i, t in enumerate(idx["teams"])}).fillna(-1).to_numpy().astype(np.int64)
+    yi = f["year"].astype(str).map({y: i for i, y in enumerate(idx["years"])}).fillna(ny - 1).to_numpy().astype(np.int64)
+    return np.where(ti >= 0, ti * ny + yi, -1)
 
 
 def build_design(f, idx, fmt, lam):
@@ -156,9 +201,14 @@ def build_design(f, idx, fmt, lam):
         # apart from the intercept (their sum is 1 on nearly every ball). One signed home edge instead: +1 when
         # the batting side is at home, -1 when the bowling side is, and a neutral ground sits half-way.
         edge = bh.astype(np.float32) - wh.astype(np.float32)
-        D.add("ha", ["home_edge", "home_edge_spin"], "l0")
-        put("ha", np.zeros(n, np.int64), mask=edge != 0, v=edge)
-        put("ha", np.ones(n, np.int64), mask=(edge != 0) & spin, v=edge)
+        if "rw_ha" in lam:   # the edge by calendar year, tied by a random walk (first year on the l0 ridge)
+            D.add("ha_y", [x for y in idx["years"] for x in (y, y + "_spin")], "l0")
+            put("ha_y", yi * 2, mask=edge != 0, v=edge)
+            put("ha_y", yi * 2 + 1, mask=(edge != 0) & spin, v=edge)
+        else:
+            D.add("ha", ["home_edge", "home_edge_spin"], "l0")
+            put("ha", np.zeros(n, np.int64), mask=edge != 0, v=edge)
+            put("ha", np.ones(n, np.int64), mask=(edge != 0) & spin, v=edge)
     else:
         D.add("ha", ["bat_home", "bowl_home", "bat_home_spin", "bowl_home_spin"], "l0")
         put("ha", np.zeros(n, np.int64), mask=bh)
@@ -210,6 +260,31 @@ def build_design(f, idx, fmt, lam):
     ti = cat("bowl_subtype", TYPES6)
     D.add("bat_type", [f"{p}_{t}" for p in idx["bat"] for t in TYPES6], "bat_type")
     put("bat_type", np.where((bi >= 0) & (ti >= 0), bi * 6 + ti, -1))
+    # ---- optional memory and break blocks (Tests; each on only when its penalty key is given)
+    if "bat_recent" in lam or "bowl_recent" in lam:   # a player's shift over the last few years: a second, shorter memory
+        recent = (f["date"] >= pd.Timestamp(idx["recent_from"])).to_numpy()
+        for name, ix in (("bat_recent", bi), ("bowl_recent", wi)):
+            if name in lam:
+                D.add(name, idx["bat" if name == "bat_recent" else "bowl"], name)
+                put(name, ix, mask=recent)
+    if "ts" in lam:   # team x year walk on batting and bowling
+        tl = [f"{t}|{y}" for t in idx["teams"] for y in idx["years"]]
+        for name, col in (("ts_bat", "bat_team"), ("ts_bowl", "bowl_team")):
+            D.add(name, tl, "ts")
+            put(name, team_year_index(f, idx, col))
+    if steps_on(lam):   # named breaks: open-ended steps from a date
+        defs, dt = step_defs(), f["date"].to_numpy()
+        for sid in steps_on(lam):
+            s_ = defs[sid]
+            on = dt >= np.datetime64(s_["date"])
+            if s_["kind"] == "host":
+                D.add("step_" + sid, [s_["who"], s_["who"] + "_spin"], "step_" + sid)
+                m = on & (f["country"].astype(str) == s_["who"]).to_numpy()
+                put("step_" + sid, np.zeros(n, np.int64), mask=m)
+                put("step_" + sid, np.ones(n, np.int64), mask=m & spin)
+            else:
+                D.add("step_" + sid, [f"{s_['who']}_{s_['kind']}"], "step_" + sid)
+                put("step_" + sid, np.zeros(n, np.int64), mask=on & (f[s_["kind"] + "_team"].astype(str) == s_["who"]).to_numpy())
     X = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, D.p), dtype=np.float32)
     return D, X
 
@@ -217,17 +292,18 @@ def build_design(f, idx, fmt, lam):
 # %% fitter with random-walk blocks
 
 
-def rw_pairs(blocks):
-    """(previous, current) coefficient rows of consecutive labels in each random-walk block. cs / cs_spin: a
-    host country's seasons (labels 'country|season' are sorted, so contiguous and in time order); gs*: years."""
-    prev, cur, key = [], [], []
+def rw_walk(blocks):
+    """(previous, current, penalty key, block) per pair of consecutive labels in each random-walk block. cs /
+    cs_spin: a host country's seasons (labels 'country|season' are sorted, so contiguous and in time order);
+    ts_*: a team's years; gs* and ha_y: years."""
+    prev, cur, key, blk = [], [], [], []
     for name, width in RW_BLOCKS.items():
         if name not in blocks:
             continue
         o, labels, pen = blocks[name]
         m = len(labels) // width
-        if name.startswith("cs"):
-            grp = [l.split("|")[0] for l in labels]
+        if name.startswith(RW_GROUPED):
+            grp = [l.split("|")[0] for l in labels[::width]]
             i = np.array([k for k in range(1, m) if grp[k] == grp[k - 1]], dtype=np.int64)
         else:
             i = np.arange(1, m, dtype=np.int64)
@@ -235,7 +311,13 @@ def rw_pairs(blocks):
             prev.append(o + width * (i - 1) + k)
             cur.append(o + width * i + k)
             key += [pen] * len(i)
-    return np.concatenate(prev), np.concatenate(cur), np.array(key)
+            blk += [name] * len(i)
+    return np.concatenate(prev), np.concatenate(cur), np.array(key), np.array(blk)
+
+
+def rw_pairs(blocks):
+    """(previous, current, penalty key) of the random-walk pairs (see rw_walk)."""
+    return rw_walk(blocks)[:3]
 
 
 class RWFitter(Fitter):
@@ -244,10 +326,13 @@ class RWFitter(Fitter):
 
     def __init__(self, X, y, w, D, lam):
         super().__init__(X, y, w, D, lam)
-        prev, cur, key = rw_pairs(D.blocks)
+        prev, cur, key, blk = rw_walk(D.blocks)
         self.pen[cur] = 0.0
-        self.rw_l = np.array([lam["rw"] if k == "cs" else lam.get("rw_gs", lam["rw"]) for k in key])[:, None]
+        self.rw_l = np.array([lam[RW_LAM[b]] if b in RW_LAM else lam.get("rw_gs", lam["rw"]) for b in blk])[:, None]
         self.rw_idx = (prev, cur)
+        # Huber walk: quadratic for steps up to the knee, linear beyond, so a few seasons can jump. None = all quadratic
+        hub = np.array([float(lam[HUBER[b]]) if b in HUBER and HUBER[b] in lam else np.inf for b in blk])[:, None]
+        self.hub = hub if np.isfinite(hub).any() else None
 
     def fg(self, theta):
         from models.ipl.fit import _softmax_grad, _xtg, _xw
@@ -260,17 +345,27 @@ class RWFitter(Fitter):
         g = self.gW + self.pen * W
         prev, cur = self.rw_idx
         d = W[cur] - W[prev]
-        loss += 0.5 * np.sum(self.rw_l * d * d)
-        np.add.at(g, cur, self.rw_l * d)
-        np.add.at(g, prev, -self.rw_l * d)
+        if self.hub is None:
+            loss += 0.5 * np.sum(self.rw_l * d * d)
+            gd = self.rw_l * d
+        else:
+            a, hb = np.abs(d), np.minimum(self.hub, 1e6)
+            loss += 0.5 * np.sum(self.rw_l * np.where(a <= hb, d * d, 2 * hb * a - hb * hb))
+            gd = self.rw_l * np.clip(d, -hb, hb)
+        np.add.at(g, cur, gd)
+        np.add.at(g, prev, -gd)
         self.nit += 1
         return loss, g.ravel()
 
     def hessian_diag(self):
         hd = super().hessian_diag()
         prev, cur = self.rw_idx
-        np.add.at(hd, cur, np.broadcast_to(self.rw_l, (len(cur), KM)))
-        np.add.at(hd, prev, np.broadcast_to(self.rw_l, (len(prev), KM)))
+        l = np.broadcast_to(self.rw_l, (len(cur), KM))
+        if self.hub is not None:   # beyond the knee the Huber curvature is zero; use the secant slope as a floor
+            a = np.abs(self.W[cur] - self.W[prev])
+            l = np.where(a <= self.hub, l, l * self.hub / np.maximum(a, 1e-12))
+        np.add.at(hd, cur, l)
+        np.add.at(hd, prev, l)
         return hd
 
 
@@ -284,7 +379,7 @@ def load(key):
 
 
 def fit_model(f, fmt, lam, half_life, ref_date, idx=None, maxiter=500, tol=1e-7, W0=None, verbose=False):
-    idx = idx or indices(f)
+    idx = fit_idx(f, lam, ref_date, idx)
     w = weights(f["date"], ref_date, half_life)
     keep = w > 0.01
     fk = f[keep].reset_index(drop=True)

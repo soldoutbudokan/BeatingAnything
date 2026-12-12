@@ -72,16 +72,23 @@ class Fmt:
     cutoffs: tuple               # forward-holdout folds: (train before, score until)
     default_lam: dict = field(default_factory=dict)
     default_half_life: float = 5.0
+    proc_dir: str = ""           # optional: read and write processed data here instead of data/processed/intl/<key>
+    export_dir: str = ""         # optional: write exports (sim_params.json) here instead of docs/models/<key>/data
+    # simulator inputs adopted after the walk-forward backtest (reports/cricket-test-integration-2026-12-12.md); the
+    # defaults keep the ODI build and the backtest folds as they were
+    debut_prior: str = ""        # "bat": unrated batters' prior from real debutants' age and other-format mix
+    sub_unrated: bool = False    # export blended bowling subtypes for unrated bowlers (sim_params.sub_unrated)
+    shock_file: str = ""         # held-out shock sizes in static/ (live build only; never in a backtest fold)
 
     @property
     def proc(self):
-        p = ROOT / "data" / "processed" / "intl" / self.key
+        p = Path(self.proc_dir) if self.proc_dir else ROOT / "data" / "processed" / "intl" / self.key
         p.mkdir(parents=True, exist_ok=True)
         return p
 
     @property
     def export(self):
-        p = ROOT / "docs" / "models" / self.key / "data"
+        p = Path(self.export_dir) if self.export_dir else ROOT / "docs" / "models" / self.key / "data"
         p.mkdir(parents=True, exist_ok=True)
         return p
 
@@ -127,6 +134,7 @@ TEST = Fmt(
     pool_since="2022-11-01", ref_since="2022-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
     default_lam=dict(LAM_COMMON), default_half_life=6.0,
+    debut_prior="bat", sub_unrated=True, shock_file="shocks_test.json",
 )
 FORMATS = {"odi": ODI, "test": TEST}
 

@@ -1,0 +1,796 @@
+country,ground,month,odis,rain_hit,share_shrunk
+Australia,adelaide oval,1,15.0,0.0,0.0146
+Australia,adelaide oval,2,8.0,0.0,0.0504
+Australia,adelaide oval,3,5.0,0.0,0.0082
+Australia,adelaide oval,10,1.0,0.0,0.1188
+Australia,adelaide oval,11,4.0,0.0,0.0705
+Australia,adelaide oval,12,1.0,0.0,0.0849
+Australia,bellerive oval,1,9.0,0.0,0.0208
+Australia,bellerive oval,2,4.0,0.0,0.0727
+Australia,bellerive oval,3,3.0,0.0,0.0102
+Australia,bellerive oval,11,2.0,0.0,0.0906
+Australia,bellerive oval,12,1.0,0.0,0.0849
+Australia,brisbane cricket ground,1,16.0,1.0,0.0615
+Australia,brisbane cricket ground,2,9.0,3.0,0.261
+Australia,brisbane cricket ground,3,3.0,0.0,0.0102
+Australia,brisbane cricket ground,11,1.0,0.0,0.1057
+Australia,brisbane cricket ground,12,0.0,0.0,0.1018
+Australia,bundaberg rum stadium,8,2.0,0.0,0.0217
+Australia,cazalys stadium,8,1.0,0.0,0.0253
+Australia,cazalys stadium,9,3.0,0.0,0.0242
+Australia,great barrier reef arena,8,2.0,0.0,0.0217
+Australia,manuka oval,1,1.0,0.0,0.0486
+Australia,manuka oval,2,3.0,1.0,0.2068
+Australia,manuka oval,3,1.0,0.0,0.0136
+Australia,manuka oval,11,1.0,0.0,0.1057
+Australia,manuka oval,12,2.0,0.0,0.0727
+Australia,marrara cricket ground,7,0.0,0.0,0.0851
+Australia,marrara cricket ground,8,2.0,0.0,0.0217
+Australia,marrara cricket ground,9,2.0,0.0,0.0276
+Australia,melbourne cricket ground,1,14.0,1.0,0.068
+Australia,melbourne cricket ground,2,16.0,2.0,0.1264
+Australia,melbourne cricket ground,3,3.0,0.0,0.0102
+Australia,melbourne cricket ground,11,4.0,1.0,0.1816
+Australia,melbourne cricket ground,12,1.0,0.0,0.0849
+Australia,perth stadium,1,1.0,0.0,0.0486
+Australia,perth stadium,10,1.0,1.0,0.2855
+Australia,perth stadium,11,3.0,0.0,0.0793
+Australia,perth stadium,12,0.0,0.0,0.1018
+Australia,riverway stadium,8,2.0,0.0,0.0217
+Australia,riverway stadium,9,1.0,0.0,0.0323
+Australia,sydney cricket ground,1,19.0,3.0,0.1372
+Australia,sydney cricket ground,2,15.0,3.0,0.1827
+Australia,sydney cricket ground,3,5.0,0.0,0.0082
+Australia,sydney cricket ground,10,1.0,0.0,0.1188
+Australia,sydney cricket ground,11,5.0,2.0,0.2634
+Australia,sydney cricket ground,12,3.0,1.0,0.1886
+Australia,telstra dome,1,1.0,0.0,0.0486
+Australia,telstra dome,2,1.0,0.0,0.1091
+Australia,telstra dome,10,2.0,0.0,0.1018
+Australia,telstra dome,12,1.0,0.0,0.0849
+Australia,waca,1,12.0,0.0,0.0172
+Australia,waca,2,11.0,0.0,0.0409
+Australia,waca,3,1.0,0.0,0.0136
+Australia,waca,10,0.0,0.0,0.1426
+Australia,waca,11,2.0,0.0,0.0906
+Australia,waca,12,0.0,0.0,0.1018
+Bangladesh,bangabandhu national stadium,1,1.0,0.0,0.0838
+Bangladesh,bangabandhu national stadium,4,1.0,1.0,0.2461
+Bangladesh,bangabandhu national stadium,10,0.0,0.0,0.1044
+Bangladesh,bangabandhu national stadium,11,2.0,0.0,0.0256
+Bangladesh,bangabandhu national stadium,12,1.0,0.0,0.0206
+Bangladesh,bir shrestha shahid ruhul amin stadium,1,0.0,0.0,0.1006
+Bangladesh,bir shrestha shahid ruhul amin stadium,2,1.0,0.0,0.1331
+Bangladesh,bir shrestha shahid ruhul amin stadium,3,1.0,0.0,0.0936
+Bangladesh,bir shrestha shahid ruhul amin stadium,4,1.0,0.0,0.0794
+Bangladesh,bir shrestha shahid ruhul amin stadium,5,0.0,0.0,0.3715
+Bangladesh,bir sreshtho flight lieutenant matiur rahman stadium,4,1.0,0.0,0.0794
+Bangladesh,chittagong stadium,1,1.0,0.0,0.0838
+Bangladesh,chittagong stadium,10,0.0,0.0,0.1044
+Bangladesh,chittagong stadium,11,2.0,0.0,0.0256
+Bangladesh,chittagong stadium,12,1.0,0.0,0.0206
+Bangladesh,khan shaheb osman ali stadium,2,3.0,0.0,0.0998
+Bangladesh,khan shaheb osman ali stadium,6,0.0,0.0,0.4286
+Bangladesh,khan shaheb osman ali stadium,11,1.0,0.0,0.0298
+Bangladesh,narayanganj osmani stadium,4,2.0,0.0,0.0681
+Bangladesh,shaheed chandu stadium,2,2.0,1.0,0.257
+Bangladesh,shaheed chandu stadium,3,0.0,0.0,0.1123
+Bangladesh,shaheed chandu stadium,12,2.0,0.0,0.0176
+Bangladesh,sheikh abu naser stadium,4,0.0,0.0,0.0953
+Bangladesh,sheikh abu naser stadium,11,1.0,0.0,0.0298
+Bangladesh,sheikh abu naser stadium,12,1.0,0.0,0.0206
+Bangladesh,shere bangla national stadium,1,19.0,2.0,0.1043
+Bangladesh,shere bangla national stadium,2,6.0,1.0,0.1635
+Bangladesh,shere bangla national stadium,3,23.0,2.0,0.0915
+Bangladesh,shere bangla national stadium,4,8.0,0.0,0.0367
+Bangladesh,shere bangla national stadium,5,5.0,3.0,0.4858
+Bangladesh,shere bangla national stadium,6,13.0,7.0,0.508
+Bangladesh,shere bangla national stadium,7,2.0,1.0,0.3853
+Bangladesh,shere bangla national stadium,8,0.0,0.0,0.1431
+Bangladesh,shere bangla national stadium,9,3.0,1.0,0.259
+Bangladesh,shere bangla national stadium,10,17.0,2.0,0.1146
+Bangladesh,shere bangla national stadium,11,5.0,0.0,0.0179
+Bangladesh,shere bangla national stadium,12,15.0,0.0,0.0062
+Bangladesh,sylhet international cricket stadium,3,6.0,2.0,0.2329
+Bangladesh,sylhet international cricket stadium,4,0.0,0.0,0.0953
+Bangladesh,sylhet international cricket stadium,5,0.0,0.0,0.3715
+Bangladesh,sylhet international cricket stadium,11,0.0,0.0,0.0358
+Bangladesh,sylhet international cricket stadium,12,1.0,0.0,0.0206
+Bangladesh,zahur ahmed chowdhury stadium,1,1.0,0.0,0.0838
+Bangladesh,zahur ahmed chowdhury stadium,2,0.0,0.0,0.1597
+Bangladesh,zahur ahmed chowdhury stadium,3,7.0,0.0,0.0468
+Bangladesh,zahur ahmed chowdhury stadium,5,0.0,0.0,0.3715
+Bangladesh,zahur ahmed chowdhury stadium,7,1.0,1.0,0.4495
+Bangladesh,zahur ahmed chowdhury stadium,9,0.0,0.0,0.2144
+Bangladesh,zahur ahmed chowdhury stadium,10,4.0,0.0,0.058
+Bangladesh,zahur ahmed chowdhury stadium,11,4.0,0.0,0.0199
+Bangladesh,zahur ahmed chowdhury stadium,12,3.0,0.0,0.0154
+Canada,maple leaf northwest ground,6,6.0,3.0,0.4548
+Canada,maple leaf northwest ground,8,5.0,1.0,0.2204
+Canada,maple leaf northwest ground,9,7.0,1.0,0.1925
+Canada,toronto cricket,9,1.0,1.0,0.3851
+England,county ground bristol,5,3.0,0.0,0.1117
+England,county ground bristol,6,2.0,1.0,0.287
+England,county ground bristol,7,3.0,1.0,0.2113
+England,county ground bristol,8,1.0,0.0,0.2085
+England,county ground bristol,9,3.0,2.0,0.3992
+England,county ground chelmsford,5,3.0,2.0,0.3617
+England,county ground taunton,6,2.0,0.0,0.1441
+England,edgbaston,5,2.0,0.0,0.1277
+England,edgbaston,6,18.0,10.0,0.4787
+England,edgbaston,7,6.0,0.0,0.0627
+England,edgbaston,8,1.0,0.0,0.2085
+England,edgbaston,9,7.0,1.0,0.1828
+England,headingley,5,2.0,0.0,0.1277
+England,headingley,6,2.0,0.0,0.1441
+England,headingley,7,7.0,2.0,0.2242
+England,headingley,8,1.0,0.0,0.2085
+England,headingley,9,8.0,1.0,0.1687
+England,kennington oval,5,3.0,2.0,0.3617
+England,kennington oval,6,27.0,5.0,0.1878
+England,kennington oval,7,4.0,0.0,0.0767
+England,kennington oval,8,2.0,0.0,0.1788
+England,kennington oval,9,13.0,2.0,0.1774
+England,lords,5,4.0,0.0,0.0993
+England,lords,6,8.0,0.0,0.0776
+England,lords,7,13.0,1.0,0.0939
+England,lords,8,2.0,1.0,0.3216
+England,lords,9,13.0,4.0,0.2885
+England,old trafford,5,1.0,0.0,0.149
+England,old trafford,6,8.0,1.0,0.1545
+England,old trafford,7,7.0,2.0,0.2242
+England,old trafford,8,1.0,0.0,0.2085
+England,old trafford,9,7.0,1.0,0.1828
+England,riverside ground,5,1.0,0.0,0.149
+England,riverside ground,6,8.0,1.0,0.1545
+England,riverside ground,7,4.0,0.0,0.0767
+England,riverside ground,8,0.0,0.0,0.2503
+England,riverside ground,9,5.0,3.0,0.4194
+England,rose bowl,5,2.0,0.0,0.1277
+England,rose bowl,6,7.0,2.0,0.2508
+England,rose bowl,7,2.0,0.0,0.0986
+England,rose bowl,8,5.0,1.0,0.2251
+England,rose bowl,9,14.0,3.0,0.2207
+England,sophia gardens,5,0.0,0.0,0.1788
+England,sophia gardens,6,15.0,2.0,0.1505
+England,sophia gardens,7,3.0,0.0,0.0863
+England,sophia gardens,8,3.0,3.0,0.5314
+England,sophia gardens,9,5.0,2.0,0.3194
+England,st lawrence ground,6,2.0,0.0,0.1441
+England,trent bridge,5,2.0,0.0,0.1277
+England,trent bridge,6,10.0,0.0,0.0673
+England,trent bridge,7,4.0,1.0,0.1878
+England,trent bridge,8,3.0,0.0,0.1564
+England,trent bridge,9,8.0,1.0,0.1687
+Hong Kong,mission road ground,11,3.0,1.0,0.2888
+India,aca-vdca stadium,2,1.0,1.0,0.2401
+India,aca-vdca stadium,3,1.0,0.0,0.0064
+India,aca-vdca stadium,4,1.0,0.0,0.0827
+India,aca-vdca stadium,10,3.0,0.0,0.0274
+India,aca-vdca stadium,11,1.0,0.0,0.0616
+India,aca-vdca stadium,12,4.0,0.0,0.0265
+India,arun jaitley stadium,1,1.0,0.0,0.0083
+India,arun jaitley stadium,2,2.0,0.0,0.0629
+India,arun jaitley stadium,3,4.0,0.0,0.0042
+India,arun jaitley stadium,4,1.0,0.0,0.0827
+India,arun jaitley stadium,10,7.0,0.0,0.0182
+India,arun jaitley stadium,11,1.0,0.0,0.0616
+India,arun jaitley stadium,12,1.0,1.0,0.2065
+India,barabati stadium,1,1.0,0.0,0.0083
+India,barabati stadium,2,1.0,0.0,0.0734
+India,barabati stadium,11,4.0,0.0,0.0411
+India,barabati stadium,12,2.0,0.0,0.0341
+India,barsapara stadium,1,1.0,0.0,0.0083
+India,barsapara stadium,9,1.0,0.0,0.1828
+India,barsapara stadium,10,1.0,0.0,0.0365
+India,barsapara stadium,11,0.0,0.0,0.074
+India,brabourne stadium,10,5.0,0.0,0.0219
+India,brabourne stadium,11,1.0,1.0,0.2283
+India,brabourne stadium,12,0.0,0.0,0.0478
+India,captain roop singh stadium,2,1.0,0.0,0.0734
+India,captain roop singh stadium,10,1.0,0.0,0.0365
+India,captain roop singh stadium,11,1.0,0.0,0.0616
+India,eden gardens,1,3.0,0.0,0.0062
+India,eden gardens,2,1.0,1.0,0.2401
+India,eden gardens,3,3.0,0.0,0.0048
+India,eden gardens,9,1.0,0.0,0.1828
+India,eden gardens,10,3.0,0.0,0.0274
+India,eden gardens,11,4.0,0.0,0.0411
+India,eden gardens,12,1.0,0.0,0.0398
+India,ekana cricket stadium,10,5.0,1.0,0.1219
+India,green park,4,1.0,0.0,0.0827
+India,green park,9,0.0,0.0,0.2193
+India,green park,10,2.0,0.0,0.0313
+India,green park,11,3.0,1.0,0.1712
+India,greenfield international stadium,1,1.0,0.0,0.0083
+India,greenfield international stadium,9,1.0,0.0,0.1828
+India,greenfield international stadium,11,1.0,0.0,0.0616
+India,holkar stadium,1,2.0,0.0,0.0071
+India,holkar stadium,3,0.0,0.0,0.0076
+India,holkar stadium,9,2.0,1.0,0.2995
+India,holkar stadium,10,1.0,0.0,0.0365
+India,holkar stadium,11,0.0,0.0,0.074
+India,holkar stadium,12,1.0,0.0,0.0398
+India,hpca stadium,1,1.0,0.0,0.0083
+India,hpca stadium,3,0.0,0.0,0.0076
+India,hpca stadium,10,6.0,1.0,0.1108
+India,hpca stadium,12,1.0,0.0,0.0398
+India,jsca international stadium,1,1.0,0.0,0.0083
+India,jsca international stadium,2,0.0,0.0,0.0881
+India,jsca international stadium,3,1.0,0.0,0.0064
+India,jsca international stadium,10,3.0,1.0,0.1524
+India,jsca international stadium,11,2.0,0.0,0.0528
+India,keenan stadium,4,1.0,0.0,0.0827
+India,kotambi stadium,1,1.0,0.0,0.0083
+India,lal bahadur shastri stadium,11,1.0,0.0,0.0616
+India,m chinnaswamy stadium,1,1.0,0.0,0.0083
+India,m chinnaswamy stadium,2,1.0,0.0,0.0734
+India,m chinnaswamy stadium,3,4.0,0.0,0.0042
+India,m chinnaswamy stadium,6,1.0,0.0,0.0302
+India,m chinnaswamy stadium,8,0.0,0.0,0.0579
+India,m chinnaswamy stadium,9,2.0,1.0,0.2995
+India,m chinnaswamy stadium,10,2.0,0.0,0.0313
+India,m chinnaswamy stadium,11,5.0,2.0,0.237
+India,m chinnaswamy stadium,12,1.0,0.0,0.0398
+India,ma chidambaram stadium,1,1.0,0.0,0.0083
+India,ma chidambaram stadium,2,1.0,0.0,0.0734
+India,ma chidambaram stadium,3,4.0,0.0,0.0042
+India,ma chidambaram stadium,6,2.0,0.0,0.0259
+India,ma chidambaram stadium,9,1.0,1.0,0.3494
+India,ma chidambaram stadium,10,5.0,1.0,0.1219
+India,ma chidambaram stadium,12,4.0,0.0,0.0265
+India,madhavrao scindia cricket ground,2,1.0,0.0,0.0734
+India,madhavrao scindia cricket ground,11,2.0,0.0,0.0528
+India,madhavrao scindia cricket ground,12,1.0,0.0,0.0398
+India,maharani usharaje trust cricket ground,4,1.0,0.0,0.0827
+India,maharani usharaje trust cricket ground,11,1.0,0.0,0.0616
+India,maharashtra cricket association stadium,1,1.0,0.0,0.0083
+India,maharashtra cricket association stadium,2,0.0,0.0,0.0881
+India,maharashtra cricket association stadium,3,3.0,0.0,0.0048
+India,maharashtra cricket association stadium,10,4.0,0.0,0.0243
+India,maharashtra cricket association stadium,11,3.0,0.0,0.0462
+India,mullanpur stadium,10,1.0,0.0,0.0365
+India,nahar singh stadium,3,1.0,0.0,0.0064
+India,nahar singh stadium,10,1.0,0.0,0.0365
+India,narendra modi stadium,2,6.0,0.0,0.04
+India,narendra modi stadium,3,2.0,0.0,0.0054
+India,narendra modi stadium,4,1.0,1.0,0.2493
+India,narendra modi stadium,10,7.0,0.0,0.0182
+India,narendra modi stadium,11,4.0,0.0,0.0411
+India,narendra modi stadium,12,1.0,0.0,0.0398
+India,nehru stadium,1,1.0,0.0,0.0083
+India,nehru stadium,2,1.0,0.0,0.0734
+India,nehru stadium,4,1.0,0.0,0.0827
+India,nehru stadium,10,2.0,0.0,0.0313
+India,nehru stadium,11,6.0,0.0,0.0336
+India,niranjan shah stadium,1,1.0,0.0,0.0083
+India,niranjan shah stadium,2,0.0,0.0,0.0881
+India,punjab cricket association stadium,1,1.0,0.0,0.0083
+India,punjab cricket association stadium,3,4.0,0.0,0.0042
+India,punjab cricket association stadium,9,1.0,0.0,0.1828
+India,punjab cricket association stadium,10,8.0,0.0,0.0168
+India,punjab cricket association stadium,11,3.0,0.0,0.0462
+India,punjab cricket association stadium,12,1.0,0.0,0.0398
+India,rajiv gandhi international stadium,1,1.0,0.0,0.0083
+India,rajiv gandhi international stadium,2,0.0,0.0,0.0881
+India,rajiv gandhi international stadium,3,1.0,0.0,0.0064
+India,rajiv gandhi international stadium,8,0.0,0.0,0.0579
+India,rajiv gandhi international stadium,10,5.0,0.0,0.0219
+India,rajiv gandhi international stadium,11,3.0,0.0,0.0462
+India,reliance stadium,1,1.0,0.0,0.0083
+India,reliance stadium,10,2.0,0.0,0.0313
+India,reliance stadium,11,1.0,0.0,0.0616
+India,reliance stadium,12,1.0,0.0,0.0398
+India,saurashtra cricket association stadium,1,2.0,0.0,0.0071
+India,saurashtra cricket association stadium,9,1.0,0.0,0.1828
+India,saurashtra cricket association stadium,10,1.0,0.0,0.0365
+India,saurashtra cricket association stadium,11,0.0,0.0,0.074
+India,sawai mansingh stadium,2,1.0,0.0,0.0734
+India,sawai mansingh stadium,10,6.0,0.0,0.0199
+India,sawai mansingh stadium,11,2.0,0.0,0.0528
+India,sawai mansingh stadium,12,1.0,0.0,0.0398
+India,sector 16 stadium,10,1.0,0.0,0.0365
+India,sns stadium raipur,1,1.0,0.0,0.0083
+India,sns stadium raipur,12,1.0,0.0,0.0398
+India,vca stadium jamtha,2,4.0,0.0,0.0489
+India,vca stadium jamtha,3,2.0,0.0,0.0054
+India,vca stadium jamtha,10,3.0,0.0,0.0274
+India,vca stadium jamtha,11,0.0,0.0,0.074
+India,vca stadium jamtha,12,1.0,0.0,0.0398
+India,vidarbha cricket association ground,3,0.0,0.0,0.0076
+India,vidarbha cricket association ground,10,2.0,0.0,0.0313
+India,wankhede stadium,1,1.0,0.0,0.0083
+India,wankhede stadium,3,3.0,0.0,0.0048
+India,wankhede stadium,4,1.0,0.0,0.0827
+India,wankhede stadium,10,6.0,0.0,0.0199
+India,wankhede stadium,11,4.0,0.0,0.0411
+India,wankhede stadium,12,0.0,0.0,0.0478
+Ireland,bready cricket club,7,1.0,0.0,0.3273
+Ireland,civil service cricket club,5,0.0,0.0,0.3542
+Ireland,civil service cricket club,6,6.0,3.0,0.4425
+Ireland,civil service cricket club,7,5.0,3.0,0.4964
+Ireland,civil service cricket club,8,3.0,3.0,0.7645
+Ireland,civil service cricket club,9,4.0,2.0,0.365
+Ireland,clontarf cricket club ground,5,11.0,3.0,0.2982
+Ireland,clontarf cricket club ground,6,1.0,0.0,0.3113
+Ireland,clontarf cricket club ground,7,3.0,2.0,0.4955
+Ireland,clontarf cricket club ground,8,2.0,1.0,0.588
+Ireland,clontarf cricket club ground,9,2.0,0.0,0.1836
+Ireland,malahide cricket ground,5,9.0,4.0,0.4122
+Ireland,malahide cricket ground,6,1.0,0.0,0.3113
+Ireland,malahide cricket ground,7,6.0,1.0,0.2695
+Ireland,malahide cricket ground,8,1.0,1.0,0.686
+Ireland,malahide cricket ground,9,4.0,0.0,0.1428
+Kenya,gymkhana club ground nairobi,1,1.0,0.0,0.0554
+Kenya,gymkhana club ground nairobi,2,3.0,1.0,0.1979
+Kenya,gymkhana club ground nairobi,8,3.0,0.0,0.0312
+Kenya,gymkhana club ground nairobi,10,6.0,0.0,0.0165
+Kenya,jaffery sports club ground,2,1.0,0.0,0.0971
+Kenya,mombasa sports club ground,2,2.0,0.0,0.0833
+Kenya,ruaraka sports club ground,2,1.0,0.0,0.0971
+Malaysia,bayuemas oval,9,2.0,0.0,0.146
+Malaysia,kinrara academy oval,5,1.0,0.0,0.1196
+Malaysia,kinrara academy oval,8,1.0,0.0,0.1196
+Malaysia,kinrara academy oval,9,6.0,2.0,0.2747
+Malaysia,ysdukm cricket oval,9,1.0,0.0,0.1703
+Namibia,affies park,4,1.0,0.0,0.1122
+Namibia,high performance oval,10,4.0,0.0,0.0427
+Namibia,high performance oval,11,1.0,0.0,0.0444
+Namibia,namibia cricket ground,4,5.0,2.0,0.2673
+Namibia,namibia cricket ground,9,3.0,1.0,0.2006
+Namibia,united cricket club ground,3,1.0,0.0,0.2198
+Namibia,united cricket club ground,4,4.0,0.0,0.0748
+Namibia,united cricket club ground,9,6.0,0.0,0.0549
+Namibia,united cricket club ground,12,6.0,1.0,0.1608
+Namibia,wanderers cricket ground,3,8.0,3.0,0.3322
+Namibia,wanderers cricket ground,4,5.0,0.0,0.0673
+Namibia,wanderers cricket ground,11,7.0,0.0,0.0222
+Nepal,mulpani cricket ground,4,1.0,1.0,0.4011
+Nepal,mulpani cricket ground,12,4.0,1.0,0.1886
+Nepal,tribhuvan university international cricket ground,2,21.0,1.0,0.0519
+Nepal,tribhuvan university international cricket ground,3,8.0,1.0,0.1306
+Nepal,tribhuvan university international cricket ground,4,4.0,1.0,0.2674
+Nepal,tribhuvan university international cricket ground,5,10.0,4.0,0.3736
+Nepal,tribhuvan university international cricket ground,11,3.0,0.0,0.0635
+Nepal,tribhuvan university international cricket ground,12,4.0,0.0,0.0775
+Netherlands,hazelaarweg,5,2.0,1.0,0.2746
+Netherlands,hazelaarweg,8,6.0,0.0,0.0786
+Netherlands,sportpark het schootsveld,6,2.0,1.0,0.2746
+Netherlands,sportpark maarschalkerweerd,5,3.0,0.0,0.1153
+Netherlands,sportpark maarschalkerweerd,6,3.0,0.0,0.1153
+Netherlands,sportpark maarschalkerweerd,7,6.0,0.0,0.0268
+Netherlands,sportpark westvliet,8,3.0,0.0,0.1081
+Netherlands,vra ground,5,5.0,1.0,0.1923
+Netherlands,vra ground,6,5.0,1.0,0.1923
+Netherlands,vra ground,7,2.0,0.0,0.0422
+Netherlands,vra ground,8,2.0,2.0,0.4093
+New Zealand,ami stadium,1,1.0,0.0,0.1864
+New Zealand,ami stadium,2,2.0,1.0,0.2041
+New Zealand,ami stadium,3,1.0,0.0,0.178
+New Zealand,basin reserve,1,4.0,1.0,0.2354
+New Zealand,basin reserve,2,0.0,0.0,0.0857
+New Zealand,basin reserve,3,2.0,0.0,0.1526
+New Zealand,basin reserve,4,0.0,0.0,0.2191
+New Zealand,basin reserve,11,0.0,0.0,0.3733
+New Zealand,basin reserve,12,0.0,0.0,0.2297
+New Zealand,bay oval,1,6.0,0.0,0.1017
+New Zealand,bay oval,2,2.0,0.0,0.0612
+New Zealand,bay oval,3,1.0,0.0,0.178
+New Zealand,bay oval,4,1.0,1.0,0.3493
+New Zealand,bay oval,10,3.0,0.0,0.1233
+New Zealand,bay oval,11,2.0,0.0,0.2666
+New Zealand,bay oval,12,0.0,0.0,0.2297
+New Zealand,bert sutcliffe oval,1,1.0,0.0,0.1864
+New Zealand,carisbrook,2,1.0,0.0,0.0714
+New Zealand,cobham oval,2,1.0,0.0,0.0714
+New Zealand,cobham oval,12,1.0,0.0,0.1914
+New Zealand,eden park,1,7.0,2.0,0.2599
+New Zealand,eden park,2,8.0,1.0,0.1099
+New Zealand,eden park,3,10.0,5.0,0.4045
+New Zealand,eden park,11,2.0,1.0,0.4095
+New Zealand,eden park,12,3.0,0.0,0.1436
+New Zealand,hagley oval,1,3.0,0.0,0.1398
+New Zealand,hagley oval,2,5.0,0.0,0.0429
+New Zealand,hagley oval,3,2.0,0.0,0.1526
+New Zealand,hagley oval,11,2.0,1.0,0.4095
+New Zealand,hagley oval,12,5.0,1.0,0.2149
+New Zealand,hnry stadium,11,1.0,1.0,0.4777
+New Zealand,jade stadium,1,3.0,1.0,0.2648
+New Zealand,jade stadium,2,1.0,0.0,0.0714
+New Zealand,jade stadium,3,0.0,0.0,0.2136
+New Zealand,jade stadium,12,0.0,0.0,0.2297
+New Zealand,mclean park,1,2.0,1.0,0.3026
+New Zealand,mclean park,2,8.0,0.0,0.033
+New Zealand,mclean park,3,6.0,1.0,0.188
+New Zealand,mclean park,11,1.0,1.0,0.4777
+New Zealand,mclean park,12,4.0,2.0,0.3498
+New Zealand,queenstown events centre,1,3.0,2.0,0.3898
+New Zealand,queenstown events centre,2,1.0,0.0,0.0714
+New Zealand,queenstown events centre,12,3.0,1.0,0.2686
+New Zealand,saxton oval,1,5.0,3.0,0.4118
+New Zealand,saxton oval,2,2.0,0.0,0.0612
+New Zealand,saxton oval,3,1.0,0.0,0.178
+New Zealand,saxton oval,12,4.0,0.0,0.1276
+New Zealand,seddon park,1,8.0,2.0,0.2399
+New Zealand,seddon park,2,10.0,2.0,0.1619
+New Zealand,seddon park,3,6.0,1.0,0.188
+New Zealand,seddon park,4,3.0,0.0,0.137
+New Zealand,seddon park,10,2.0,1.0,0.2837
+New Zealand,seddon park,11,2.0,1.0,0.4095
+New Zealand,seddon park,12,0.0,0.0,0.2297
+New Zealand,sky stadium,11,1.0,0.0,0.3111
+New Zealand,university oval,1,3.0,0.0,0.1398
+New Zealand,university oval,2,4.0,0.0,0.0476
+New Zealand,university oval,3,2.0,0.0,0.1526
+New Zealand,university oval,11,0.0,0.0,0.3733
+New Zealand,university oval,12,1.0,1.0,0.3581
+New Zealand,westpac stadium,1,7.0,0.0,0.0932
+New Zealand,westpac stadium,2,8.0,0.0,0.033
+New Zealand,westpac stadium,3,6.0,1.0,0.188
+Oman,al amerat cricket ground,1,4.0,0.0,0.0193
+Oman,al amerat cricket ground,2,9.0,1.0,0.1049
+Oman,al amerat cricket ground,9,12.0,0.0,0.0054
+Oman,al amerat cricket ground,10,8.0,1.0,0.1158
+Oman,al amerat cricket ground,11,6.0,0.0,0.0129
+Pakistan,arbab niaz stadium,2,1.0,1.0,0.2283
+Pakistan,arbab niaz stadium,3,1.0,0.0,0.0212
+Pakistan,arbab niaz stadium,10,1.0,0.0,0.0396
+Pakistan,gaddafi stadium,1,1.0,0.0,0.0184
+Pakistan,gaddafi stadium,2,4.0,0.0,0.0411
+Pakistan,gaddafi stadium,3,5.0,0.0,0.0127
+Pakistan,gaddafi stadium,4,3.0,1.0,0.2371
+Pakistan,gaddafi stadium,5,3.0,1.0,0.1943
+Pakistan,gaddafi stadium,6,5.0,0.0,0.035
+Pakistan,gaddafi stadium,9,1.0,0.0,0.0251
+Pakistan,gaddafi stadium,10,10.0,0.0,0.0158
+Pakistan,gaddafi stadium,11,1.0,0.0,0.0197
+Pakistan,gaddafi stadium,12,3.0,1.0,0.1844
+Pakistan,iqbal stadium,1,1.0,0.0,0.0184
+Pakistan,iqbal stadium,4,1.0,1.0,0.3161
+Pakistan,iqbal stadium,10,2.0,1.0,0.1768
+Pakistan,iqbal stadium,11,3.0,0.0,0.0148
+Pakistan,iqbal stadium,12,1.0,0.0,0.0792
+Pakistan,multan cricket stadium,1,1.0,0.0,0.0184
+Pakistan,multan cricket stadium,2,1.0,0.0,0.0616
+Pakistan,multan cricket stadium,4,1.0,0.0,0.1494
+Pakistan,multan cricket stadium,6,3.0,1.0,0.1688
+Pakistan,multan cricket stadium,8,1.0,0.0,0.046
+Pakistan,multan cricket stadium,9,2.0,0.0,0.0215
+Pakistan,multan cricket stadium,10,1.0,0.0,0.0396
+Pakistan,multan cricket stadium,11,0.0,0.0,0.0237
+Pakistan,multan cricket stadium,12,1.0,0.0,0.0792
+Pakistan,national bank cricket arena,1,3.0,0.0,0.0138
+Pakistan,national bank cricket arena,2,3.0,0.0,0.0462
+Pakistan,national bank cricket arena,3,1.0,0.0,0.0212
+Pakistan,national bank cricket arena,5,3.0,0.0,0.0693
+Pakistan,national bank cricket arena,12,0.0,0.0,0.0951
+Pakistan,national stadium karachi,1,3.0,0.0,0.0138
+Pakistan,national stadium karachi,2,1.0,0.0,0.0616
+Pakistan,national stadium karachi,3,0.0,0.0,0.0255
+Pakistan,national stadium karachi,4,1.0,0.0,0.1494
+Pakistan,national stadium karachi,6,6.0,0.0,0.0319
+Pakistan,national stadium karachi,7,4.0,0.0,0.0205
+Pakistan,national stadium karachi,9,2.0,0.0,0.0215
+Pakistan,national stadium karachi,10,2.0,0.0,0.034
+Pakistan,national stadium karachi,12,2.0,0.0,0.0679
+Pakistan,niaz stadium,1,1.0,0.0,0.0184
+Pakistan,rawalpindi cricket stadium,2,2.0,0.0,0.0528
+Pakistan,rawalpindi cricket stadium,3,1.0,0.0,0.0212
+Pakistan,rawalpindi cricket stadium,4,2.0,0.0,0.1281
+Pakistan,rawalpindi cricket stadium,5,1.0,0.0,0.0925
+Pakistan,rawalpindi cricket stadium,8,0.0,0.0,0.0552
+Pakistan,rawalpindi cricket stadium,9,1.0,0.0,0.0251
+Pakistan,rawalpindi cricket stadium,10,7.0,0.0,0.0198
+Pakistan,rawalpindi cricket stadium,11,5.0,0.0,0.0118
+Pakistan,rawalpindi cricket stadium,12,2.0,0.0,0.0679
+Pakistan,sheikhupura stadium,2,1.0,0.0,0.0616
+Papua New Guinea,amini park,9,6.0,0.0,0.0142
+Scotland,cambusdoon new ground,7,2.0,0.0,0.1292
+Scotland,cambusdoon new ground,8,1.0,1.0,0.3082
+Scotland,forthill,6,6.0,0.0,0.0999
+Scotland,forthill,7,6.0,2.0,0.264
+Scotland,forthill,8,4.0,1.0,0.2055
+Scotland,grange cricket club ground,5,2.0,1.0,0.4175
+Scotland,grange cricket club ground,6,2.0,1.0,0.2998
+Scotland,grange cricket club ground,7,1.0,0.0,0.1508
+Scotland,grange cricket club ground,8,2.0,0.0,0.1213
+Scotland,grange cricket club ground,9,2.0,1.0,0.3546
+Scotland,mannofield park,5,1.0,1.0,0.487
+Scotland,mannofield park,6,1.0,1.0,0.3497
+Scotland,mannofield park,8,11.0,0.0,0.0531
+Scotland,titwood,7,3.0,0.0,0.1131
+Scotland,titwood,8,1.0,1.0,0.3082
+South Africa,boland park,1,4.0,0.0,0.1361
+South Africa,boland park,2,4.0,0.0,0.0979
+South Africa,boland park,10,2.0,0.0,0.0495
+South Africa,boland park,12,2.0,0.0,0.1633
+South Africa,buffalo park,1,2.0,0.0,0.175
+South Africa,buffalo park,2,3.0,0.0,0.1101
+South Africa,buffalo park,3,2.0,0.0,0.0901
+South Africa,buffalo park,9,1.0,0.0,0.099
+South Africa,buffalo park,10,1.0,0.0,0.0577
+South Africa,buffalo park,12,1.0,0.0,0.1905
+South Africa,city oval,2,1.0,0.0,0.1468
+South Africa,diamond oval,1,2.0,0.0,0.175
+South Africa,diamond oval,2,3.0,0.0,0.1101
+South Africa,diamond oval,9,1.0,0.0,0.099
+South Africa,diamond oval,10,1.0,0.0,0.0577
+South Africa,jb marks oval,3,1.0,0.0,0.1051
+South Africa,jb marks oval,9,1.0,0.0,0.099
+South Africa,kingsmead,1,4.0,2.0,0.3583
+South Africa,kingsmead,2,9.0,2.0,0.2058
+South Africa,kingsmead,3,6.0,2.0,0.2391
+South Africa,kingsmead,4,1.0,0.0,0.0417
+South Africa,kingsmead,8,2.0,1.0,0.2715
+South Africa,kingsmead,9,1.0,0.0,0.099
+South Africa,kingsmead,10,2.0,0.0,0.0495
+South Africa,kingsmead,11,3.0,1.0,0.25
+South Africa,kingsmead,12,1.0,1.0,0.3572
+South Africa,mangaung oval,1,3.0,1.0,0.2781
+South Africa,mangaung oval,2,4.0,1.0,0.209
+South Africa,mangaung oval,3,5.0,0.0,0.0631
+South Africa,mangaung oval,9,3.0,0.0,0.0742
+South Africa,mangaung oval,10,3.0,0.0,0.0433
+South Africa,mangaung oval,11,0.0,0.0,0.2
+South Africa,newlands,1,5.0,0.0,0.1225
+South Africa,newlands,2,10.0,1.0,0.1254
+South Africa,newlands,3,3.0,1.0,0.2038
+South Africa,newlands,4,1.0,0.0,0.0417
+South Africa,newlands,10,2.0,0.0,0.0495
+South Africa,newlands,11,3.0,0.0,0.125
+South Africa,newlands,12,3.0,0.0,0.1429
+South Africa,north west cricket stadium,2,2.0,0.0,0.1258
+South Africa,north west cricket stadium,9,1.0,0.0,0.099
+South Africa,north west cricket stadium,11,1.0,0.0,0.1667
+South Africa,senwes park,1,1.0,0.0,0.2042
+South Africa,senwes park,3,1.0,0.0,0.1051
+South Africa,senwes park,8,1.0,0.0,0.1501
+South Africa,senwes park,9,1.0,1.0,0.2656
+South Africa,senwes park,10,1.0,0.0,0.0577
+South Africa,senwes park,11,1.0,0.0,0.1667
+South Africa,st georges park,1,5.0,1.0,0.2225
+South Africa,st georges park,2,6.0,1.0,0.171
+South Africa,st georges park,3,6.0,1.0,0.1482
+South Africa,st georges park,4,1.0,0.0,0.0417
+South Africa,st georges park,10,3.0,0.0,0.0433
+South Africa,st georges park,11,4.0,1.0,0.2222
+South Africa,st georges park,12,2.0,0.0,0.1633
+South Africa,supersport park,1,4.0,4.0,0.5806
+South Africa,supersport park,2,10.0,1.0,0.1254
+South Africa,supersport park,3,7.0,1.0,0.1359
+South Africa,supersport park,4,3.0,0.0,0.0313
+South Africa,supersport park,8,2.0,0.0,0.1286
+South Africa,supersport park,9,8.0,2.0,0.1995
+South Africa,supersport park,10,3.0,1.0,0.1683
+South Africa,supersport park,11,5.0,2.0,0.3
+South Africa,supersport park,12,2.0,1.0,0.3061
+South Africa,the wanderers stadium,1,5.0,1.0,0.2225
+South Africa,the wanderers stadium,2,9.0,4.0,0.3486
+South Africa,the wanderers stadium,3,7.0,0.0,0.0525
+South Africa,the wanderers stadium,4,3.0,0.0,0.0313
+South Africa,the wanderers stadium,5,0.0,0.0,0.1601
+South Africa,the wanderers stadium,9,8.0,0.0,0.0457
+South Africa,the wanderers stadium,10,2.0,0.0,0.0495
+South Africa,the wanderers stadium,11,0.0,0.0,0.2
+South Africa,the wanderers stadium,12,3.0,1.0,0.2679
+South Africa,willowmoore park,2,1.0,1.0,0.3134
+South Africa,willowmoore park,3,3.0,0.0,0.0788
+South Africa,willowmoore park,4,2.0,0.0,0.0357
+South Africa,willowmoore park,9,2.0,0.0,0.0848
+South Africa,willowmoore park,10,1.0,0.0,0.0577
+South Africa,willowmoore park,11,2.0,0.0,0.1429
+South Africa,willowmoore park,12,2.0,1.0,0.3061
+Sri Lanka,asgiriya stadium,4,0.0,0.0,0.2123
+Sri Lanka,asgiriya stadium,7,0.0,0.0,0.1172
+Sri Lanka,asgiriya stadium,12,0.0,0.0,0.2274
+Sri Lanka,galle international stadium,1,0.0,0.0,0.2514
+Sri Lanka,galle international stadium,2,0.0,0.0,0.1137
+Sri Lanka,galle international stadium,3,0.0,0.0,0.3597
+Sri Lanka,galle international stadium,4,0.0,0.0,0.2123
+Sri Lanka,galle international stadium,6,1.0,0.0,0.1911
+Sri Lanka,galle international stadium,7,1.0,0.0,0.0977
+Sri Lanka,galle international stadium,8,0.0,0.0,0.1561
+Sri Lanka,galle international stadium,9,0.0,0.0,0.2397
+Sri Lanka,galle international stadium,10,0.0,0.0,0.5455
+Sri Lanka,galle international stadium,11,0.0,0.0,0.7273
+Sri Lanka,galle international stadium,12,0.0,0.0,0.2274
+Sri Lanka,mahinda rajapaksa international cricket stadium,2,3.0,0.0,0.0711
+Sri Lanka,mahinda rajapaksa international cricket stadium,3,2.0,2.0,0.5427
+Sri Lanka,mahinda rajapaksa international cricket stadium,7,7.0,1.0,0.1322
+Sri Lanka,mahinda rajapaksa international cricket stadium,8,4.0,1.0,0.1978
+Sri Lanka,mahinda rajapaksa international cricket stadium,11,4.0,4.0,0.8485
+Sri Lanka,mahinda rajapaksa international cricket stadium,12,1.0,1.0,0.3562
+Sri Lanka,p saravanamuttu stadium,3,0.0,0.0,0.3597
+Sri Lanka,p saravanamuttu stadium,4,0.0,0.0,0.2123
+Sri Lanka,p saravanamuttu stadium,6,0.0,0.0,0.2293
+Sri Lanka,p saravanamuttu stadium,7,1.0,0.0,0.0977
+Sri Lanka,p saravanamuttu stadium,8,0.0,0.0,0.1561
+Sri Lanka,p saravanamuttu stadium,9,0.0,0.0,0.2397
+Sri Lanka,p saravanamuttu stadium,10,0.0,0.0,0.5455
+Sri Lanka,p saravanamuttu stadium,11,0.0,0.0,0.7273
+Sri Lanka,pallekele international cricket stadium,1,3.0,0.0,0.1571
+Sri Lanka,pallekele international cricket stadium,3,5.0,2.0,0.3799
+Sri Lanka,pallekele international cricket stadium,4,0.0,0.0,0.2123
+Sri Lanka,pallekele international cricket stadium,6,4.0,3.0,0.4607
+Sri Lanka,pallekele international cricket stadium,7,5.0,0.0,0.0586
+Sri Lanka,pallekele international cricket stadium,8,7.0,2.0,0.2317
+Sri Lanka,pallekele international cricket stadium,9,3.0,2.0,0.3998
+Sri Lanka,pallekele international cricket stadium,10,5.0,5.0,0.7728
+Sri Lanka,pallekele international cricket stadium,11,5.0,5.0,0.8637
+Sri Lanka,pallekele international cricket stadium,12,2.0,0.0,0.1624
+Sri Lanka,r premadasa stadium,1,7.0,2.0,0.2714
+Sri Lanka,r premadasa stadium,2,7.0,0.0,0.0474
+Sri Lanka,r premadasa stadium,3,8.0,2.0,0.2922
+Sri Lanka,r premadasa stadium,6,6.0,1.0,0.1951
+Sri Lanka,r premadasa stadium,7,21.0,3.0,0.1379
+Sri Lanka,r premadasa stadium,8,16.0,1.0,0.0848
+Sri Lanka,r premadasa stadium,9,14.0,2.0,0.1683
+Sri Lanka,r premadasa stadium,10,3.0,1.0,0.4659
+Sri Lanka,r premadasa stadium,11,4.0,3.0,0.7374
+Sri Lanka,r premadasa stadium,12,2.0,0.0,0.1624
+Sri Lanka,rangiri dambulla international stadium,1,1.0,0.0,0.2095
+Sri Lanka,rangiri dambulla international stadium,2,2.0,0.0,0.0812
+Sri Lanka,rangiri dambulla international stadium,3,2.0,1.0,0.3998
+Sri Lanka,rangiri dambulla international stadium,5,4.0,0.0,0.0786
+Sri Lanka,rangiri dambulla international stadium,6,7.0,0.0,0.0955
+Sri Lanka,rangiri dambulla international stadium,7,4.0,0.0,0.0651
+Sri Lanka,rangiri dambulla international stadium,8,18.0,2.0,0.1209
+Sri Lanka,rangiri dambulla international stadium,10,4.0,2.0,0.5253
+Sri Lanka,rangiri dambulla international stadium,11,3.0,2.0,0.7046
+Sri Lanka,sinhalese sports club ground,1,1.0,1.0,0.3762
+Sri Lanka,sinhalese sports club ground,2,3.0,1.0,0.1961
+Sri Lanka,sinhalese sports club ground,3,1.0,0.0,0.2998
+Sri Lanka,sinhalese sports club ground,4,1.0,0.0,0.1769
+Sri Lanka,sinhalese sports club ground,6,0.0,0.0,0.2293
+Sri Lanka,sinhalese sports club ground,7,1.0,0.0,0.0977
+Sri Lanka,sinhalese sports club ground,8,3.0,1.0,0.2226
+Sri Lanka,sinhalese sports club ground,9,0.0,0.0,0.2397
+Sri Lanka,sinhalese sports club ground,11,0.0,0.0,0.7273
+Sri Lanka,sinhalese sports club ground,12,0.0,0.0,0.2274
+United Arab Emirates,dubai international cricket stadium,1,3.0,0.0,0.0044
+United Arab Emirates,dubai international cricket stadium,2,8.0,0.0,0.0036
+United Arab Emirates,dubai international cricket stadium,3,18.0,1.0,0.0502
+United Arab Emirates,dubai international cricket stadium,4,8.0,0.0,0.0022
+United Arab Emirates,dubai international cricket stadium,9,7.0,0.0,0.0317
+United Arab Emirates,dubai international cricket stadium,10,4.0,0.0,0.0027
+United Arab Emirates,dubai international cricket stadium,11,10.0,1.0,0.0772
+United Arab Emirates,dubai international cricket stadium,12,2.0,0.0,0.0388
+United Arab Emirates,icc academy,1,9.0,0.0,0.0025
+United Arab Emirates,icc academy,3,7.0,0.0,0.0128
+United Arab Emirates,icc academy,10,5.0,0.0,0.0024
+United Arab Emirates,icc academy,11,5.0,0.0,0.0158
+United Arab Emirates,icc academy,12,4.0,0.0,0.0302
+United Arab Emirates,sharjah cricket stadium,1,0.0,0.0,0.007
+United Arab Emirates,sharjah cricket stadium,3,6.0,0.0,0.014
+United Arab Emirates,sharjah cricket stadium,4,7.0,0.0,0.0023
+United Arab Emirates,sharjah cricket stadium,6,3.0,0.0,0.0109
+United Arab Emirates,sharjah cricket stadium,8,1.0,0.0,0.0166
+United Arab Emirates,sharjah cricket stadium,9,2.0,1.0,0.1971
+United Arab Emirates,sharjah cricket stadium,10,5.0,0.0,0.0024
+United Arab Emirates,sharjah cricket stadium,11,3.0,0.0,0.0198
+United Arab Emirates,sharjah cricket stadium,12,6.0,1.0,0.1156
+United Arab Emirates,university of doha for science and technology,11,1.0,0.0,0.0264
+United Arab Emirates,zayed cricket stadium,1,3.0,0.0,0.0044
+United Arab Emirates,zayed cricket stadium,2,2.0,0.0,0.0067
+United Arab Emirates,zayed cricket stadium,3,1.0,0.0,0.0257
+United Arab Emirates,zayed cricket stadium,4,5.0,0.0,0.0028
+United Arab Emirates,zayed cricket stadium,5,2.0,0.0,0.0143
+United Arab Emirates,zayed cricket stadium,8,1.0,0.0,0.0166
+United Arab Emirates,zayed cricket stadium,9,1.0,0.0,0.0633
+United Arab Emirates,zayed cricket stadium,10,10.0,0.0,0.0016
+United Arab Emirates,zayed cricket stadium,11,12.0,0.0,0.0093
+United Arab Emirates,zayed cricket stadium,12,4.0,0.0,0.0302
+United States of America,central broward regional park,5,6.0,1.0,0.1432
+United States of America,central broward regional park,9,5.0,1.0,0.1805
+United States of America,grand prairie stadium,10,9.0,1.0,0.1125
+United States of America,grand prairie stadium,11,2.0,1.0,0.3071
+United States of America,moosa cricket stadium,5,3.0,0.0,0.0719
+United States of America,moosa cricket stadium,6,9.0,0.0,0.0156
+West Indies,antigua recreation ground,2,0.0,0.0,0.099
+West Indies,antigua recreation ground,4,2.0,0.0,0.1462
+West Indies,antigua recreation ground,5,0.0,0.0,0.3281
+West Indies,antigua recreation ground,6,0.0,0.0,0.2054
+West Indies,arnos vale ground,3,6.0,1.0,0.198
+West Indies,arnos vale ground,5,3.0,1.0,0.3301
+West Indies,arnos vale ground,6,2.0,1.0,0.2896
+West Indies,arnos vale ground,7,0.0,0.0,0.2331
+West Indies,arnos vale ground,9,0.0,0.0,0.2376
+West Indies,brian lara cricket academy,7,0.0,0.0,0.2331
+West Indies,brian lara cricket academy,8,4.0,1.0,0.3021
+West Indies,daren sammy stadium,2,0.0,0.0,0.099
+West Indies,daren sammy stadium,3,8.0,1.0,0.1675
+West Indies,daren sammy stadium,4,5.0,2.0,0.3024
+West Indies,daren sammy stadium,5,3.0,0.0,0.2051
+West Indies,daren sammy stadium,6,0.0,0.0,0.2054
+West Indies,daren sammy stadium,7,5.0,3.0,0.4165
+West Indies,daren sammy stadium,8,0.0,0.0,0.3438
+West Indies,daren sammy stadium,9,0.0,0.0,0.2376
+West Indies,kensington oval,1,2.0,0.0,0.207
+West Indies,kensington oval,2,2.0,0.0,0.0707
+West Indies,kensington oval,3,3.0,2.0,0.3972
+West Indies,kensington oval,4,8.0,2.0,0.2326
+West Indies,kensington oval,5,1.0,1.0,0.4401
+West Indies,kensington oval,6,5.0,1.0,0.2027
+West Indies,kensington oval,7,7.0,1.0,0.1805
+West Indies,kensington oval,8,3.0,1.0,0.3399
+West Indies,kensington oval,11,1.0,0.0,0.1414
+West Indies,kensington oval,12,1.0,1.0,0.3324
+West Indies,national cricket stadium,1,1.0,1.0,0.4082
+West Indies,national cricket stadium,2,3.0,0.0,0.0619
+West Indies,national cricket stadium,3,0.0,0.0,0.2355
+West Indies,national cricket stadium,4,6.0,0.0,0.093
+West Indies,national cricket stadium,5,2.0,1.0,0.3772
+West Indies,national cricket stadium,6,3.0,1.0,0.2534
+West Indies,national cricket stadium,7,0.0,0.0,0.2331
+West Indies,national cricket stadium,8,2.0,0.0,0.2456
+West Indies,providence stadium,3,6.0,1.0,0.198
+West Indies,providence stadium,4,7.0,1.0,0.1686
+West Indies,providence stadium,5,1.0,0.0,0.2735
+West Indies,providence stadium,6,3.0,0.0,0.1284
+West Indies,providence stadium,7,10.0,1.0,0.1444
+West Indies,providence stadium,8,1.0,1.0,0.4532
+West Indies,queens park oval,3,6.0,2.0,0.2889
+West Indies,queens park oval,4,3.0,2.0,0.3779
+West Indies,queens park oval,5,5.0,2.0,0.3641
+West Indies,queens park oval,6,5.0,3.0,0.4027
+West Indies,queens park oval,7,7.0,4.0,0.4305
+West Indies,queens park oval,8,2.0,2.0,0.5313
+West Indies,sabina park,1,3.0,1.0,0.3061
+West Indies,sabina park,2,1.0,0.0,0.0825
+West Indies,sabina park,3,6.0,3.0,0.3798
+West Indies,sabina park,4,1.0,0.0,0.1706
+West Indies,sabina park,5,3.0,2.0,0.4551
+West Indies,sabina park,6,6.0,0.0,0.0934
+West Indies,sabina park,7,4.0,1.0,0.2406
+West Indies,sabina park,8,0.0,0.0,0.3438
+West Indies,sabina park,11,0.0,0.0,0.1697
+West Indies,sir vivian richards stadium,1,0.0,0.0,0.2898
+West Indies,sir vivian richards stadium,2,1.0,0.0,0.0825
+West Indies,sir vivian richards stadium,3,10.0,1.0,0.1452
+West Indies,sir vivian richards stadium,4,3.0,0.0,0.1279
+West Indies,sir vivian richards stadium,5,2.0,1.0,0.3772
+West Indies,sir vivian richards stadium,6,3.0,0.0,0.1284
+West Indies,sir vivian richards stadium,7,1.0,0.0,0.1942
+West Indies,sir vivian richards stadium,8,0.0,0.0,0.3438
+West Indies,sir vivian richards stadium,10,1.0,1.0,0.4706
+West Indies,sir vivian richards stadium,11,1.0,0.0,0.1414
+West Indies,sir vivian richards stadium,12,2.0,0.0,0.1421
+West Indies,warner park,3,6.0,1.0,0.198
+West Indies,warner park,5,1.0,0.0,0.2735
+West Indies,warner park,6,3.0,0.0,0.1284
+West Indies,warner park,7,7.0,0.0,0.0971
+West Indies,warner park,8,1.0,0.0,0.2865
+West Indies,warner park,12,3.0,0.0,0.1243
+West Indies,windsor park,3,0.0,0.0,0.2355
+West Indies,windsor park,4,0.0,0.0,0.2047
+West Indies,windsor park,5,2.0,0.0,0.2344
+West Indies,windsor park,6,0.0,0.0,0.2054
+West Indies,windsor park,7,2.0,0.0,0.1665
+Zimbabwe,bulawayo athletic club,3,1.0,0.0,0.1782
+Zimbabwe,bulawayo athletic club,6,5.0,0.0,0.0217
+Zimbabwe,harare sports club,1,3.0,2.0,0.4501
+Zimbabwe,harare sports club,2,5.0,1.0,0.165
+Zimbabwe,harare sports club,3,12.0,3.0,0.2394
+Zimbabwe,harare sports club,4,4.0,2.0,0.42
+Zimbabwe,harare sports club,5,3.0,0.0,0.027
+Zimbabwe,harare sports club,6,12.0,0.0,0.0128
+Zimbabwe,harare sports club,7,17.0,1.0,0.0562
+Zimbabwe,harare sports club,8,26.0,0.0,0.0021
+Zimbabwe,harare sports club,9,10.0,0.0,0.0117
+Zimbabwe,harare sports club,10,8.0,1.0,0.1198
+Zimbabwe,harare sports club,11,11.0,2.0,0.1945
+Zimbabwe,harare sports club,12,5.0,2.0,0.3067
+Zimbabwe,old hararians,3,4.0,1.0,0.2299
+Zimbabwe,queens sports club,2,2.0,0.0,0.0929
+Zimbabwe,queens sports club,3,4.0,1.0,0.2299
+Zimbabwe,queens sports club,4,1.0,1.0,0.4634
+Zimbabwe,queens sports club,5,5.0,0.0,0.0216
+Zimbabwe,queens sports club,6,8.0,1.0,0.0936
+Zimbabwe,queens sports club,7,8.0,0.0,0.0182
+Zimbabwe,queens sports club,8,13.0,0.0,0.0035
+Zimbabwe,queens sports club,9,1.0,0.0,0.0292
+Zimbabwe,queens sports club,10,1.0,0.0,0.0929
+Zimbabwe,queens sports club,11,9.0,3.0,0.2937
+Zimbabwe,queens sports club,12,2.0,0.0,0.1524
+Zimbabwe,takashinga sports club,6,6.0,0.0,0.0197
+Zimbabwe,takashinga sports club,7,3.0,0.0,0.0296

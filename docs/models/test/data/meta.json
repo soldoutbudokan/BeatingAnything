@@ -1,13 +1,13 @@
 {
- "build_utc": "2026-11-20T13:17:59Z",
+ "build_utc": "2026-12-12T03:38:12Z",
  "format": "Test cricket",
  "data_source": "cricsheet.org tests_male_json.zip (men's Test matches, ball by ball) + register/people.csv; fixtures from ESPN",
- "data_cutoff": "2026-10-28",
- "n_players": 367,
+ "data_cutoff": "2026-11-27",
+ "n_players": 374,
  "counts": {
-  "matches": 899,
+  "matches": 906,
   "matches_excluded_shortened": 0,
-  "deliveries_modelled": 1730523,
+  "deliveries_modelled": 1743527,
   "first_match": "2001-12-19",
   "teams": [
    "Australia",
@@ -47,25 +47,25 @@
    "sit": 3.0,
    "xf": 2.0
   },
-  "lbfgs_iterations": 800,
-  "n_coefficients": 186820,
-  "ref_date": "2026-10-28"
+  "lbfgs_iterations": 771,
+  "n_coefficients": 187950,
+  "ref_date": "2026-11-27"
  },
  "sim": {
   "engine": "docs/models/cricket/sim.js (one engine: browser and build)",
-  "node_sec_per_1000_matches": 1.19
+  "node_sec_per_1000_matches": 0.81
  },
- "schedule_generated_utc": "2026-11-20T13:12:15Z",
+ "schedule_generated_utc": "2026-12-12T03:35:22Z",
  "files_bytes": {
-  "diagnostics.json": 7624,
-  "ids.json": 16348,
-  "method.md": 17415,
-  "players.json": 1331444,
-  "schedule.json": 84365,
+  "diagnostics.json": 18865,
+  "ids.json": 16675,
+  "method.md": 28377,
+  "players.json": 1356774,
+  "schedule.json": 91655,
   "schema.md": 4350,
-  "sim_params.json": 454458,
-  "teams.json": 66068,
-  "venues.json": 79829
+  "sim_params.json": 462388,
+  "teams.json": 66434,
+  "venues.json": 79850
  },
- "total_bytes": 2061901
+ "total_bytes": 2125368
 }

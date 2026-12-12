@@ -1,11 +1,11 @@
 """Upcoming men's Tests and ODIs for the Schedule sheet, with a pre-match projection for each.
 
 Fixtures come from ESPN's public cricket scoreboard API. Each is mapped to the model's teams and grounds, given
-a lineup (the announced XI once ESPN has it, otherwise the side's most recent XI in comparable conditions)
-and simulated with the same engine the browser runs. Needs only the published exports (teams.json,
+a lineup (the announced XI once ESPN has it; before that the side's most recent XI in comparable conditions,
+with anyone left out of the announced squad replaced by a squad member for the same role) and simulated with the same engine the browser runs. Needs only the published exports (teams.json,
 venues.json, ids.json, sim_params.json), so it can run on a schedule without the model data.
 
-Usage: python -m models.intl.schedule [odi] [test] [--days 300] [--no-sim]
+Usage: python -m models.intl.schedule [odi] [test] [--days 300] [--no-sim] [--no-squads] [--out DIR]
 """
 # %% imports
 import json
@@ -13,6 +13,7 @@ import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from beating.power import get_json
 from models.intl.config import FORMATS, REGION
@@ -33,6 +34,7 @@ CARIBBEAN = {"Jamaica", "Barbados", "Trinidad and Tobago", "Trinidad & Tobago", 
              "Saint Lucia", "St Lucia", "St. Lucia", "Grenada", "Dominica", "Saint Kitts and Nevis", "St Kitts and Nevis",
              "St. Kitts and Nevis", "Saint Vincent and the Grenadines", "St Vincent and the Grenadines", "St Vincent"}
 SIMS = {"test": 6000, "odi": 10000}
+SQUAD_DAYS = 21      # read the announced squad for fixtures starting within this many days (XIs come ~3 days out)
 # hours ahead of UTC (standard time is close enough to put a start on the right local day)
 UTC_OFFSET = {"New Zealand": 13, "Australia": 10, "Papua New Guinea": 10, "Malaysia": 8, "Hong Kong": 8, "Bangladesh": 6,
               "Nepal": 5.75, "India": 5.5, "Sri Lanka": 5.5, "Pakistan": 5, "United Arab Emirates": 4, "Oman": 4, "Kenya": 3,
@@ -146,12 +148,17 @@ def fixtures_of(lg, today, days):
 
 
 def announced(fx):
-    """Playing XIs (cricinfo ids, scorecard order) and the toss from the match summary; {} before they exist."""
+    """Playing XIs, squads and the toss from the match summary; {} when the fetch fails."""
     try:
         s = get(f"{API}/{fx['league']}/summary?event={fx['id']}", tries=2)
     except RuntimeError:
         return {}
-    out = {"xi": {}}
+    return parse_summary(s)
+
+
+def parse_summary(s):
+    """Playing XIs (cricinfo ids, scorecard order), announced squads and the toss from an ESPN match summary."""
+    out = {"xi": {}, "squad": squads_of(s)}
     for r in s.get("rosters", []):
         name = norm_team((r.get("team") or {}).get("displayName"))
         xi = [{"cricinfo": str((p.get("athlete") or {}).get("id")), "name": (p.get("athlete") or {}).get("displayName"),
@@ -163,6 +170,20 @@ def announced(fx):
             m = re.match(r"\s*(.+?)\s*,\s*elected to (bat|field)", n["text"])
             if m:
                 out["toss"] = {"winner": norm_team(m.group(1)), "decision": m.group(2)}
+    return out
+
+
+def squads_of(s):
+    """{team: [{cricinfo, name, pos, keeper}]} from the summary's squads block. ESPN lists only the current squad:
+    a withdrawn player is dropped from the list (the reason is in the news items), not flagged."""
+    out = {}
+    for t in s.get("squads") or []:
+        name = norm_team((t.get("team") or {}).get("displayName"))
+        sq = [{"cricinfo": str(a.get("id")), "name": a.get("displayName") or a.get("name"),
+               "pos": ((a.get("position") or {}).get("abbreviation") or ""), "keeper": bool(a.get("keeper"))}
+              for a in t.get("athletes") or [] if a.get("id")]
+        if name and len(sq) >= 11:
+            out[name] = sq
     return out
 
 
@@ -199,23 +220,237 @@ def plan_from_usage(fmt, team, xi):
     return share_plan(q) if q else []
 
 
-def lineup(fmt, team, country, ann, ids):
-    """Announced XI when the feed has one for this side, else the side's XI for these conditions."""
+# %% lineups from the announced squad
+
+ESPN_BAT = {"OBT": "open", "TBT": "top", "BT": "top", "MBT": "middle", "WBT": "middle", "AR": "lower", "BLA": "lower", "BL": "tail"}
+ESPN_SLOT = {"OBT": 0, "TBT": 2, "BT": 3, "MBT": 4, "WBT": 5, "AR": 6, "BLA": 7, "BL": 9}
+BAT_POS, BOWL_POS = {"OBT", "TBT", "BT", "MBT", "WBT", "AR"}, {"BL", "BLA", "AR"}
+FRONT_BOWL = {"pace_front", "pace_reg", "spin_front", "spin_reg"}
+BOWLER_LOAD = {"test": 8.0, "odi": 4.0}      # mean % of the overs (Test) or overs (ODI) that make a bowler's place
+CLOSE = {"bowl": 0.4, "bat": 10.0}           # selection-score gap under which the pick is a toss-up
+UNRATED = {"bowl": -0.75, "bat": -10.0}      # selection score for a squad member the model has no rating for
+POS_INNS = 10.0                              # innings of record at which his usual batting place gets half the weight
+MIX_BALLS = 1500.0                           # balls of record at which a bowler's own phase mix gets half the weight
+PLAN_COLS = {"test": ("nb", "mid", "old"), "odi": ("pp", "mid", "death")}
+PHASE_OVERS = {"test": (20 / 80, 35 / 80, 25 / 80), "odi": (1.0, 1.0, 1.0)}   # plan entry -> overs per phase
+TYPE_MIX = {"test": {"pace": (0.325, 0.394, 0.281), "spin": (0.074, 0.558, 0.368)},   # share of a bowler's overs by
+            "odi": {"pace": (0.25, 0.5, 0.25), "spin": (0.05, 0.85, 0.10)}}          # phase when he has no record
+REAL_SUBS = {"pace_R", "pace_L", "OB", "LB", "SLA", "SLW"}   # bowling subtypes the fit rates (not the unknown types)
+
+
+def known_sub(fmt, players, pid):
+    """A player's own bowling subtype when the exports know it: passed to the engine as roles[id].sub, so a bowler
+    without a bowling rating bowls as his real type rather than the blended one (sim_params.sub_unrated). Only for
+    formats that export the unrated-bowler fix (Tests); ODI lineups are left as they were."""
+    if not fmt.sub_unrated:
+        return None
+    st = ((players or {}).get(pid) or {}).get("bowl_subtype")
+    return st if st in REAL_SUBS else None
+
+
+def bat_score(p):
+    """Batting value (runs per 100 balls over average, less half its error), None without a rating."""
+    b = (p or {}).get("bat") or {}
+    v = ((b.get("vs_avg") or {}).get("all") or {}).get("rv100")
+    return None if v is None else v - 0.5 * ((b.get("sd") or {}).get("rv100") or 0.0)
+
+
+def bowl_score(p):
+    """Bowling value (runs an over saved against average, less half its error), None without a rating."""
+    w = (p or {}).get("bowl") or {}
+    v = ((w.get("vs_avg") or {}).get("all") or {}).get("rv_over")
+    return None if v is None else -v - 0.5 * ((w.get("sd") or {}).get("rv_over") or 0.0)
+
+
+def member(m, ids, players):
+    """A squad entry with the model's view of him: id, bowling group, whether he bats / bowls / keeps."""
+    pid = ids.get(m["cricinfo"]) or "espn:" + m["cricinfo"]
+    p = players.get(pid) or {}
+    brole = (p.get("bowl") or {}).get("role")
+    return {"id": pid, "name": m.get("name") or p.get("name") or pid, "pos": m.get("pos", ""), "keeper": m.get("keeper", False),
+            "group": p.get("bowl_group") if brole else None, "rated": bool(p),
+            "bowler": brole in FRONT_BOWL if brole else m.get("pos") in BOWL_POS,
+            "batter": m.get("pos") in BAT_POS or (p.get("bat") or {}).get("role") in ("open", "top", "middle"),
+            "bat": bat_score(p), "bowl": bowl_score(p)}
+
+
+def load(fmt, e):
+    """Bowling load of a plan entry: mean share of the overs (Test) or overs (ODI)."""
+    v = [e.get(c, 0) or 0 for c in PLAN_COLS[fmt.key]]
+    return sum(v) / 3 if fmt.key == "test" else sum(v)
+
+
+def rank(pool, kind):
+    """Squad members for a vacant place, best first: (tier, score, member). kind is 'bat', 'pace' or 'spin'."""
+    out = []
+    for x in pool:
+        if kind == "bat":
+            tier = 0 if x["batter"] and not (x["bowler"] and x["pos"] in ("BL", "BLA")) else 1
+            sc = x["bat"] if x["bat"] is not None else UNRATED["bat"]
+        else:
+            tier = (0 if x["group"] == kind else 1 if x["group"] is None else 2) if x["bowler"] else 3
+            sc = x["bowl"] if x["bowl"] is not None else UNRATED["bowl"]
+        out.append((tier, sc, x))
+    return sorted(out, key=lambda t: (t[0], -t[1]))
+
+
+def swap_plan(fmt, base_plan, picks, team, players):
+    """Bowling plan after the changes: a new bowler takes the share of the man he replaces, spread over the ball
+    phases as he usually bowls (or as his type does); a batter's replacement bowls what he usually bowls for the side."""
+    cols, E = PLAN_COLS[fmt.key], PHASE_OVERS[fmt.key]
+    q = {e["id"]: [float(e.get(c, 0) or 0) for c in cols] for e in base_plan}
+    use = {s["id"]: s["usage"] for s in team.get("squad", []) if s.get("usage")}
+    scale = 100.0 if fmt.key == "test" else 1.0
+    for v, x in picks:
+        old = q.pop(v["out"], None)
+        if v["kind"] == "bat" or old is None:
+            u = use.get(x["id"])
+            if u and sum(u) > 0:
+                q[x["id"]] = [scale * a for a in u]
+            continue
+        by_ph = [o * e for o, e in zip(old, E)]
+        overs = sum(by_ph)
+        # his own phase mix, shrunk toward the missing man's when they are the same type (else toward the type's)
+        prior = [o / overs for o in by_ph] if overs > 0 and (x["group"] or v["kind"]) == v["kind"] else \
+            TYPE_MIX[fmt.key][x["group"] or v["kind"]]
+        w = (players.get(x["id"]) or {}).get("bowl") or {}
+        mix, balls = w.get("phase_mix"), float((w.get("career") or {}).get("balls") or 0)
+        if mix and sum(mix) > 0:
+            a = balls / (balls + MIX_BALLS)
+            prior = [a * m / sum(mix) + (1 - a) * p for m, p in zip(mix, prior)]
+        q[x["id"]] = [overs * m / e for m, e in zip(prior, E)]
+    if fmt.key == "odi":
+        q = {p: u for p, u in q.items() if sum(u) >= 0.3}
+        top = sorted(q, key=lambda p: -sum(q[p]))[:8]
+        return integer_plan({p: q[p] for p in top}) if top else []
+    return share_plan(q) if q else []
+
+
+def assemble(fmt, team, base, picks, players, rated):
+    """Order, plan, roles and names for the last XI with `picks` [(vacancy, member)] swapped in."""
+    gone = {v["out"] for v, _ in picks}
+    key = {p: float(k) for k, p in enumerate(base["order"]) if p not in gone}
+    for v, x in picks:
+        # his usual place, shrunk toward the place he fills when his record is short (a night-watchman's 7 is not)
+        b = (players.get(x["id"]) or {}).get("bat") or {}
+        prior = v["slot"] if v["kind"] == "bat" else min(v["slot"], ESPN_SLOT.get(x["pos"], v["slot"]))
+        n = float((b.get("career") or {}).get("inns") or 0) if b.get("pos") else 0.0
+        key[x["id"]] = (n * (b["pos"] - 1) + POS_INNS * prior) / (n + POS_INNS) + 0.01 if n else prior + 0.01
+    order = sorted(key, key=lambda p: key[p])
+    roles, names = {}, {}
+    for v, x in picks:
+        names[x["id"]] = x["name"]
+        p = players.get(x["id"]) or {}
+        if x["id"] in rated["bat"] and x["id"] in rated["bowl"]:
+            continue
+        brole = (p.get("bowl") or {}).get("role")
+        if not brole:
+            g = x["group"] or ("pace" if v["kind"] == "bat" else v["kind"])
+            brole = "pace_part" if v["kind"] == "bat" else f"{g}_front" if x["pos"] == "BL" else f"{g}_reg"
+        r = {"bat": (p.get("bat") or {}).get("role") or ESPN_BAT.get(x["pos"]) or BAT_SLOT_ROLE[min(order.index(x["id"]), 10)],
+             "bowl": brole}
+        if p.get("bat_hand") in ("L", "R"):
+            r["hand"] = p["bat_hand"]
+        if known_sub(fmt, players, x["id"]):
+            r["sub"] = known_sub(fmt, players, x["id"])
+        roles[x["id"]] = r
+    return {"order": order, "plan": swap_plan(fmt, base["plan"], picks, team, players), "roles": roles, "names": names}
+
+
+def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
+    """The last XI in comparable conditions, with anyone not in the announced squad replaced by the best-rated squad
+    member for his place (batter, pace or spin bowler) and a keeper kept in the side. Also the closest alternative
+    pick, for averaging the price over both. None when the squad is too short to use."""
+    rated = rated or {"bat": set(), "bowl": set()}
+    mem = {}
+    for m in squad:
+        x = member(m, ids, players)
+        mem.setdefault(x["id"], x)
+    if len(mem) < 11:
+        return None
+    plan = {e["id"]: e for e in base["plan"]}
+    kept = [p for p in base["order"] if p in mem]
+    vac = []
+    for k, p in enumerate(base["order"]):
+        if p in mem:
+            continue
+        e = plan.get(p)
+        kind = ((players.get(p) or {}).get("bowl_group") or "pace") if e and load(fmt, e) >= BOWLER_LOAD[fmt.key] else "bat"
+        vac.append({"out": p, "slot": k, "kind": kind, "load": load(fmt, e) if e else 0.0})
+    vac.sort(key=lambda v: (v["kind"] == "bat", -v["load"]))   # bowling places first, the biggest share first
+    pool = [x for x in mem.values() if x["id"] not in kept]
+    picks, close = [], []
+    for v in vac:
+        r = rank(pool, v["kind"])
+        picks.append((v, r[0][2]))
+        if len(r) > 1 and r[1][0] == r[0][0]:
+            gap = r[0][1] - r[1][1]
+            lim = CLOSE["bat" if v["kind"] == "bat" else "bowl"]
+            if gap < lim:
+                close.append((gap / lim, len(picks) - 1, r[1][2]))
+        pool.remove(r[0][2])
+    why = {x["id"]: "not in the announced squad" for _, x in picks}
+    # a keeper: ESPN's flagged keeper when it names one, else any wicketkeeper-batter
+    flagged = [x for x in mem.values() if x["keeper"]]
+    keepers = {x["id"] for x in (flagged or [x for x in mem.values() if x["pos"] == "WBT"])}
+    xi = set(kept) | {x["id"] for _, x in picks}
+    if keepers and not xi & keepers:
+        kp = max((x for x in pool if x["id"] in keepers), key=lambda x: x["bat"] if x["bat"] is not None else UNRATED["bat"])
+        bats = [i for i, (v, _) in enumerate(picks) if v["kind"] == "bat"]
+        if bats:
+            i = min(bats, key=lambda i: picks[i][1]["bat"] if picks[i][1]["bat"] is not None else UNRATED["bat"])
+            picks[i] = (picks[i][0], kp)
+            close = [c for c in close if c[1] != i]
+        else:   # every vacancy is a bowling place: the weakest kept batter makes way
+            bs = lambda p: UNRATED["bat"] if bat_score(players.get(p)) is None else bat_score(players.get(p))
+            out = min((p for p in kept if p not in plan or load(fmt, plan[p]) < BOWLER_LOAD[fmt.key]), key=bs)
+            kept.remove(out)
+            picks.append(({"out": out, "slot": base["order"].index(out), "kind": "bat", "load": 0.0}, kp))
+        why[kp["id"]] = "keeper"
+    main = assemble(fmt, team, base, picks, players, rated)
+    pname = lambda p: (players.get(p) or {}).get("name") or p
+    changes = [{"out": v["out"], "out_name": pname(v["out"]), "in": x["id"], "in_name": x["name"], "role": v["kind"],
+                "why": why.get(x["id"], "not in the announced squad")} for v, x in picks]
+    src = f"most recent XI in comparable conditions ({base['date']}, {base['country']})"
+    n = len(changes)
+    main.update({"source": f"announced squad: {src}, " + (f"{n} change{'s' if n > 1 else ''}" if n else "all available"),
+                 "method": "squad", "base_xi": {k: base.get(k) for k in ("date", "country", "venue", "from_match")},
+                 "changes": changes, "squad_size": len(mem), "alternates": []})
+    if close:   # the closest call only: price the XI with the runner-up too
+        g, i, alt = min(close, key=lambda c: c[0])
+        ap = list(picks)
+        ap[i] = (ap[i][0], alt)
+        lu = assemble(fmt, team, base, ap, players, rated)
+        main["alternates"].append({"out": picks[i][1]["id"], "out_name": picks[i][1]["name"], "in": alt["id"],
+                                   "in_name": alt["name"], "weight": round(0.5 * (1 - g), 3), "lineup": lu})
+    return main
+
+
+def lineup(fmt, team, country, ann, ids, squad=None, players=None, rated=None):
+    """Announced XI when the feed has one for this side; else the side's XI for these conditions, changed to fit the
+    announced squad when there is one."""
     reg = REGION.get(country, "other")
     base = team["by_region"].get(reg) or team["default"]
     if ann:
-        order, names, roles = [], {}, {}
+        order, names, roles, new = [], {}, {}, set()
         for k, p in enumerate(ann):
             pid = ids.get(p["cricinfo"])
-            if pid is None:   # no rating: the engine gives him the role prior plus the side's team term
-                pid = "espn:" + p["cricinfo"]
+            fix = rated and fmt.sub_unrated   # Tests: players with a cricsheet id but no rating get roles too
+            if pid is None or (fix and pid not in rated["bat"] and pid not in rated["bowl"]):
+                # no rating: the engine gives him the role prior plus the side's team term
+                pid = pid or "espn:" + p["cricinfo"]
                 bowl = "pace_front" if "bowl" in p["pos"].lower() else ("pace_reg" if "allround" in p["pos"].lower() else "pace_part")
                 roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": bowl}
+                new.add(pid)
+            elif fix and pid not in rated["bowl"]:   # rated batter only: bowls (if at all) as a part-timer of his group
+                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": f"{(players or {}).get(pid, {}).get('bowl_group') or 'pace'}_part"}
+            if pid in roles and known_sub(fmt, players, pid):
+                roles[pid]["sub"] = known_sub(fmt, players, pid)
             names[pid] = p["name"]
             order.append(pid)
         plan = plan_from_usage(fmt, team, order)
         have = {p["id"] for p in plan}
-        extra = [p for p in order if p in roles and roles[p]["bowl"] != "pace_part" and p not in have]
+        extra = [p for p in order if p in new and roles[p]["bowl"] != "pace_part" and p not in have]
         if fmt.key == "test":
             plan += [{"id": p, "nb": 20.0, "mid": 20.0, "old": 20.0} for p in extra]
         elif extra or len(plan) < 5:   # rebuild whole-over quotas with a usual 8 overs for each unrated bowler
@@ -224,18 +459,46 @@ def lineup(fmt, team, country, ann, ids):
             q.update({p: [2.0, 4.5, 1.5] for p in extra})
             plan = integer_plan(q) if q else []
         if len(plan) >= (5 if fmt.key == "odi" else 3):
-            return {"order": order, "plan": plan, "roles": roles, "names": names, "source": "announced XI"}
+            return {"order": order, "plan": plan, "roles": roles, "names": names, "source": "announced XI",
+                    "method": "announced XI"}
+    if squad:
+        lu = squad_lineup(fmt, team, base, squad, ids, players or {}, rated)
+        if lu:
+            return lu
     return {"order": base["order"], "plan": base["plan"], "roles": {}, "names": {},
-            "source": f"most recent XI in comparable conditions ({base['date']}, {base['country']})"}
+            "source": f"most recent XI in comparable conditions ({base['date']}, {base['country']})", "method": "last XI"}
 
 
-def build(key, raw_fixtures, sim=True):
+# %% build
+
+
+def mix_variants(r, proj, res):
+    """Average the result over the XIs a close selection call allows: the main XI's price moved by each runner-up
+    XI's difference times its weight. The main XI's own price is kept under xi_mix."""
+    alts = [(dict(alt, side=side), res[alt["job"]]["summary"]) for side in ("A", "B")
+            for alt in r["lineups"][side].get("alternates", []) if alt.get("job") in res]
+    if not alts:
+        return
+    keys = [k for k in ("p_A", "p_B", "p_draw", "p_tie") if k in proj]
+    main = {k: proj[k] for k in keys}
+    for k in keys:
+        proj[k] = main[k] + sum(a["weight"] * (s[k] - main[k]) for a, s in alts)
+    proj["xi_mix"] = {"main": main, "variants": [dict({k: v for k, v in a.items() if k != "job"},
+                                                      **{k: s[k] for k in keys}) for a, s in alts]}
+
+
+def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
+    """Map, line up and simulate the fixtures of one format; writes schedule.json to out_dir (default: the export).
+    fetch(fx) returns the parsed summary (default: announced); squads=False ignores announced squads."""
     fmt = FORMATS[key]
     ex = fmt.export
+    fetch = fetch or announced
     teams = {t["name"]: t for t in json.loads((ex / "teams.json").read_text())["teams"]}
     venues = json.loads((ex / "venues.json").read_text())["venues"]
     ids = json.loads((ex / "ids.json").read_text())["cricinfo"]
     sp = json.loads((ex / "sim_params.json").read_text())
+    players = {p["id"]: p for p in json.loads((ex / "players.json").read_text())["players"]} if squads else {}
+    rated = {"bat": set(sp["batters"]), "bowl": set(sp["bowlers"])}
     by_id, by_city = venue_index(venues)
     now = datetime.now(timezone.utc)
     rows, jobs = [], []
@@ -262,20 +525,29 @@ def build(key, raw_fixtures, sim=True):
                                                     else f"No ball-by-ball data for {' or '.join(missing)}")})
             rows.append(r)
             continue
-        soon = fx["status"] == "in" or (fx["start_utc"] and datetime.fromisoformat(fx["start_utc"].replace("Z", "+00:00")) - now < timedelta(days=3))
-        ann = announced(fx) if soon else {}
-        r["lineups"] = {"A": lineup(fmt, teams[a], country, ann.get("xi", {}).get(a), ids),
-                        "B": lineup(fmt, teams[b], country, ann.get("xi", {}).get(b), ids)}
+        ahead = (datetime.fromisoformat(fx["start_utc"].replace("Z", "+00:00")) - now) if fx["start_utc"] else None
+        soon = fx["status"] == "in" or (ahead is not None and ahead < timedelta(days=3))
+        near = soon or (squads and ahead is not None and ahead < timedelta(days=SQUAD_DAYS))
+        ann = fetch(fx) if near else {}
+        sq = ann.get("squad", {}) if squads else {}
+        xi = ann.get("xi", {}) if soon else {}
+        r["lineups"] = {s: lineup(fmt, teams[t], country, xi.get(t), ids, sq.get(t), players, rated) for s, t in (("A", a), ("B", b))}
         if ann.get("toss"):
             w, dec = ann["toss"]["winner"], ann["toss"]["decision"]
             first = w if dec == "bat" else (b if w == a else a)
             r["toss"] = {"winner": w, "decision": dec, "bat_first": "A" if first == a else "B"}
         r["modelled"] = True
-        spec = lambda side, name: {"name": name, "order": r["lineups"][side]["order"], "plan": r["lineups"][side]["plan"],
-                                   "roles": r["lineups"][side]["roles"]}
-        jobs.append({"id": fx["id"], "A": spec("A", a), "B": spec("B", b), "n": SIMS[key],
-                     "opts": {"venue": r["venue"], "country": country if r["env_known"] else "_default", "home": r["home"],
-                              "batFirst": (r.get("toss") or {}).get("bat_first")}})
+        spec = lambda lu, name: {"name": name, "order": lu["order"], "plan": lu["plan"], "roles": lu["roles"]}
+        opts = {"venue": r["venue"], "country": country if r["env_known"] else "_default", "home": r["home"],
+                "batFirst": (r.get("toss") or {}).get("bat_first")}
+        seed = int(fx["id"]) % 1000003 + 1 if str(fx["id"]).isdigit() else 1   # one seed for a fixture and its variants
+        A, B = spec(r["lineups"]["A"], a), spec(r["lineups"]["B"], b)
+        jobs.append({"id": fx["id"], "A": A, "B": B, "n": SIMS[key], "seed": seed, "opts": opts})
+        for side, name in (("A", a), ("B", b)):   # a close selection call: the runner-up's XI as well, at half the sims
+            for k, alt in enumerate(r["lineups"][side].get("alternates", [])):
+                v = {"A": A, "B": B, side: spec(alt.pop("lineup"), name)}
+                alt["job"] = f"{fx['id']}|{side}{k}"
+                jobs.append({"id": alt["job"], "A": v["A"], "B": v["B"], "n": SIMS[key] // 2, "seed": seed, "opts": opts})
         rows.append(r)
     if sim and jobs:
         from models.intl.simrun import run_jobs
@@ -295,10 +567,13 @@ def build(key, raw_fixtures, sim=True):
                                   "top_bowl": [{"id": p, "name": nm.get(p, p), "wkts": d["wkts1"], "p_top": d["p_topw"]} for p, d in bowl]}
                 if key == "test":
                     proj.update({"lead1_mean": s["lead1_mean"], "overs_mean": s["overs_mean"], "day": s["day"]})
+                mix_variants(r, proj, res)
                 r["proj"] = proj
     out = {"generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "ESPN cricket scoreboard API", "fmt": key,
            "sims_per_fixture": SIMS[key] if sim else 0, "fixtures": rows}
-    (ex / "schedule.json").write_text(json.dumps(out, separators=(",", ":")))
+    dest = Path(out_dir) if out_dir else ex
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "schedule.json").write_text(json.dumps(out, separators=(",", ":")))
     print(f"{key}: schedule fixtures={len(rows)} modelled={sum(1 for r in rows if r.get('modelled'))} simulated={len(jobs) if sim else 0}")
     return out
 
@@ -333,8 +608,10 @@ def main(argv):
                 kept += 1
     if kept:
         print(f"kept {kept} published fixtures the feed did not return this run")
+    out_dir = argv[argv.index("--out") + 1] if "--out" in argv else None
     for k in keys:
-        build(k, list(fixtures.values()), sim="--no-sim" not in argv)
+        build(k, list(fixtures.values()), sim="--no-sim" not in argv, squads="--no-squads" not in argv,
+              out_dir=(Path(out_dir) / k) if out_dir else None)
 
 
 if __name__ == "__main__":

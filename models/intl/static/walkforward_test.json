@@ -1,0 +1,780 @@
+{
+ "note": "Walk-forward backtest: each fold is fitted on data before its cut-off and scores the Tests in the six months after it. Shock sizes for a fold come from the other folds' held-out matches (strict: earlier folds only). The XIs are the ones that played. Written by models/intl/backtest/snapshot.py from the backtest cache.",
+ "written": "2026-12-12",
+ "entries": {
+  "published": "adopted:lofo",
+  "strict": "adopted:strict",
+  "before": "baseline"
+ },
+ "outcomes": {
+  "matches": 153,
+  "decided": 136,
+  "first": "2023-01-02",
+  "last": "2026-11-27",
+  "folds": [
+   "h2023a",
+   "f2023",
+   "h2024a",
+   "f2024",
+   "h2025a",
+   "f2025",
+   "h2026a",
+   "h2026b"
+  ],
+  "table": [
+   {
+    "forecaster": "Model as published (walk-forward)",
+    "matches": 153,
+    "decided": 136,
+    "ll2": 0.626,
+    "ll2_scaled_lofo": 0.6251,
+    "scale": 0.6782,
+    "brier": 0.2129,
+    "ll3": 0.883,
+    "brier3": 0.5217,
+    "fav_said": 71.4876,
+    "fav_won": 69.8529,
+    "home_said": 54.1018,
+    "home_won": 51.6556,
+    "draw_said": 12.0429,
+    "draw_was": 11.1111,
+    "vs_Elo": "+0.019 [-0.022, +0.061]"
+   },
+   {
+    "forecaster": "Same, shocks sized on earlier folds only",
+    "matches": 153,
+    "decided": 136,
+    "ll2": 0.6258,
+    "ll2_scaled_lofo": 0.624,
+    "scale": 0.6629,
+    "brier": 0.2125,
+    "ll3": 0.8857,
+    "brier3": 0.5225,
+    "fav_said": 72.2376,
+    "fav_won": 69.1176,
+    "home_said": 54.9781,
+    "home_won": 51.6556,
+    "draw_said": 11.3054,
+    "draw_was": 11.1111,
+    "vs_Elo": "+0.019 [-0.023, +0.060]"
+   },
+   {
+    "forecaster": "Model before this build (published until December 2026)",
+    "matches": 153,
+    "decided": 136,
+    "ll2": 0.7062,
+    "ll2_scaled_lofo": 0.6362,
+    "scale": 0.4095,
+    "brier": 0.2413,
+    "ll3": 1.0156,
+    "brier3": 0.5808,
+    "fav_said": 75.4569,
+    "fav_won": 63.9706,
+    "home_said": 59.3609,
+    "home_won": 51.6556,
+    "draw_said": 5.3516,
+    "draw_was": 11.1111,
+    "vs_Elo": "+0.099 [+0.031, +0.168]"
+   },
+   {
+    "forecaster": "Elo (results only)",
+    "matches": 153,
+    "decided": 136,
+    "ll2": 0.6071,
+    "ll2_scaled_lofo": 0.6073,
+    "scale": 0.7338,
+    "brier": 0.2066,
+    "ll3": null,
+    "brier3": null,
+    "fav_said": 72.759,
+    "fav_won": 69.1176,
+    "home_said": null,
+    "home_won": null,
+    "draw_said": null,
+    "draw_was": null,
+    "vs_Elo": null
+   },
+   {
+    "forecaster": "Elo frozen at each cut-off",
+    "matches": 153,
+    "decided": 136,
+    "ll2": 0.6015,
+    "ll2_scaled_lofo": 0.6056,
+    "scale": 0.7609,
+    "brier": 0.2039,
+    "ll3": null,
+    "brier3": null,
+    "fav_said": 72.4017,
+    "fav_won": 70.5882,
+    "home_said": null,
+    "home_won": null,
+    "draw_said": null,
+    "draw_was": null,
+    "vs_Elo": "-0.006 [-0.019, +0.008]"
+   },
+   {
+    "forecaster": "Coin (50/50)",
+    "matches": 153,
+    "decided": 136,
+    "ll2": 0.6931,
+    "ll2_scaled_lofo": null,
+    "scale": null,
+    "brier": 0.25,
+    "ll3": null,
+    "brier3": null,
+    "fav_said": null,
+    "fav_won": null,
+    "home_said": null,
+    "home_won": null,
+    "draw_said": null,
+    "draw_was": null,
+    "vs_Elo": "+0.086 [-0.011, +0.175]"
+   }
+  ],
+  "paired": [
+   {
+    "a": "Model as published (walk-forward)",
+    "b": "Elo (results only)",
+    "kind": "two-way",
+    "diff": 0.0189,
+    "lo": -0.0217,
+    "hi": 0.0607
+   },
+   {
+    "a": "Model as published (walk-forward)",
+    "b": "Coin (50/50)",
+    "kind": "two-way",
+    "diff": -0.0671,
+    "lo": -0.1586,
+    "hi": 0.0324
+   },
+   {
+    "a": "Model as published (walk-forward)",
+    "b": "Same, shocks sized on earlier folds only",
+    "kind": "two-way",
+    "diff": 0.0002,
+    "lo": -0.0075,
+    "hi": 0.0071
+   },
+   {
+    "a": "Model as published (walk-forward)",
+    "b": "Same, shocks sized on earlier folds only",
+    "kind": "three-way",
+    "diff": -0.0027,
+    "lo": -0.0138,
+    "hi": 0.0076
+   },
+   {
+    "a": "Model as published (walk-forward)",
+    "b": "Model before this build (published until December 2026)",
+    "kind": "two-way",
+    "diff": -0.0802,
+    "lo": -0.1346,
+    "hi": -0.0268
+   },
+   {
+    "a": "Model as published (walk-forward)",
+    "b": "Model before this build (published until December 2026)",
+    "kind": "three-way",
+    "diff": -0.1326,
+    "lo": -0.2405,
+    "hi": -0.0446
+   }
+  ],
+  "favourites": [
+   {
+    "bin": "50-60%",
+    "n": 40,
+    "said": 0.5546,
+    "won": 0.65,
+    "n_elo": 29,
+    "said_elo": 0.5544,
+    "won_elo": 0.6207
+   },
+   {
+    "bin": "60-70%",
+    "n": 23,
+    "said": 0.6523,
+    "won": 0.5652,
+    "n_elo": 30,
+    "said_elo": 0.6524,
+    "won_elo": 0.5333
+   },
+   {
+    "bin": "70-80%",
+    "n": 29,
+    "said": 0.7538,
+    "won": 0.7931,
+    "n_elo": 32,
+    "said_elo": 0.7529,
+    "won_elo": 0.7188
+   },
+   {
+    "bin": "80-90%",
+    "n": 34,
+    "said": 0.8444,
+    "won": 0.7353,
+    "n_elo": 32,
+    "said_elo": 0.8459,
+    "won_elo": 0.8438
+   },
+   {
+    "bin": "90-100%",
+    "n": 10,
+    "said": 0.9467,
+    "won": 0.8,
+    "n_elo": 13,
+    "said_elo": 0.934,
+    "won_elo": 0.7692
+   }
+  ],
+  "home": {
+   "n": 151,
+   "said": 0.541,
+   "won": 0.5166,
+   "draw": 0.1126
+  },
+  "draws": [
+   {
+    "group": "all",
+    "n": 153,
+    "said": 0.1204,
+    "was": 0.1111
+   },
+   {
+    "group": "quarter 1 by quoted draw chance",
+    "n": 36,
+    "said": 0.047,
+    "was": 0.0278
+   },
+   {
+    "group": "quarter 2 by quoted draw chance",
+    "n": 40,
+    "said": 0.085,
+    "was": 0.075
+   },
+   {
+    "group": "quarter 3 by quoted draw chance",
+    "n": 38,
+    "said": 0.1231,
+    "was": 0.0789
+   },
+   {
+    "group": "quarter 4 by quoted draw chance",
+    "n": 39,
+    "said": 0.2221,
+    "was": 0.2564
+   }
+  ],
+  "first_innings": {
+   "n": 306,
+   "bias": 4.3729,
+   "mae": 104.8678,
+   "sd_ratio": 0.9493,
+   "crps_normal": 74.1004,
+   "pinball": 32.4067,
+   "in_90": 0.9085,
+   "in_50": 0.5425
+  },
+  "first_innings_before": {
+   "n": 306,
+   "bias": -22.9696,
+   "mae": 108.3191,
+   "sd_ratio": 1.1902,
+   "crps_normal": 77.8901,
+   "pinball": 34.526,
+   "in_90": 0.8464,
+   "in_50": 0.4477
+  },
+  "length": {
+   "overs_sim": 285.8474,
+   "overs_actual": 283.8464,
+   "runs_sim": 1016.6877,
+   "runs_actual": 1017.1765,
+   "overs_before": 255.8355,
+   "runs_before": 953.3434
+  }
+ },
+ "market": {
+  "entries": [
+   "adopted:lofo",
+   "baseline:unc_fix_lofo"
+  ],
+  "prices": "data/markets/test/prices.csv.gz",
+  "n_boot": 10000,
+  "coverage": [
+   {
+    "state": "close",
+    "source": "betfair",
+    "matches": 23,
+    "decided": 19,
+    "three_way": 0,
+    "toss_known": 23
+   },
+   {
+    "state": "close",
+    "source": "consensus",
+    "matches": 44,
+    "decided": 36,
+    "three_way": 36,
+    "toss_known": 35
+   },
+   {
+    "state": "close",
+    "source": "kalshi",
+    "matches": 34,
+    "decided": 28,
+    "three_way": 25,
+    "toss_known": 34
+   },
+   {
+    "state": "close",
+    "source": "pinnacle",
+    "matches": 19,
+    "decided": 15,
+    "three_way": 0,
+    "toss_known": 19
+   },
+   {
+    "state": "close",
+    "source": "polymarket",
+    "matches": 40,
+    "decided": 33,
+    "three_way": 39,
+    "toss_known": 16
+   },
+   {
+    "state": "h24",
+    "source": "betfair",
+    "matches": 21,
+    "decided": 18,
+    "three_way": 0,
+    "toss_known": 0
+   },
+   {
+    "state": "h24",
+    "source": "consensus",
+    "matches": 40,
+    "decided": 33,
+    "three_way": 34,
+    "toss_known": 0
+   },
+   {
+    "state": "h24",
+    "source": "kalshi",
+    "matches": 27,
+    "decided": 21,
+    "three_way": 20,
+    "toss_known": 0
+   },
+   {
+    "state": "h24",
+    "source": "pinnacle",
+    "matches": 5,
+    "decided": 2,
+    "three_way": 0,
+    "toss_known": 0
+   },
+   {
+    "state": "h24",
+    "source": "polymarket",
+    "matches": 32,
+    "decided": 26,
+    "three_way": 31,
+    "toss_known": 0
+   }
+  ],
+  "accuracy": [
+   {
+    "state": "close",
+    "kind": "two",
+    "forecaster": "market",
+    "n": 34,
+    "log_loss": 0.6771,
+    "brier": 0.235,
+    "minus_market": null,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "state": "close",
+    "kind": "two",
+    "forecaster": "adopted:lofo",
+    "n": 34,
+    "log_loss": 0.713,
+    "brier": 0.2415,
+    "minus_market": 0.0359,
+    "lo": -0.0529,
+    "hi": 0.1311
+   },
+   {
+    "state": "close",
+    "kind": "two",
+    "forecaster": "Elo",
+    "n": 34,
+    "log_loss": 0.6644,
+    "brier": 0.2302,
+    "minus_market": -0.0127,
+    "lo": -0.0794,
+    "hi": 0.0617
+   },
+   {
+    "state": "close",
+    "kind": "two",
+    "forecaster": "coin",
+    "n": 34,
+    "log_loss": 0.6931,
+    "brier": 0.25,
+    "minus_market": 0.016,
+    "lo": -0.2012,
+    "hi": 0.1938
+   },
+   {
+    "state": "close",
+    "kind": "three",
+    "forecaster": "market",
+    "n": 36,
+    "log_loss": 1.041,
+    "brier": 0.6262,
+    "minus_market": null,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "state": "close",
+    "kind": "three",
+    "forecaster": "adopted:lofo",
+    "n": 36,
+    "log_loss": 1.0639,
+    "brier": 0.6283,
+    "minus_market": 0.0229,
+    "lo": -0.0826,
+    "hi": 0.1473
+   },
+   {
+    "state": "h24",
+    "kind": "two",
+    "forecaster": "market",
+    "n": 31,
+    "log_loss": 0.6752,
+    "brier": 0.2307,
+    "minus_market": null,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "state": "h24",
+    "kind": "two",
+    "forecaster": "adopted:lofo",
+    "n": 31,
+    "log_loss": 0.692,
+    "brier": 0.2354,
+    "minus_market": 0.0167,
+    "lo": -0.0881,
+    "hi": 0.134
+   },
+   {
+    "state": "h24",
+    "kind": "two",
+    "forecaster": "Elo",
+    "n": 31,
+    "log_loss": 0.6545,
+    "brier": 0.2238,
+    "minus_market": -0.0207,
+    "lo": -0.0879,
+    "hi": 0.0575
+   },
+   {
+    "state": "h24",
+    "kind": "two",
+    "forecaster": "coin",
+    "n": 31,
+    "log_loss": 0.6931,
+    "brier": 0.25,
+    "minus_market": 0.0179,
+    "lo": -0.219,
+    "hi": 0.202
+   },
+   {
+    "state": "h24",
+    "kind": "three",
+    "forecaster": "market",
+    "n": 34,
+    "log_loss": 0.966,
+    "brier": 0.5748,
+    "minus_market": null,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "state": "h24",
+    "kind": "three",
+    "forecaster": "adopted:lofo",
+    "n": 34,
+    "log_loss": 0.9286,
+    "brier": 0.5525,
+    "minus_market": -0.0374,
+    "lo": -0.1327,
+    "hi": 0.0711
+   }
+  ],
+  "calibration": [
+   {
+    "state": "close",
+    "forecaster": "market",
+    "n": 34,
+    "slope": 0.4217,
+    "slope_se": 0.3394,
+    "fav_said": 0.7022,
+    "fav_won": 0.5882,
+    "draw_n": 36.0,
+    "draw_said": 0.1568,
+    "draw_was": 0.1944
+   },
+   {
+    "state": "close",
+    "forecaster": "adopted:lofo",
+    "n": 34,
+    "slope": 0.3082,
+    "slope_se": 0.295,
+    "fav_said": 0.7176,
+    "fav_won": 0.6471,
+    "draw_n": 36.0,
+    "draw_said": 0.0936,
+    "draw_was": 0.1944
+   },
+   {
+    "state": "close",
+    "forecaster": "Elo",
+    "n": 34,
+    "slope": 0.573,
+    "slope_se": 0.4183,
+    "fav_said": 0.7253,
+    "fav_won": 0.5882,
+    "draw_n": null,
+    "draw_said": null,
+    "draw_was": null
+   },
+   {
+    "state": "h24",
+    "forecaster": "market",
+    "n": 31,
+    "slope": 0.3643,
+    "slope_se": 0.3555,
+    "fav_said": 0.6916,
+    "fav_won": 0.6129,
+    "draw_n": 34.0,
+    "draw_said": 0.1503,
+    "draw_was": 0.1765
+   },
+   {
+    "state": "h24",
+    "forecaster": "adopted:lofo",
+    "n": 31,
+    "slope": 0.34,
+    "slope_se": 0.303,
+    "fav_said": 0.7096,
+    "fav_won": 0.6774,
+    "draw_n": 34.0,
+    "draw_said": 0.0974,
+    "draw_was": 0.1765
+   },
+   {
+    "state": "h24",
+    "forecaster": "Elo",
+    "n": 31,
+    "slope": 0.4858,
+    "slope_se": 0.4222,
+    "fav_said": 0.7251,
+    "fav_won": 0.6129,
+    "draw_n": null,
+    "draw_said": null,
+    "draw_was": null
+   }
+  ],
+  "information": [
+   {
+    "state": "close",
+    "forecaster": "adopted:lofo",
+    "n": 34,
+    "p_model_adds": 0.8331,
+    "p_market_adds": 0.3619
+   },
+   {
+    "state": "close",
+    "forecaster": "Elo",
+    "n": 34,
+    "p_model_adds": 0.4298,
+    "p_market_adds": 0.9892
+   },
+   {
+    "state": "h24",
+    "forecaster": "adopted:lofo",
+    "n": 31,
+    "p_model_adds": 0.6772,
+    "p_market_adds": 0.6868
+   },
+   {
+    "state": "h24",
+    "forecaster": "Elo",
+    "n": 31,
+    "p_model_adds": 0.2856,
+    "p_market_adds": 0.7492
+   }
+  ],
+  "betting": [
+   {
+    "state": "h24",
+    "edge_min": 0.0,
+    "bets": 39,
+    "wins": 20,
+    "mean_edge": 0.0953,
+    "roi_flat": 0.2813,
+    "roi_lo": -0.1915,
+    "roi_hi": 0.8263,
+    "clv_n": 34.0,
+    "clv": -0.0395,
+    "clv_lo": -0.0818,
+    "clv_hi": 0.0008,
+    "move": 0.004,
+    "move_lo": -0.0112,
+    "move_hi": 0.0214
+   },
+   {
+    "state": "h24",
+    "edge_min": 0.03,
+    "bets": 34,
+    "wins": 18,
+    "mean_edge": 0.1078,
+    "roi_flat": 0.3555,
+    "roi_lo": -0.1744,
+    "roi_hi": 0.9703,
+    "clv_n": 29.0,
+    "clv": -0.0396,
+    "clv_lo": -0.0845,
+    "clv_hi": 0.0029,
+    "move": 0.0048,
+    "move_lo": -0.0129,
+    "move_hi": 0.0245
+   },
+   {
+    "state": "h24",
+    "edge_min": 0.06,
+    "bets": 22,
+    "wins": 11,
+    "mean_edge": 0.1441,
+    "roi_flat": 0.113,
+    "roi_lo": -0.4069,
+    "roi_hi": 0.6672,
+    "clv_n": 18.0,
+    "clv": -0.059,
+    "clv_lo": -0.112,
+    "clv_hi": -0.0085,
+    "move": -0.01,
+    "move_lo": -0.0282,
+    "move_hi": 0.0082
+   },
+   {
+    "state": "close",
+    "edge_min": 0.0,
+    "bets": 33,
+    "wins": 18,
+    "mean_edge": 0.1033,
+    "roi_flat": 0.5388,
+    "roi_lo": -0.0675,
+    "roi_hi": 1.2597,
+    "clv_n": null,
+    "clv": null,
+    "clv_lo": null,
+    "clv_hi": null,
+    "move": null,
+    "move_lo": null,
+    "move_hi": null
+   },
+   {
+    "state": "close",
+    "edge_min": 0.03,
+    "bets": 27,
+    "wins": 16,
+    "mean_edge": 0.123,
+    "roi_flat": 0.5276,
+    "roi_lo": -0.0962,
+    "roi_hi": 1.2685,
+    "clv_n": null,
+    "clv": null,
+    "clv_lo": null,
+    "clv_hi": null,
+    "move": null,
+    "move_lo": null,
+    "move_hi": null
+   },
+   {
+    "state": "close",
+    "edge_min": 0.06,
+    "bets": 17,
+    "wins": 9,
+    "mean_edge": 0.1694,
+    "roi_flat": 0.3358,
+    "roi_lo": -0.3075,
+    "roi_hi": 1.0296,
+    "clv_n": null,
+    "clv": null,
+    "clv_lo": null,
+    "clv_hi": null,
+    "move": null,
+    "move_lo": null,
+    "move_hi": null
+   }
+  ],
+  "movement": [
+   {
+    "forecaster": "adopted:lofo",
+    "n": 37,
+    "slope": 0.086,
+    "lo": -0.0143,
+    "hi": 0.1607
+   },
+   {
+    "forecaster": "Elo",
+    "n": 37,
+    "slope": 0.0098,
+    "lo": -0.144,
+    "hi": 0.2012
+   }
+  ],
+  "power": [
+   {
+    "measure": "two-way log loss v closing consensus",
+    "against": "adopted:lofo",
+    "sd_per_obs": 0.2785,
+    "mde_at_44": 0.1338,
+    "mde_at_300": 0.0512,
+    "mde_at_500": 0.0397
+   },
+   {
+    "measure": "two-way log loss v closing consensus",
+    "against": "baseline:unc_fix_lofo",
+    "sd_per_obs": 0.2753,
+    "mde_at_44": 0.1323,
+    "mde_at_300": 0.0507,
+    "mde_at_500": 0.0392
+   },
+   {
+    "measure": "two-way log loss v closing consensus",
+    "against": "Elo",
+    "sd_per_obs": 0.2147,
+    "mde_at_44": 0.1032,
+    "mde_at_300": 0.0395,
+    "mde_at_500": 0.0306
+   },
+   {
+    "measure": "two-way log loss v closing consensus",
+    "against": "Kalshi v Polymarket",
+    "sd_per_obs": 0.0641,
+    "mde_at_44": 0.0308,
+    "mde_at_300": 0.0118,
+    "mde_at_500": 0.0091
+   }
+  ]
+ }
+}

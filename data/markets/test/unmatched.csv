@@ -1,0 +1,16 @@
+source,market_id,a,b,start
+kalshi,KXTESTMATCH-26JUN060000AFGIND,India,Afghanistan,2026-06-06 04:00:00+00:00
+kalshi,KXTESTMATCH-26NOV050000ZIMAFG,Afghanistan,Zimbabwe,2026-11-05 05:00:00+00:00
+kalshi,KXTESTMATCH-26NOV130100ZIMAFG,Afghanistan,Zimbabwe,2026-11-13 06:00:00+00:00
+kalshi,KXTESTMATCH-26OCT090130BANAFG,Afghanistan,Bangladesh,2026-10-09 05:30:00+00:00
+polymarket,1118111,Afghanistan,Bangladesh,2026-10-09 06:00:00+00:00
+polymarket,1276500,Afghanistan,Zimbabwe,2026-11-05 05:00:00+00:00
+polymarket,1324227,Afghanistan,Zimbabwe,2026-11-13 06:00:00+00:00
+polymarket,540041,India,Afghanistan,2026-06-06 04:00:00+00:00
+pinnacle,id2702509570673146,India,Afghanistan,2026-06-06 04:00:00+00:00
+betfair,id2702509570673146,India,Afghanistan,2026-06-06 04:00:00+00:00
+pinnacle,id2705364075234246,Afghanistan,Bangladesh,2026-10-09 06:00:00+00:00
+betfair,id2705364075234246,Afghanistan,Bangladesh,2026-10-09 06:00:00+00:00
+betfair,id2703386275362594,Afghanistan,Zimbabwe,2026-11-05 06:00:00+00:00
+pinnacle,id2703386275362596,Afghanistan,Zimbabwe,2026-11-13 06:00:00+00:00
+betfair,id2703386275362596,Afghanistan,Zimbabwe,2026-11-13 06:00:00+00:00

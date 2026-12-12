@@ -13,6 +13,7 @@ const t0 = Date.now();
 const results = spec.jobs.map((j, k) => {
   const raw = Sim.simMatchRaw(P, j.A, j.B, Object.assign({}, j.opts, { n: j.n || 5000, seed: j.seed || (k + 1) }));
   const out = { id: j.id, summary: Sim.summarizeRaw(raw) };
+  if (raw.diag) out.diag = raw.diag;
   if (j.hists) {
     out.hists = {};
     j.hists.forEach(h => {

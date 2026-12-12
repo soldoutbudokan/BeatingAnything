@@ -25,6 +25,220 @@ def tuning_lines(rows):
     return "\n".join(out)
 
 
+# Tested and not adopted, from the stream reports of December 11 (reports/cricket-test-*-2026-12-11.md). Two-way log
+# loss differences on the 136 decided walk-forward Tests unless marked "screen" (per-ball outcome screen on three
+# folds, gap MSE with its SE); 95% paired bootstrap intervals; positive = worse than the model it was added to.
+REJECTED = [
+    ("Half-life 8 years instead of 14", "+0.008 [+0.001, +0.014]", "worse"),
+    ("Half-life 5 years, penalties rescaled", "screen: gap MSE -0.0012 (SE 0.0037)", "no clear difference; not simulated"),
+    ("Half-life 3 years, penalties rescaled", "screen: gap MSE +0.0024 (SE 0.0066)", "worse on the screen"),
+    ("Second, 3-year memory for players", "+0.008 [-0.004, +0.019]", "no gain"),
+    ("Break steps: England batting from June 2022, Pakistan pitches from October 2024", "+0.020 [-0.001, +0.041]", "worse"),
+    ("Home edge on a yearly random walk", "screen: gap MSE +0.0035 (SE 0.0100)", "worse on the screen"),
+    ("Heavy-tailed (Huber) season walk", "screen: gap MSE +0.0003 (SE 0.0020)", "no gain"),
+    ("Team-by-year walk in the fit", "screen: gap MSE +0.0017 (SE 0.0047)", "no gain"),
+    ("Team offsets from recent residuals, plus a home-edge scale", "-0.019 [-0.048, +0.008]", "gain inside noise; not adopted"),
+    ("Home-edge scale alone", "-0.008 [-0.021, +0.004]", "gain inside noise; not adopted"),
+    ("Run and wicket offsets by wickets fallen", "+0.006 [+0.000, +0.012]; three-way +0.012 [+0.003, +0.023]", "worse; removed"),
+]
+
+# The debutant prior for batters on match outcomes: adopted:lofo minus adopted_nodebut:lofo, 153 walk-forward Tests
+# (reports/cricket-test-integration-2026-12-12.md, test I1). Positive = worse with the prior.
+DEBUT = {"two": "+0.004 [-0.004, +0.012]", "three": "+0.004 [-0.010, +0.017]"}
+
+
+def pct(x, d=1):
+    return "" if x is None else f"{100 * x:.{d}f}%"
+
+
+def wf_lines(W):
+    """Walk-forward table rows for method.md."""
+    f = lambda v, d=3: "" if v is None else f"{v:.{d}f}"
+    rows = [f"| {r['forecaster']} | {f(r.get('ll2'))} | {f(r.get('ll2_scaled_lofo'))} | {f(r.get('scale'), 2)} | {f(r.get('ll3'))} | "
+            f"{f(r.get('fav_said'), 1)} / {f(r.get('fav_won'), 1)} | {f(r.get('draw_said'), 1)} / {f(r.get('draw_was'), 1)} |"
+            .replace(" /  |", " |") for r in W["table"]]
+    return "\n".join(rows)
+
+
+def ci(r, d=3):
+    return f"{r['diff']:+.{d}f} [{r['lo']:+.{d}f}, {r['hi']:+.{d}f}]"
+
+
+def test_sections(dg):
+    """The Test page's account of the evidence: walk-forward backtest, market, the simulator fault, what was rejected."""
+    W, Mk, sh = dg.get("walkforward"), dg.get("market"), dg.get("shock") or {}
+    if not W:
+        return "", ""
+    pub = next(r for r in W["table"] if "as published" in r["forecaster"])
+    elo = next(r for r in W["table"] if r["forecaster"].startswith("Elo (results"))
+    before = next((r for r in W["table"] if "before" in r["forecaster"]), None)
+    pv = {(r["b"].split(" (")[0], r["kind"]): r for r in W["paired"]}
+    vs_elo, vs_coin = pv.get(("Elo", "two-way")), pv.get(("Coin", "two-way"))
+    vs_before = next((r for r in W["paired"] if "before" in r["b"] and r["kind"] == "two-way"), None)
+    vs_strict = next((r for r in W["paired"] if "earlier folds" in r["b"] and r["kind"] == "two-way"), None)
+    T1, L, H = W["first_innings"], W["length"], W["home"]
+    DB = {"said": before["draw_said"] / 100, "was": before["draw_was"] / 100} if before else {"said": None, "was": None}
+    fav = "\n".join(f"| {r['bin']} | {r['n']} | {pct(r['said'])} | {pct(r['won'])} | {r['n_elo']} | {pct(r['said_elo'])} | {pct(r['won_elo'])} |"
+                    for r in W["favourites"] if r["n"] or r["n_elo"])
+    draws = "\n".join(f"| {r['group']} | {r['n']} | {pct(r['said'])} | {pct(r['was'])} |" for r in W["draws"])
+    mk_txt, mk_short, draw_mkt = "", "", ""
+    if Mk:
+        cov = next((r for r in Mk["coverage"] if r["state"] == "close" and r["source"] == "consensus"), {})
+        acc = [r for r in Mk["accuracy"] if r["kind"] == "two"]
+        ent = Mk["entries"][0]
+        name = lambda x: {"market": "Market (consensus)", ent: "Model as published", "Elo": "Elo", "coin": "Coin"}.get(x, x)
+        rows = "\n".join(f"| {r['state']} | {name(r['forecaster'])} | {r['n']} | {r['log_loss']:.3f} | "
+                         + ("" if r.get("minus_market") is None or r["forecaster"] == "market" else
+                            f"{r['minus_market']:+.3f} [{r['lo']:+.3f}, {r['hi']:+.3f}]") + " |"
+                         for r in acc if r["forecaster"] in ("market", ent, "Elo"))
+        cal = {(r["state"], r["forecaster"]): r for r in Mk["calibration"]}
+        cm, cc = cal.get(("close", ent), {}), cal.get(("close", "market"), {})
+        b = next((r for r in Mk["betting"] if r["state"] == "h24" and abs(r["edge_min"] - 0.03) < 1e-9), None)
+        pw = next((r for r in Mk["power"] if r["against"] == ent), None)
+        draw_mkt = (f" On the {cm.get('draw_n', 0):.0f} priced Tests the model quoted draws at {pct(cm.get('draw_said'))} where the market quoted "
+                    f"{pct(cc.get('draw_said'))}; {pct(cc.get('draw_was'))} were drawn." if cm and cc else "")
+        mk_short = (f"Against market prices it has not been shown to be better or worse: {cov.get('matches', 44)} priced Tests cannot "
+                    "separate the model, Elo and the market (section 12).")
+        mk_txt = f"""
+## 12. Against the market
+
+Prices exist for {cov.get('matches', '')} of the backtest Tests ({cov.get('decided', '')} decided), all from mid-2025 on: Kalshi, Polymarket,
+Pinnacle and Betfair, combined as the median of the sources. The model's forecasts are the walk-forward ones above. Two-way
+log loss on decided matches; "minus market" is the mean difference from the consensus with a 95% interval (negative
+would favour the model):
+
+| price | forecaster | matches | log loss | minus market [95%] |
+|---|---|---|---|---|
+{rows}
+
+* **The model has not been shown to beat the market**, and it has not been shown to lose to it. Every interval is about
+  0.2 wide and includes zero. The same holds for Elo.
+* {cov.get('matches', '')} priced Tests cannot separate the model, Elo and the market. At the model's present disagreement with the market a
+  difference of {pw['mde_at_44']:.2f} in log loss is the smallest these Tests would find (80% power); about 300 priced Tests would find {pw['mde_at_300']:.2f}.""" + (f"""
+* Calibration slope on the closing prices (1 is calibrated, below 1 too sure): model {cm.get('slope', 0):.2f} (SE {cm.get('slope_se', 0):.2f}), market {cc.get('slope', 0):.2f} (SE {cc.get('slope_se', 0):.2f}).
+  {slope_txt(cm)} {slope_txt(cc, 'The market')}""" if cm and cc else "") + (f"""
+* Betting the model's disagreements 24 hours out (edge above 3 points, flat stakes, costs included): {b['bets']} bets, return
+  {100 * b['roi_flat']:+.0f}% [{100 * b['roi_lo']:+.0f}%, {100 * b['roi_hi']:+.0f}%]. Closing-line value of the same bets {100 * b['clv']:+.1f}%
+  [{100 * b['clv_lo']:+.1f}%, {100 * b['clv_hi']:+.1f}%]: the prices did not move toward the model.""" if b else "") + """
+* The backtest's forecasts use the XIs that played, which the market only learns at the toss. That favours the model
+  against prices taken 24 hours out.
+"""
+    rej = "\n".join(f"| {a} | {b} | {c} |" for a, b, c in REJECTED)
+    sizes = (sh.get("file") or {})
+    head = f"""
+## How the price is made, and how it stands
+
+* **The price.** One model gives the chance of each outcome of a single delivery (dot, runs, extras, wicket) from the
+  batter, the bowler, the ground, the host country and season, the era and the match situation. A simulator plays
+  those deliveries out ball by ball, {6000:,} times per fixture, with declarations, the follow-on and the overs the
+  weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
+  simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
+  side's last XI in similar conditions adjusted to the announced squad.
+* **Walk-forward result.** On {W['matches']} Tests the model had not seen ({W['decided']} decided, {W['first'][:4]} to {W['last'][:4]}), its two-way log loss is
+  {pub['ll2']:.3f}, against {elo['ll2']:.3f} for a results-only Elo and 0.693 for a coin. It is behind Elo by {ci(vs_elo)} (95% interval;
+  not a clear difference); against the coin it is {ci(vs_coin)}, also not a clear difference.{f" The model published before this build scored {before['ll2']:.3f} on the same matches." if before else ""}
+* {mk_short or 'No market comparison is available in this build.'}
+* **A simulator fault was found and fixed** (section 11): bowlers without a rating bowled almost no dot balls.
+* **Tested and rejected** (section 13): shorter memories, break terms, team offsets and a home-edge walk. None
+  improved held-out results by more than noise.
+* **Known weaknesses** (section 15): the home edge is too large on held-out matches, draws are priced below the market
+  on recent Tests, there is no weather input, and the backtest knew the XIs that played.
+"""
+    body = f"""
+## 11. Walk-forward backtest
+
+{W['note']}
+
+| forecaster | two-way log loss | rescaled | best scale | three-way log loss | favourite said / won % | draw said / was % |
+|---|---|---|---|---|---|---|
+{wf_lines(W)}
+
+Two-way log loss scores the winner of decided matches (a coin scores 0.693; lower is better). "Rescaled" applies a
+log-odds scale fitted on the other folds; a best scale below 1 means the forecasts are too sure. Paired differences
+(mean over the same matches, 95% bootstrap interval; negative favours the published model):
+
+{chr(10).join(f"* Against {r['b']}, {r['kind']}: {ci(r)}" for r in W['paired'])}
+
+Favourites by quoted chance, decided matches:
+
+| quoted | matches | model said | won | Elo matches | Elo said | won |
+|---|---|---|---|---|---|---|
+{fav}
+
+Draws by quarter of the quoted draw chance:
+
+| group | matches | said | drawn |
+|---|---|---|---|
+{draws}
+
+* Home sides were quoted {pct(H['said'])} to win and won {pct(H['won'])} ({H['n']} matches): the home edge is too large out of sample.
+* First-innings totals: {pct(T1['in_90'])} fell inside the simulated 5-95% range and {pct(T1['in_50'])} inside the 25-75% range
+  ({T1['n']} innings); mean forecast minus actual {T1['bias']:+.1f} runs.
+* Match length: {L['overs_sim']:.0f} overs and {L['runs_sim']:,.0f} runs simulated per match against {L['overs_actual']:.0f} and {L['runs_actual']:,.0f}.
+{f"* With shock sizes from earlier folds only (no later fold used): {ci(vs_strict)} against the leave-one-fold-out sizes." if vs_strict else ""}
+
+**The simulator fault that was found and fixed.** A bowler the model had no rating for (a debutant, or a part-timer
+who had never bowled in a Test) was given the fit's "type unknown" bowling term. In the fit that term belongs to a
+handful of bowlers whose type is not recorded and sits near zero, while every real bowling type is about -1 on
+every outcome against the dot ball. Such bowlers therefore bowled almost no dot balls: on held-out deliveries they
+conceded 1.6 times the model's runs and took 2.5 times its wickets. In the backtest, simulated Tests were too short
+({L['overs_before']:.0f} overs against {L['overs_actual']:.0f} actual) and drew too rarely ({pct(DB['said'])} quoted, {pct(DB['was'])} drawn). An unrated bowler now bowls as the average real type of
+his group (pace or spin, weighted by how often each type bowled in the last four years), or as his own known type
+when the exports hold it. With the fix and held-out shocks, simulated Tests last {L['overs_sim']:.0f} overs.
+
+**Shock sizes are now held out.** The shocks were sized in sample, where the fitted ground and season terms soak up
+part of each match's conditions, which made the forecasts too sure. They are now sized on the held-out matches of the
+eight folds ({sizes.get('matches', '')} Tests, {sizes.get('first', '')} to {sizes.get('last', '')}), with a new shock per batting side. In the
+backtest each fold uses sizes from the other seven folds only.
+
+**Debutant prior.** A batter without a rating starts from the average of real debutants' age and other-format
+record, not from the "age unknown" level, which overstated a newcomer's chance of getting out by about 15%. It
+passed its own test on debutants' innings. On match outcomes it makes no clear difference: against the same build
+without it, two-way {DEBUT['two']}, three-way {DEBUT['three']} (the backtest's paired test; positive is worse). The
+prior is not used for bowlers, where it failed its test.
+{mk_txt}
+## 13. What was tested and rejected
+
+Each change was scored on the same held-out Tests (two-way log loss against the model it was added to, 95% interval;
+positive is worse) or, where marked, on a per-ball outcome screen of three folds. None was adopted.
+
+| change | held-out result | verdict |
+|---|---|---|
+{rej}
+
+The per-ball log loss that chose the original settings barely depends on who is playing, and several of these
+changes improved it while making match forecasts no better or worse. Settings are now judged on match outcomes.
+"""
+    return head, body
+
+
+def slope_txt(r, who="The model"):
+    far = (1 - r.get("slope", 1)) > 2 * r.get("slope_se", 0)
+    return f"{who} was too sure on these matches, by more than two standard errors." if far else f"{who}'s slope is within two standard errors of 1."
+
+
+def weaknesses(dg):
+    """The Test page's first known weaknesses, with this build's numbers."""
+    W, Mk = dg["walkforward"], dg.get("market") or {}
+    H = W["home"]
+    out = [f"* **The home edge is too large on held-out matches.** Home sides were quoted {pct(H['said'])} to win and won "
+           f"{pct(H['won'])} of {H['n']} walk-forward Tests. The edge is one fixed term fitted over 14 years of data; the raw edge has "
+           "fallen since 2023. A walk on the edge and a scale on it were tested and did not help beyond noise (section 13)."]
+    ent = (Mk.get("entries") or [None])[0]
+    cal = {(r["state"], r["forecaster"]): r for r in Mk.get("calibration", [])}
+    cm, cc = cal.get(("close", ent)), cal.get(("close", "market"))
+    if cm and cc:
+        out.append(f"* **Draws are underpriced against the market on recent Tests.** On {cm['draw_n']:.0f} priced Tests (2025-26) the model "
+                   f"quoted draws at {pct(cm['draw_said'])}, the market at {pct(cc['draw_said'])}; {pct(cc['draw_was'])} were drawn. Over all "
+                   f"{W['matches']} walk-forward Tests the model's draw rate matches the outcome (section 11).")
+    out += ["* **No weather input.** Overs available come from each host country's history, not from a forecast for the match.",
+            "* **The backtest knew the XIs.** Walk-forward forecasts use the XIs that played. Published forecasts before the toss "
+            "use the announced squad or the last XI, so they carry selection error the backtest did not.",
+            "* **Not shown to beat the market or Elo.** The model is behind a results-only Elo on held-out Tests (not a clear "
+            "difference) and level with the market within very wide intervals."]
+    return "\n".join(out)
+
+
 def main(key):
     fmt = FORMATS[key]
     test = key == "test"
@@ -33,6 +247,14 @@ def main(key):
     with open(fmt.proc / "model.pkl", "rb") as fh:
         MD = pickle.load(fh)
     dg = json.loads((ex / "diagnostics.json").read_text()) if (ex / "diagnostics.json").exists() else {}
+    head, evidence = test_sections(dg) if test else ("", "")
+    sh_file = (dg.get("shock") or {}).get("file")
+    shock_how = ("The sizes come from held-out matches: each walk-forward fold's residuals on the six months after its "
+                 "cut-off, pooled over the eight folds, which also adds a shock per batting side. In-sample sizes were smaller "
+                 "(fitted ground and season terms absorb part of a match's conditions) and made the model too sure."
+                 if sh_file else "The estimate is in-sample: fitted ground and season terms absorb part of a match's\n"
+                 "conditions, so the match-level spread is if anything understated.")
+    weak = weaknesses(dg) if (test and evidence) else ""
     H, lam = hyper(fmt)
     ho, rp = dg.get("holdout") or {}, dg.get("replay") or {}
     n_teams = len(json.loads((ex / "teams.json").read_text())["teams"])
@@ -74,7 +296,7 @@ is weak. It is written by the build, so the figures below are this build's.
 
 The model extends the T20 (IPL) workbook's approach to {'five-day' if test else '50-over'} cricket: one model of what happens on a single
 delivery, fitted on every delivery at once, then a simulator that plays those deliveries out as whole matches.
-
+{head}
 ## 1. Data
 
 * Every men's {name} on cricsheet.org with ball-by-ball data: {len(m):,} matches from {m['date'].min().date()} to
@@ -140,7 +362,7 @@ Two walk-forward folds: train on everything before a cut-off, score per-ball log
 ({'; '.join(f"{f['from']} to {f['to']}: {f['balls']:,} balls, {f['matches']} matches" for f in ho.get('folds', []))}). An unseen
 season takes its country's latest training season, which is what a projection does. Each variant is compared with
 the base ball by ball, with a standard error clustered by match. This is a check of fit quality, not a betting
-backtest.
+backtest.{' Settings are now judged on match outcomes in the walk-forward backtest (section 11).' if evidence else ''}
 
 | variant | half-life | log loss | v base | SE | verdict |
 |---|---|---|---|---|---|
@@ -156,8 +378,7 @@ Both sides of a match share a pitch and weather. The model measures that as the 
 residual runs and wickets (actual minus expected, summed over each innings), on recent matches between full members.
 It becomes a match-level shock on two axes of the logits, scoring shots and wickets, drawn once per simulated match
 and applied to every ball. What is left of an innings' residual variance after sampling noise and the shared part
-becomes an innings-level shock. The estimate is in-sample: fitted ground and season terms absorb part of a match's
-conditions, so the match-level spread is if anything understated. This build:
+becomes an innings-level shock. {shock_how} This build:
 
 {shock}
 
@@ -220,7 +441,7 @@ state, and the model's probabilities are averaged. That gives context-neutral, o
 
 One engine, `docs/models/cricket/sim.js`, runs in the browser and in the build (under node), so a published number
 and a number you re-run come from the same code. Ball by ball: the class probabilities are the softmax of the sum of
-the tables above for the current striker, bowler, over, wickets and match state, plus the match and innings shocks
+the tables above for the current striker, bowler, over, wickets and match state, plus the match{', batting-side' if evidence else ''} and innings shocks
 and any dials. Strikers rotate on odd runs and at the end of each over; a wicket brings in the next batter.
 {'An innings ends all out, on a declaration, when the target is reached or when time runs out; the follow-on, innings victories, ties and draws follow the laws.' if test else 'A no-ball gives a free hit; the chase stops at the target; a tie stands as a tie.'}
 
@@ -235,8 +456,8 @@ match is read from its series. A fixture is mapped to the model's sides and grou
 side is the one whose country hosts, and each side gets the announced XI once ESPN has it (within three days of the
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
-
-## {'11' if test else '10'}. Simulator replay
+{evidence}
+## {('14' if evidence else '11') if test else '10'}. Simulator replay{' (in sample)' if evidence else ''}
 
 {rp.get('note', '')}
 
@@ -252,9 +473,9 @@ Pre-match win probability of the side batting first, in fifths:
 |---|---|---|---|
 {cal}
 
-## {'12' if test else '11'}. Known weaknesses
+## {('15' if evidence else '12') if test else '11'}. Known weaknesses
 
-* No market comparison has been run. Nothing here shows the model beats a price.
+{weak or '* No market comparison has been run. Nothing here shows the model beats a price.'}
 * Afghanistan is missing from the data. Associates play few matches and lean on their priors.{assoc}
 * No ball tracking: "expected" means expected given the situation, opposition, ground and era, not line and length.
 * Fielding, keeping and captaincy are not modelled separately.

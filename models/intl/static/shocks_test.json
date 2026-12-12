@@ -1,0 +1,57 @@
+{
+ "note": "Simulator shock sizes (log-odds, scoring and wicket axes) from the held-out innings residuals of the walk-forward folds: models/intl/uncertainty/sizing.py, pooled over the folds listed. Read by models/intl/ratings.py for the live Test build only.",
+ "variant": "baseline",
+ "folds": [
+  "h2023a",
+  "f2023",
+  "h2024a",
+  "f2024",
+  "h2025a",
+  "f2025",
+  "h2026a",
+  "h2026b"
+ ],
+ "matches": 153,
+ "innings": 567,
+ "first": "2023-01-02",
+ "last": "2026-11-27",
+ "written": "2026-12-12",
+ "sd": {
+  "match_r": 0.0948,
+  "match_w": 0.1234,
+  "side_r": 0.0926,
+  "side_w": 0.2251,
+  "inn_r": 0.1718,
+  "inn_w": 0.0224
+ },
+ "L_match": [
+  [
+   0.09476,
+   0.0
+  ],
+  [
+   0.09508,
+   0.07872
+  ]
+ ],
+ "L_side": [
+  [
+   0.09263,
+   0.0
+  ],
+  [
+   0.20094,
+   0.10148
+  ]
+ ],
+ "L_inn": [
+  [
+   0.17181,
+   0.0
+  ],
+  [
+   -0.02244,
+   0.0
+  ]
+ ]
+}

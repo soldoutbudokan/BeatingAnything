@@ -31,8 +31,8 @@ def main(key):
         train = f[tr].reset_index(drop=True)
         test = map_env(train, f[te].reset_index(drop=True))
         w0 = W0[f"W{k}"] if W0 is not None and f"W{k}" in W0 else None
-        fitr, D, _ = fit_model(train, fmt, lam, H, train["date"].max(), idx=idx, maxiter=600, tol=1e-9, W0=w0, verbose=True)
-        _, Xt = build_design(test, idx, fmt, lam)
+        fitr, D, idx_k = fit_model(train, fmt, lam, H, train["date"].max(), idx=idx, maxiter=600, tol=1e-9, W0=w0, verbose=True)
+        _, Xt = build_design(test, idx_k, fmt, lam)   # idx_k: idx plus the fit's recent window, if any
         etas.append(predict_eta(Xt, fitr.W).astype(np.float32))
         rows.append(np.flatnonzero(te.to_numpy()))
         folds.append(np.full(int(te.sum()), k, np.int8))

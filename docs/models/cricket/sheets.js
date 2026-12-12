@@ -390,8 +390,45 @@ async function venues(panel, sheet) {
 async function diagnostics(panel) {
   const Dg = await S.load.optional('data/diagnostics.json');
   if (!Dg) { panel.append(h('div', { class: 'sh-note', text: 'Diagnostics have not been published for this build.' })); return; }
-  panel.append(h('p', { class: 'ck-intro', html: 'These check fit quality and whether the simulator turns per-ball probabilities into realistic matches. They are <b>not a betting backtest</b>: nothing here compares the model with market prices.' }));
+  const W = Dg.walkforward, Mk = Dg.market;
+  panel.append(h('p', { class: 'ck-intro', html: W
+    ? 'The first card is the evidence on match results: a <b>walk-forward backtest</b> against a results-only Elo and a coin, on Tests the model had not seen. ' + (Mk ? 'The second compares the model with market prices where they exist. It has <b>not</b> been shown to beat the market. ' : '') + 'The rest check per-ball fit and, <b>in sample</b>, whether the simulator turns per-ball probabilities into realistic matches.'
+    : 'These check fit quality and whether the simulator turns per-ball probabilities into realistic matches. They are <b>not a betting backtest</b>: nothing here compares the model with market prices.' }));
   const card = t => { const c = h('div', { class: 'sh-card' }); c.append(h('div', { class: 'sh-h', text: t })); panel.append(c); return c; };
+  const ci = r => `${F.signed(r.diff, 3)} [${F.signed(r.lo, 3)}, ${F.signed(r.hi, 3)}]`;
+  if (W) {
+    const c = card(`Walk-forward backtest: ${W.matches} held-out ${NAME}s (${W.decided} decided), ${W.first} to ${W.last}`);
+    c.append(h('div', { class: 'sh-note', text: W.note }));
+    S.table(c.appendChild(h('div')), [{ key: 'forecaster', label: 'Forecaster' }, { key: 'll2', label: 'Two-way log loss', fmt: 'num:3', desc: 'Winner of decided matches, draws left out. Lower is better; a coin scores 0.693.' },
+      { key: 'll2_scaled_lofo', label: 'Rescaled', fmt: 'num:3', desc: 'After a log-odds scale fitted on the other folds.' }, { key: 'scale', label: 'Best scale', fmt: 'num:2', desc: '1 = calibrated; below 1 = too sure.' },
+      { key: 'll3', label: 'Three-way log loss', fmt: 'num:3', desc: 'Win, draw or loss, all matches.' }, { key: 'fav_said', label: 'Favourite said %', fmt: 'num:1' }, { key: 'fav_won', label: 'won %', fmt: 'num:1' },
+      { key: 'home_said', label: 'Home said %', fmt: 'num:1' }, { key: 'home_won', label: 'won %', fmt: 'num:1' }, { key: 'draw_said', label: 'Draw said %', fmt: 'num:1' }, { key: 'draw_was', label: 'was %', fmt: 'num:1' }], W.table, { highlight: r => /as published/.test(r.forecaster) });
+    c.append(h('div', { class: 'ck-sub', text: 'Paired differences in log loss, mean over matches with a 95% bootstrap interval (negative: the first is better)' }));
+    S.table(c.appendChild(h('div')), [{ key: 'a', label: 'Forecaster' }, { key: 'b', label: 'against' }, { key: 'kind', label: '' }, { key: 'ci', label: 'Difference [95%]' }], W.paired.map(r => Object.assign({ ci: ci(r) }, r)));
+    c.append(h('div', { class: 'ck-sub', text: 'Favourites by quoted chance (decided matches): the model and Elo' }));
+    S.table(c.appendChild(h('div')), [{ key: 'bin', label: 'Quoted' }, { key: 'n', label: 'Matches', fmt: 'int' }, { key: 'said', label: 'Model said', fmt: 'pct:1' }, { key: 'won', label: 'won', fmt: 'pct:1' }, { key: 'n_elo', label: 'Elo matches', fmt: 'int' }, { key: 'said_elo', label: 'Elo said', fmt: 'pct:1' }, { key: 'won_elo', label: 'won', fmt: 'pct:1' }], W.favourites.filter(r => r.n || r.n_elo));
+    c.append(h('div', { class: 'ck-sub', text: 'Draws, by quarter of the quoted draw chance' }));
+    S.table(c.appendChild(h('div')), [{ key: 'group', label: '' }, { key: 'n', label: 'Matches', fmt: 'int' }, { key: 'said', label: 'Said', fmt: 'pct:1' }, { key: 'was', label: 'Drawn', fmt: 'pct:1' }], W.draws);
+    const T1 = W.first_innings, L = W.length;
+    c.append(S.kv([['Home sides: said to win / won / drawn', `${F.pct(W.home.said, 1)} / ${F.pct(W.home.won, 1)} / ${F.pct(W.home.draw, 1)} (${W.home.n} matches)`],
+      ['First-innings totals inside the 5-95% range / the 25-75% range', `${F.pct(T1.in_90, 1)} / ${F.pct(T1.in_50, 1)} (${T1.n} innings; 90% / 50% if calibrated)`],
+      ['First-innings totals: mean forecast minus actual', `${F.signed(T1.bias, 1)} runs`],
+      ['Match length: overs simulated / actual', `${F.num(L.overs_sim, 0)} / ${F.num(L.overs_actual, 0)}`], ['Match runs: simulated / actual', `${F.num(L.runs_sim, 0)} / ${F.num(L.runs_actual, 0)}`]], { cols: 2 }));
+  }
+  if (Mk) {
+    const c = card('Against market prices');
+    const cov = (Mk.coverage || []).find(r => r.state === 'close' && r.source === 'consensus') || {};
+    c.append(h('div', { class: 'sh-note', text: `${cov.matches || ''} backtest ${NAME}s have a usable closing price (Kalshi, Polymarket, Pinnacle or Betfair, from mid-2025). Consensus = median of the sources. "Minus market" is the mean log-loss difference from the consensus with a 95% bootstrap interval; negative would favour the model. Every interval here includes zero: this sample cannot separate the model, Elo and the market.` }));
+    S.table(c.appendChild(h('div')), [{ key: 'state', label: 'Price' }, { key: 'kind', label: '' }, { key: 'forecaster', label: 'Forecaster' }, { key: 'n', label: 'Matches', fmt: 'int' }, { key: 'log_loss', label: 'Log loss', fmt: 'num:3' }, { key: 'ci', label: 'Minus market [95%]' }],
+      Mk.accuracy.map(r => Object.assign({ ci: isNum(r.minus_market) ? `${F.signed(r.minus_market, 3)} [${F.signed(r.lo, 3)}, ${F.signed(r.hi, 3)}]` : '', kind: r.kind === 'two' ? 'two-way' : 'three-way' }, r)));
+    if (Mk.calibration) {
+      c.append(h('div', { class: 'ck-sub', text: 'Calibration on the priced matches (slope 1 = calibrated, below 1 = too sure) and draws' }));
+      S.table(c.appendChild(h('div')), [{ key: 'state', label: 'Price' }, { key: 'forecaster', label: 'Forecaster' }, { key: 'n', label: 'Matches', fmt: 'int' }, { key: 'slope', label: 'Slope', fmt: 'num:2' }, { key: 'slope_se', label: 'SE', fmt: 'num:2' }, { key: 'fav_said', label: 'Favourite said', fmt: 'pct:1' }, { key: 'fav_won', label: 'won', fmt: 'pct:1' }, { key: 'draw_said', label: 'Draw said', fmt: 'pct:1' }, { key: 'draw_was', label: 'drawn', fmt: 'pct:1' }], Mk.calibration);
+    }
+    const b = (Mk.betting || []).find(r => r.state === 'h24' && Math.abs(r.edge_min - 0.03) < 1e-9);
+    if (b) c.append(S.kv([['Flat bets 24 hours out where the model sees an edge above 3 points', `${b.bets} bets, return ${F.spct(b.roi_flat, 0)} [${F.spct(b.roi_lo, 0)}, ${F.spct(b.roi_hi, 0)}]`],
+      ['Closing-line value of those bets', `${F.spct(b.clv, 1)} [${F.spct(b.clv_lo, 1)}, ${F.spct(b.clv_hi, 1)}] (${b.clv_n} bets)`]], { cols: 2 }));
+  }
   const H = Dg.holdout;
   if (H) {
     const c = card('Walk-forward holdout: per-ball log loss');
@@ -414,7 +451,7 @@ async function diagnostics(panel) {
   }
   const R = Dg.replay;
   if (R) {
-    const c = card(`Simulator replay: ${R.matches} real matches since ${R.since}, ${R.sims} simulations each`);
+    const c = card(`${R.label ? 'In sample: s' : 'S'}imulator replay: ${R.matches} real matches since ${R.since}, ${R.sims} simulations each`);
     c.append(h('div', { class: 'sh-note', text: R.note }));
     S.table(c.appendChild(h('div')), [{ key: 'metric', label: 'Quantity' }, { key: 'actual', label: 'Real', fmt: 'num:2' }, { key: 'sim', label: 'Simulated', fmt: 'num:2' }], R.rows);
     if (R.result_calibration) {

@@ -1,0 +1,338 @@
+{
+ "_note": "Trimmed ESPN cricket summary for event 1525671 (South Africa v England, Wanderers, 2026-12-17), fetched 2026-12-10: squads only, no XI posted yet.",
+ "header": {
+  "id": "1525671",
+  "name": "South Africa v England"
+ },
+ "rosters": [
+  {
+   "team": {
+    "displayName": "South Africa"
+   },
+   "roster": []
+  },
+  {
+   "team": {
+    "displayName": "England"
+   },
+   "roster": []
+  }
+ ],
+ "notes": [],
+ "squads": [
+  {
+   "team": {
+    "displayName": "South Africa"
+   },
+   "athletes": [
+    {
+     "id": "372116",
+     "displayName": "Temba Bavuma",
+     "captain": true,
+     "keeper": false,
+     "position": {
+      "abbreviation": "MBT",
+      "name": "Middle-order batter"
+     }
+    },
+    {
+     "id": "596436",
+     "displayName": "Marques Ackerman",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "MBT",
+      "name": "Middle-order batter"
+     }
+    },
+    {
+     "id": "498585",
+     "displayName": "David Bedingham",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "MBT",
+      "name": "Middle-order batter"
+     }
+    },
+    {
+     "id": "594322",
+     "displayName": "Corbin Bosch",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "AR",
+      "name": "Allrounder"
+     }
+    },
+    {
+     "id": "697183",
+     "displayName": "Tony de Zorzi",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "TBT",
+      "name": "Top-order batter"
+     }
+    },
+    {
+     "id": "432960",
+     "displayName": "Simon Harmer",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "696401",
+     "displayName": "Marco Jansen",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BLA",
+      "name": "Bowling allrounder"
+     }
+    },
+    {
+     "id": "267724",
+     "displayName": "Keshav Maharaj",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "600498",
+     "displayName": "Aiden Markram",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "MBT",
+      "name": "Middle-order batter"
+     }
+    },
+    {
+     "id": "698189",
+     "displayName": "Wiaan Mulder",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "AR",
+      "name": "Allrounder"
+     }
+    },
+    {
+     "id": "542023",
+     "displayName": "Lungi Ngidi",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "481979",
+     "displayName": "Anrich Nortje",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "1385640",
+     "displayName": "Lhuan-dre Pretorius",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "WBT",
+      "name": "Wicketkeeper batter"
+     }
+    },
+    {
+     "id": "550215",
+     "displayName": "Kagiso Rabada",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "605661",
+     "displayName": "Ryan Rickelton",
+     "captain": false,
+     "keeper": true,
+     "position": {
+      "abbreviation": "WBT",
+      "name": "Wicketkeeper batter"
+     }
+    },
+    {
+     "id": "550187",
+     "displayName": "Zubayr Hamza",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BT",
+      "name": "Batter"
+     }
+    }
+   ]
+  },
+  {
+   "team": {
+    "displayName": "England"
+   },
+   "athletes": [
+    {
+     "id": "303669",
+     "displayName": "Joe Root",
+     "captain": true,
+     "keeper": false,
+     "position": {
+      "abbreviation": "TBT",
+      "name": "Top-order batter"
+     }
+    },
+    {
+     "id": "669855",
+     "displayName": "Jofra Archer",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "1039481",
+     "displayName": "Gus Atkinson",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "1191192",
+     "displayName": "Sonny Baker",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "911707",
+     "displayName": "Harry Brook",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "MBT",
+      "name": "Middle-order batter"
+     }
+    },
+    {
+     "id": "772061",
+     "displayName": "Sam Cook",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "1112537",
+     "displayName": "Jordan Cox",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "WBT",
+      "name": "Wicketkeeper batter"
+     }
+    },
+    {
+     "id": "521637",
+     "displayName": "Ben Duckett",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "TBT",
+      "name": "Top-order batter"
+     }
+    },
+    {
+     "id": "1148593",
+     "displayName": "Emilio Gay",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "OBT",
+      "name": "Opening batter"
+     }
+    },
+    {
+     "id": "641423",
+     "displayName": "Dan Lawrence",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "MBT",
+      "name": "Middle-order batter"
+     }
+    },
+    {
+     "id": "1280097",
+     "displayName": "Ben McKinney",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "OBT",
+      "name": "Opening batter"
+     }
+    },
+    {
+     "id": "1023361",
+     "displayName": "Liam Patterson-White",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BLA",
+      "name": "Bowling allrounder"
+     }
+    },
+    {
+     "id": "527776",
+     "displayName": "Ollie Robinson",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "BL",
+      "name": "Bowler"
+     }
+    },
+    {
+     "id": "1096092",
+     "displayName": "Jamie Smith",
+     "captain": false,
+     "keeper": false,
+     "position": {
+      "abbreviation": "WBT",
+      "name": "Wicketkeeper batter"
+     }
+    }
+   ]
+  }
+ ]
+}

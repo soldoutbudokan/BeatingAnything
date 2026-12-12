@@ -1,4 +1,7 @@
-"""Diagnostics (not a backtest): walk-forward per-ball calibration and a replay of real matches through the simulator.
+"""Diagnostics: walk-forward per-ball calibration, a replay of real matches through the simulator (in sample), and for
+Tests the walk-forward match backtest and the market comparison, read from a small tracked snapshot
+(models/intl/static/walkforward_test.json, written by python -m models.intl.backtest.snapshot) so the build does
+not need the backtest cache.
 
 Usage: python -m models.intl.diagnostics odi|test
 """
@@ -10,7 +13,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl.config import CLASSES, FORMATS, FULL_MEMBERS, REF
+from models.intl.config import CLASSES, FORMATS, FULL_MEMBERS, REF, STATIC
 from models.intl.final_fit import hyper
 from models.intl.fit import load, probs_from_eta
 from models.intl.ratings import C, total_row
@@ -65,6 +68,8 @@ def holdout(fmt, f, exs):
 
 
 def tuning(fmt):
+    """Rows of the per-ball tuning search. The search files are not tracked: without them the rows of the previous
+    build's diagnostics are kept (the search itself has not been re-run)."""
     H, lam = hyper(fmt)
     rows = []
     for k in (1, 2, 3):
@@ -74,7 +79,16 @@ def tuning(fmt):
                 rows.append({"name": r["name"] if k == 1 else f"round {k}: {r['name']}", "half_life": r["half_life"], "ll": r["ll"],
                              "d_vs_base": r.get("d_vs_base"), "d_se": r.get("d_se"), "ll_folds": r["ll_folds"],
                              "adopted": bool(r["half_life"] == H and r["lam"] == lam)})
+    prev = fmt.export / "diagnostics.json"
+    if not rows and fmt.key == "test" and prev.exists():
+        rows = json.loads(prev.read_text()).get("tuning") or []
     return rows
+
+
+def walkforward(fmt):
+    """The walk-forward match backtest and market comparison from the tracked snapshot (Tests), or None."""
+    p = STATIC / f"walkforward_{fmt.key}.json"
+    return json.loads(p.read_text()) if p.exists() else None
 
 
 # %% replay of real matches
@@ -263,20 +277,38 @@ def main(key):
     Sm, Si = np.asarray(sh["S_match"]), np.asarray(sh["S_inn"])
     per = 6 if key == "test" else 300   # runs per over (Test) or per 50 overs (ODI) for one SD
     unit = "runs per over" if key == "test" else "runs per 50 overs"
-    out["shock"] = {
-        "note": (f"Estimated on {sh['source']}: {sh['n_innings']} innings, {sh['n_pairs']} cross-team innings pairs. Both sides of a "
-                 "match share a pitch and weather; the covariance of their residual runs and wickets sizes a match-level "
-                 "shock on a scoring axis and a wicket axis, and what is left of an innings' residual variance after sampling "
-                 "noise sizes an innings-level shock. Both are drawn in every simulated match. The fitted ground and season "
-                 "terms absorb part of a match's conditions in-sample, so the match-level spread is if anything understated."),
-        "rows": [["Match shock, scoring axis (SD, log-odds)", f"{np.sqrt(Sm[0, 0]):.3f} (about {np.sqrt(Sm[0, 0]) * G[0, 0] * per:+.2f} {unit})"],
-                 ["Match shock, wicket axis (SD, log-odds)", f"{np.sqrt(Sm[1, 1]):.3f} (wicket rate x {np.exp(np.sqrt(Sm[1, 1])):.2f} at +1 SD)"],
-                 ["Innings shock, scoring axis (SD)", f"{np.sqrt(Si[0, 0]):.3f}"], ["Innings shock, wicket axis (SD)", f"{np.sqrt(Si[1, 1]):.3f}"],
-                 ["Share of the unexplained scoring variance that both sides share", f"{sh['C_match'][0][0] / max(sh['C_total'][0][0], 1e-12):.2f}"]]
-        + ([["Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD)",
-             " / ".join(f"{sh['holdout']['summary'][k]:.3f}" for k in ("match_sd_r", "match_sd_w", "inn_sd_r", "inn_sd_w"))
-             + f" from {sh['holdout']['n_innings']} innings; noisier, and it includes the error of ratings projected forward"]]
-           if sh.get("holdout") else [])}
+    if "S_side" in sh:   # held-out sizes from the walk-forward folds (static shock file)
+        Ss, ins = np.asarray(sh["S_side"]), sh["insample"]["summary"]
+        out["shock"] = {
+            "note": (f"Sized on {sh['source']}. Both sides of a match share a pitch and weather (match shock); each side's "
+                     "innings share what the ratings miss about that side (batting-side shock); each innings has its own (innings "
+                     "shock). Each is drawn on a scoring axis and a wicket axis in every simulated match. Held-out residuals also "
+                     "carry the error of ratings projected forward, which is what a forecast faces; in-sample sizes, used before "
+                     "this build, were smaller and made the model too sure."),
+            "rows": [["Match shock, scoring axis (SD, log-odds)", f"{np.sqrt(Sm[0, 0]):.3f} (about {np.sqrt(Sm[0, 0]) * G[0, 0] * per:+.2f} {unit})"],
+                     ["Match shock, wicket axis (SD, log-odds)", f"{np.sqrt(Sm[1, 1]):.3f} (wicket rate x {np.exp(np.sqrt(Sm[1, 1])):.2f} at +1 SD)"],
+                     ["Batting-side shock, scoring axis (SD)", f"{np.sqrt(Ss[0, 0]):.3f}"],
+                     ["Batting-side shock, wicket axis (SD)", f"{np.sqrt(Ss[1, 1]):.3f} (wicket rate x {np.exp(np.sqrt(Ss[1, 1])):.2f} at +1 SD)"],
+                     ["Innings shock, scoring axis (SD)", f"{np.sqrt(Si[0, 0]):.3f}"], ["Innings shock, wicket axis (SD)", f"{np.sqrt(Si[1, 1]):.3f}"],
+                     ["In-sample estimate, no side shock (match scoring / match wicket / innings scoring / innings wicket SD)",
+                      " / ".join(f"{ins[k]:.3f}" for k in ("match_sd_r", "match_sd_w", "inn_sd_r", "inn_sd_w"))
+                      + f" from {sh['insample']['n_innings']} innings since 2019 (not used)"]],
+            "file": sh.get("file")}
+    else:
+        out["shock"] = {
+            "note": (f"Estimated on {sh['source']}: {sh['n_innings']} innings, {sh['n_pairs']} cross-team innings pairs. Both sides of a "
+                     "match share a pitch and weather; the covariance of their residual runs and wickets sizes a match-level "
+                     "shock on a scoring axis and a wicket axis, and what is left of an innings' residual variance after sampling "
+                     "noise sizes an innings-level shock. Both are drawn in every simulated match. The fitted ground and season "
+                     "terms absorb part of a match's conditions in-sample, so the match-level spread is if anything understated."),
+            "rows": [["Match shock, scoring axis (SD, log-odds)", f"{np.sqrt(Sm[0, 0]):.3f} (about {np.sqrt(Sm[0, 0]) * G[0, 0] * per:+.2f} {unit})"],
+                     ["Match shock, wicket axis (SD, log-odds)", f"{np.sqrt(Sm[1, 1]):.3f} (wicket rate x {np.exp(np.sqrt(Sm[1, 1])):.2f} at +1 SD)"],
+                     ["Innings shock, scoring axis (SD)", f"{np.sqrt(Si[0, 0]):.3f}"], ["Innings shock, wicket axis (SD)", f"{np.sqrt(Si[1, 1]):.3f}"],
+                     ["Share of the unexplained scoring variance that both sides share", f"{sh['C_match'][0][0] / max(sh['C_total'][0][0], 1e-12):.2f}"]]
+            + ([["Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD)",
+                 " / ".join(f"{sh['holdout']['summary'][k]:.3f}" for k in ("match_sd_r", "match_sd_w", "inn_sd_r", "inn_sd_w"))
+                 + f" from {sh['holdout']['n_innings']} innings; noisier, and it includes the error of ratings projected forward"]]
+               if sh.get("holdout") else [])}
     he = home_edge(fmt)
     out["home"] = {
         "note": (f"{', '.join(he['teams'])} against each other in average conditions, {he['sims']:,} simulated matches a pairing "
@@ -285,6 +317,13 @@ def main(key):
                  ["Total batting first at home / neutral / away", " / ".join(f"{he['bat_first_total'][k]:.0f}" for k in ("home", "neutral", "away"))]]
                 + ([["Draw at home or away / neutral", f"{100 * he['draw']['home']:.1f}% / {100 * he['draw']['neutral']:.1f}%"]] if key == "test" else []),
         "values": he}
+    wf = walkforward(fmt)
+    if wf:   # Tests: the match-level evidence is the walk-forward backtest; the replay above is labelled in sample
+        out["replay"]["label"] = "in sample"
+        out["replay"]["note"] = "In sample. " + out["replay"]["note"]
+        out["walkforward"] = dict(wf["outcomes"], note=wf["note"], written=wf["written"], entries=wf["entries"])
+        if wf.get("market"):
+            out["market"] = wf["market"]
     if key == "test":
         fl = json.loads((fmt.export / "sim_params.json").read_text())["flow"]
         out["flow"] = {"rows": [[f"Innings {k}: declared / all innings since 2010", f"{v['declared']} / {v['innings']} (model expects {v['expected']})"]
