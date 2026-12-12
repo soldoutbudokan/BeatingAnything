@@ -14,6 +14,7 @@ delivery, fitted on every delivery at once, then a simulator that plays those de
   weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
   simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
   side's last XI in similar conditions adjusted to the announced squad.
+* **Weather.** The time a Test has comes from the rain at the ground: the NOAA GFS forecast when the day is within 8 days, the ground's rain record for that time of year otherwise. On 480 Tests (2015 to 2026) the rain measured during the match sorts drawn Tests from decided ones (AUC 0.64, against 0.52 for the host-country curve it replaces). The forecast is weaker evidence, and on 153 held-out Tests the build with the forecast is not clearly different from the build without weather: two-way +0.005 [-0.001, +0.012], three-way +0.002 [-0.011, +0.015] (section 6).
 * **Walk-forward result.** On 153 Tests the model had not seen (136 decided, 2023 to 2026), its two-way log loss is
   0.626, against 0.607 for a results-only Elo and 0.693 for a coin. It is behind Elo by +0.019 [-0.022, +0.061] (95% interval;
   not a clear difference); against the coin it is -0.067 [-0.159, +0.032], also not a clear difference. The model published before this build scored 0.706 on the same matches.
@@ -22,7 +23,7 @@ delivery, fitted on every delivery at once, then a simulator that plays those de
 * **Tested and rejected** (section 13): shorter memories, break terms, team offsets and a home-edge walk. None
   improved held-out results by more than noise.
 * **Known weaknesses** (section 15): the home edge is too large on held-out matches, draws are priced below the market
-  on recent Tests, there is no weather input, and the backtest knew the XIs that played.
+  on recent Tests, the weather input is not shown to improve prices, and the backtest knew the XIs that played.
 
 ## 1. Data
 
@@ -154,8 +155,53 @@ works in overs.
 * **Overs available.** A drawn Test shows how many overs the match had room for; a Test with a result only shows
   that it had at least that many. A Kaplan-Meier estimate by host country (shrunk toward the pooled curve) turns
   that into a distribution of overs available, which carries the country's weather and over rates. Each simulated
-  match draws from it and is drawn when the overs run out. The **time** dial replaces the draw with a full 450
+  match draws from it and is drawn when the overs run out. For a scheduled fixture the weather at the ground replaces this curve (next point); the curve remains for a custom match. The **time** dial replaces the draw with a full 450
   overs, or removes half a day, a day or two days.
+* **Weather.** The overs available depend on the rain at the ground. Rain is counted as wet playing hours (09:00
+  to 19:00 local) at the nearest weather station, summed over the five days. The overs available given that total
+  are a Kaplan-Meier curve of the 832 Tests since 2001 with weather, weighted toward Tests with a
+  similar total (a draw shows the overs a match had, a result only a lower bound). A dry match has a median of
+  431 overs and a 2.8% chance of fewer than 350; with 15 wet hours the median is
+  342 and the chance 61%. Drawn share of Tests by wet hours measured during the match:
+
+  | Wet playing hours | Tests | Drawn |
+  |---|---|---|
+  | 0 | 189 | 12% |
+  | 0-2 | 78 | 8% |
+  | 2-5 | 61 | 8% |
+  | 5-10 | 58 | 17% |
+  | 10-15 | 27 | 26% |
+  | over 15 | 15 | 47% |
+
+  Before a match the wet hours are not known, so each day's are drawn at random: from what was measured on past
+  Test days with a similar forecast when the day is within 8 days (NOAA GFS runs, archived for
+  1,785 Test days since 2021), and from the ground's rain record for that half-month otherwise.
+  The forecast is weak evidence. Up to six days ahead, a day forecast dry had a wet hour 3% of the time and a day
+  forecast wet (over 5 mm in playing hours) 42% of the time. Each fixture's row shows what was used.
+* **Weather, tested.** Walk-forward over 480 Tests (2015 to 2026, 66 drawn), scoring the draw chance
+  that time alone implies, as log loss against the host-country curve (negative is better, 95% interval): the
+  rain measured during the match, which is not known beforehand, -0.015 [-0.036, +0.006]; the rain record alone
+  +0.002 [-0.007, +0.010]. On the 238 Tests since 2021 with an archived forecast, the forecast against the rain record:
+  -0.003 [-0.018, +0.014]. None is a clear difference. In the simulator, on 153 held-out Tests (11.1% drawn):
+
+  | Time available from | Two-way | Three-way | Draws quoted | Two-way against no weather | Three-way against no weather |
+  |---|---|---|---|---|---|
+  | Host-country curve (no weather) | 0.626 | 0.883 | 12.0% |  |  |
+  | Rain record | 0.632 | 0.880 | 11.7% | +0.006 [+0.000, +0.012] | -0.003 [-0.020, +0.013] |
+  | Forecast, 24 h before (published method) | 0.631 | 0.885 | 11.2% | +0.005 [-0.001, +0.012] | +0.002 [-0.011, +0.015] |
+  | Rain measured during the match (look-ahead) | 0.632 | 0.878 | 11.7% | +0.006 [-0.001, +0.014] | -0.005 [-0.029, +0.018] |
+
+  The forecast version quotes fewer draws when the forecast is dry and more when it is wet:
+
+  | Forecast wet hours (mean) | Tests | Drawn | No weather | Forecast |
+  |---|---|---|---|---|
+  | 0-1 | 48 | 8.3% | 11.5% | 8.8% |
+  | 1-2.5 | 25 | 8.0% | 11.0% | 8.9% |
+  | 2.5-4.5 | 41 | 14.6% | 13.3% | 12.2% |
+  | over 4.5 | 39 | 12.8% | 12.1% | 14.7% |
+
+  10 of the 17 draws in the backtest went 350 overs or more, so they lost little time. A weather input
+  cannot find those.
 * **Declarations.** A logistic model on over-end states of the first three innings: runs or lead, wickets, overs
   left and, in the third innings, the runs per over the target would ask.
 * **Follow-on.** A logistic model on the lead, the overs the bowlers have just bowled and the time left.
@@ -369,7 +415,7 @@ Pre-match win probability of the side batting first, in fifths:
 
 * **The home edge is too large on held-out matches.** Home sides were quoted 54.1% to win and won 51.7% of 151 walk-forward Tests. The edge is one fixed term fitted over 14 years of data; the raw edge has fallen since 2023. A walk on the edge and a scale on it were tested and did not help beyond noise (section 13).
 * **Draws are underpriced against the market on recent Tests.** On 36 priced Tests (2025-26) the model quoted draws at 9.4%, the market at 15.7%; 19.4% were drawn. Over all 153 walk-forward Tests the model's draw rate matches the outcome (section 11).
-* **No weather input.** Overs available come from each host country's history, not from a forecast for the match.
+* **Weather is in, but not shown to improve prices.** Measured rain separates draws from results; the forecast carries part of that. On 153 held-out Tests the build with the forecast is within noise of the build without weather, and 10 of the 17 draws went 350 overs or more, so they lost little time to rain.
 * **The backtest knew the XIs.** Walk-forward forecasts use the XIs that played. Published forecasts before the toss use the announced squad or the last XI, so they carry selection error the backtest did not.
 * **Not shown to beat the market or Elo.** The model is behind a results-only Elo on held-out Tests (not a clear difference) and level with the market within very wide intervals.
 * Afghanistan is missing from the data. Associates play few matches and lean on their priors.

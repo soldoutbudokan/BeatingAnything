@@ -1,0 +1,265 @@
+{
+ "what": "Tests of the weather input to the Test model (models/intl/weather): the walk-forward of the overs-available curves (time-only draw chance; differences are log loss, negative is better) and the simulator backtest with the curves in place of the host country's.",
+ "model": {
+  "tests": 832,
+  "since": "2001-01-01",
+  "bandwidth": 0.3,
+  "forecast_max_lead_days": 8.0,
+  "wet_hours": [
+   0,
+   5,
+   10,
+   15,
+   22
+  ],
+  "median_overs": [
+   431,
+   421,
+   370,
+   342,
+   311
+  ],
+  "p_under_350": [
+   0.028,
+   0.092,
+   0.365,
+   0.612,
+   0.781
+  ]
+ },
+ "forecast_skill": {
+  "pairs": 1785,
+  "from": "2021-01-03",
+  "to": "2025-08-11",
+  "spearman": 0.428,
+  "dry_forecast_days": 607,
+  "dry_forecast_wet_share": 0.026,
+  "wet_forecast_days": 89,
+  "wet_forecast_wet_share": 0.416,
+  "wet_forecast_mean_wet_hours": 1.79
+ },
+ "walk_forward": {
+  "years": [
+   2015,
+   2026
+  ],
+  "tests": 480,
+  "draws": 66,
+  "forecast_tests": 238,
+  "forecast_draws": 31,
+  "compare": {
+   "C1_vs_M0": {
+    "n": 480,
+    "draws": 66,
+    "d_ll": 0.0964,
+    "d_ll_lo": 0.0409,
+    "d_ll_hi": 0.1575,
+    "d_draw": -0.0149,
+    "d_draw_lo": -0.0357,
+    "d_draw_hi": 0.0061
+   },
+   "C2_vs_M0": {
+    "n": 480,
+    "draws": 66,
+    "d_ll": 0.0737,
+    "d_ll_lo": 0.0267,
+    "d_ll_hi": 0.1285,
+    "d_draw": 0.0015,
+    "d_draw_lo": -0.0072,
+    "d_draw_hi": 0.01
+   },
+   "C3_vs_C2": {
+    "n": 238,
+    "draws": 31,
+    "d_ll": 0.0021,
+    "d_ll_lo": -0.0315,
+    "d_ll_hi": 0.0371,
+    "d_draw": -0.0025,
+    "d_draw_lo": -0.0178,
+    "d_draw_hi": 0.0136
+   },
+   "C3_vs_M0": {
+    "n": 238,
+    "draws": 31,
+    "d_ll": 0.0493,
+    "d_ll_lo": 0.006,
+    "d_ll_hi": 0.096,
+    "d_draw": -0.0005,
+    "d_draw_lo": -0.0133,
+    "d_draw_hi": 0.0117
+   }
+  },
+  "auc": {
+   "country_curve": 0.523,
+   "climatology": 0.525,
+   "observed": 0.644
+  },
+  "auc_forecast_tests": {
+   "country_curve": 0.565,
+   "climatology": 0.51,
+   "forecast": 0.542,
+   "observed": 0.602
+  },
+  "by_observed_wet_hours": [
+   {
+    "wet_hours": "0",
+    "n": 189,
+    "drawn": 0.122,
+    "country_curve": 0.214,
+    "observed_rain": 0.169
+   },
+   {
+    "wet_hours": "0-2",
+    "n": 78,
+    "drawn": 0.077,
+    "country_curve": 0.196,
+    "observed_rain": 0.159
+   },
+   {
+    "wet_hours": "2-5",
+    "n": 61,
+    "drawn": 0.082,
+    "country_curve": 0.212,
+    "observed_rain": 0.179
+   },
+   {
+    "wet_hours": "5-10",
+    "n": 58,
+    "drawn": 0.172,
+    "country_curve": 0.205,
+    "observed_rain": 0.295
+   },
+   {
+    "wet_hours": "10-15",
+    "n": 27,
+    "drawn": 0.259,
+    "country_curve": 0.198,
+    "observed_rain": 0.429
+   },
+   {
+    "wet_hours": "over 15",
+    "n": 15,
+    "drawn": 0.467,
+    "country_curve": 0.213,
+    "observed_rain": 0.609
+   }
+  ]
+ },
+ "simulator": {
+  "tests": 153,
+  "decided": 136,
+  "drawn": 0.1111,
+  "runs": {
+   "no_weather": {
+    "ll2": 0.626,
+    "ll3": 0.883,
+    "draw_ll": 0.3258,
+    "draw_said": 0.1204,
+    "draw_auc": 0.708,
+    "overs_sim": 285.8
+   },
+   "climatology": {
+    "ll2": 0.6316,
+    "ll3": 0.8797,
+    "draw_ll": 0.3177,
+    "draw_said": 0.1172,
+    "draw_auc": 0.724,
+    "overs_sim": 286.7,
+    "d_ll2": [
+     0.0056,
+     0.0,
+     0.0116
+    ],
+    "d_ll3": [
+     -0.0032,
+     -0.0204,
+     0.0129
+    ],
+    "d_draw_ll": [
+     -0.0081,
+     -0.0247,
+     0.0073
+    ]
+   },
+   "forecast": {
+    "ll2": 0.6313,
+    "ll3": 0.8851,
+    "draw_ll": 0.3234,
+    "draw_said": 0.1123,
+    "draw_auc": 0.72,
+    "overs_sim": 287.1,
+    "d_ll2": [
+     0.0053,
+     -0.0009,
+     0.0121
+    ],
+    "d_ll3": [
+     0.0021,
+     -0.0109,
+     0.0155
+    ],
+    "d_draw_ll": [
+     -0.0024,
+     -0.0141,
+     0.0098
+    ]
+   },
+   "observed": {
+    "ll2": 0.632,
+    "ll3": 0.8776,
+    "draw_ll": 0.3152,
+    "draw_said": 0.1165,
+    "draw_auc": 0.722,
+    "overs_sim": 286.9,
+    "d_ll2": [
+     0.006,
+     -0.0014,
+     0.0139
+    ],
+    "d_ll3": [
+     -0.0054,
+     -0.0295,
+     0.0175
+    ],
+    "d_draw_ll": [
+     -0.0106,
+     -0.0336,
+     0.0111
+    ]
+   }
+  },
+  "overs_real": 283.8,
+  "draws": 17,
+  "draws_350_overs_or_more": 10,
+  "by_forecast_wet_hours": [
+   {
+    "wet_hours": "0-1",
+    "n": 48,
+    "drawn": 0.083,
+    "no_weather": 0.115,
+    "forecast": 0.088
+   },
+   {
+    "wet_hours": "1-2.5",
+    "n": 25,
+    "drawn": 0.08,
+    "no_weather": 0.11,
+    "forecast": 0.089
+   },
+   {
+    "wet_hours": "2.5-4.5",
+    "n": 41,
+    "drawn": 0.146,
+    "no_weather": 0.133,
+    "forecast": 0.122
+   },
+   {
+    "wet_hours": "over 4.5",
+    "n": 39,
+    "drawn": 0.128,
+    "no_weather": 0.121,
+    "forecast": 0.147
+   }
+  ]
+ }
+}

@@ -276,12 +276,12 @@ def weather_text():
   |---|---|---|---|---|
 {byf}
 
-  {S['draws_350_overs_or_more']} of the {S['draws']} draws in the backtest went {350} overs or more: flat-pitch draws that rain did not cause and
-  that no weather input can find.
+  {S['draws_350_overs_or_more']} of the {S['draws']} draws in the backtest went {350} overs or more, so they lost little time. A weather input
+  cannot find those.
 """
     weak = (f"* **Weather is in, but not shown to improve prices.** Measured rain separates draws from results; the forecast "
             f"carries part of that. On {S['tests']} held-out Tests the build with the forecast is within noise of the build "
-            f"without weather, and {S['draws_350_overs_or_more']} of the {S['draws']} draws were full-length matches that rain did not cause.")
+            f"without weather, and {S['draws_350_overs_or_more']} of the {S['draws']} draws went 350 overs or more, so they lost little time to rain.")
     return head, sec, weak
 
 

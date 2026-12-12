@@ -149,13 +149,29 @@ It is not shown to be better or worse than Elo. Against the closing consensus pr
 Stream 10 put these into the published Test build. The ODI build is unchanged. Details and the rebuild commands are
 in `reports/cricket-test-integration-2026-12-12.md`.
 
+## Weather (December 12)
+
+The owner asked for weather in the model. The published Test build now takes the time available from the rain at
+the ground: the NOAA GFS forecast within 8 days, the ground's rain record otherwise (`models/intl/weather/`).
+
+| Test | Result |
+|---|---|
+| Rain measured during the match against the host-country curve, 480 Tests | Draw AUC 0.64 against 0.52; draw log loss -0.015 [-0.036, +0.006] |
+| Forecast against rain record, 238 Tests since 2021 | Draw log loss -0.003 [-0.018, +0.014] |
+| Simulator with the forecast against no weather, 153 held-out Tests | Two-way +0.005 [-0.001, +0.012]; three-way +0.002 [-0.011, +0.015] |
+
+Rain explains draws; the forecast is weak evidence of rain; no test shows a better price. 10 of the 17 backtest
+draws went 350 overs or more, which weather cannot find. Details: `reports/cricket-test-weather-2026-12-12.md` and
+`reports/cricket-test-weather-forecasts-2026-12-12.md`.
+
 ## Open items for the owner
 
 * Free price history is short: OddsPapi starts January 2026, prediction markets list few Tests. A paid archive
   (The Odds API from 2020, or Betfair's historical data) would give several hundred priced Tests. About 300 priced
   Tests are needed to detect a 0.05 log-loss difference from the market; 44 detect only about 0.13.
-* Weather: Open-Meteo hosts are allowed, but the shared free quota ran out during stream 4. A weather source with its
-  own quota (or a paid Open-Meteo key) is needed before rain can enter the model.
+* Weather is in, from NOAA's public archives (no key). Hourly observations there stop on 24 August 2025;
+  www.ncei.noaa.gov would extend them and is not on the allowed hosts. The first scheduled run on GitHub with the
+  forecast should be checked.
 * Home edge: on held-out matches the model gives the home side 54.1% and home sides won 51.7% of 151 Tests with a
   home side. Stream 7's fixes did not clear the noise. It needs more matches or a better idea.
 * Draws: on the 36 Tests with a closing consensus price the model gave draws 9.4%, the market 15.7%, and 19.4% were

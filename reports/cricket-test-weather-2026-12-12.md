@@ -1,6 +1,142 @@
-# Test cricket: observed weather and the time-lost model (stream W1)
+# Test cricket: weather in the model
 
-December 12, 2026.
+December 12, 2026. Two parts: the lead's review and the model that is published (this section), then stream W1's
+report on the observed data and its first model (from "Declared tests" on). The forecast archive and the live
+forecast are in `reports/cricket-test-weather-forecasts-2026-12-12.md`.
+
+## What is published, and what the tests say
+
+The published Test build now takes the time available from the weather at the ground. Within 8 days of a
+day's play it uses the NOAA GFS forecast; further out it uses the ground's rain record for that half-month.
+`INTL_TEST_WEATHER=0` gives the build without weather.
+
+* **Measured rain sorts draws from results.** On 480 Tests (2015 to 2026) the time-only draw chance has AUC
+  0.64 with the rain measured during the match, 0.52 with the host-country curve.
+* **The forecast carries part of that, weakly.** Up to six days ahead, a day forecast dry had a wet hour 3% of
+  the time; a day forecast wet (over 5 mm in playing hours) 42% of the time.
+* **No test shows a better price.** On 153 held-out Tests the build with the forecast is within noise of the
+  build without weather: two-way +0.005 [-0.001, +0.012], three-way +0.002 [-0.011, +0.015].
+* **Two-way is slightly worse in every weather run** (+0.005 to +0.006, intervals touching zero). The cause is not
+  found: the favourite's mean two-way chance is the same with and without weather (71.0%).
+* **10 of the 17 draws in the backtest went 350 overs or more.** They lost little time, so no weather input finds them.
+
+## Why a second model
+
+W1's model takes a fixed 8 overs off for every wet playing hour. With the match's own measured rain it scored
++0.022 (SE 0.047) on overs log-likelihood against the host-country curve, and W1 concluded that rain does not help.
+The raw data says otherwise:
+
+| Wet playing hours, measured | Tests | Drawn | Time-only draw chance, country curve | With measured rain |
+|---|---|---|---|---|
+| 0 | 189 | 12% | 21% | 17% |
+| 0-2 | 78 | 8% | 20% | 16% |
+| 2-5 | 61 | 8% | 21% | 18% |
+| 5-10 | 58 | 17% | 20% | 30% |
+| 10-15 | 27 | 26% | 20% | 43% |
+| over 15 | 15 | 47% | 21% | 61% |
+
+(Tests from 2015 with weather on four or more days. The time-only chance runs high for every model; the
+simulator sets the level.) A point prediction is punished whenever the station and the ground disagree, rain falls
+in a break, or time is made up. The second model (`models/intl/weather/cond.py`) fixes no rate:
+
+* **Curves.** The overs available given W5 (wet playing hours over the five days) are a Kaplan-Meier curve of the
+  832 Tests since 2001 with weather, weighted by a Gaussian kernel in log(1 + W5). A dry match has a median of
+  431 overs; 10 wet hours, 370; 15 wet hours, 342.
+* **Bandwidth.** Chosen on Tests before 2015 only, by leave-one-year-out log loss of the time-only draw chance
+  (0.2 and 0.3 tie; wider is worse). Where Tests are sparse the kernel widens until it rests on 25 Tests.
+* **Forecast days.** Each day's wet hours are drawn from what was measured on past Test days with a similar forecast:
+  1,785 forecast-observation pairs (2021 to 2025-08), by lead time (under 3.5, 3.5 to 6, 6 to 8 days) and
+  forecast rain in playing hours (five bins). Past 8 days the forecast is not used.
+* **Other days.** Drawn from the ground's half-month rain record as a two-state Markov chain (W1's climatology).
+
+## Tests of the second model
+
+Declared before the runs: the same walk-forward as W1 (each year scored with curves from Tests before it, the rain
+record from weather before it), scored on the overs log-likelihood and on the log loss of the time-only draw chance
+against the published host-country curve. The forecast table uses pairs from before the year for 2023 on; for 2021
+and 2022 it uses the other years (there are no earlier pairs).
+
+| Comparison | Tests | Draws | Overs log-likelihood | Draw log loss |
+|---|---|---|---|---|
+| Measured rain (look-ahead) against country curve | 480 | 66 | +0.096 [+0.041, +0.158] | -0.015 [-0.036, +0.006] |
+| Rain record against country curve | 480 | 66 | +0.074 [+0.027, +0.129] | +0.002 [-0.007, +0.010] |
+| Forecast (24 h before) against rain record | 238 | 31 | +0.002 [-0.032, +0.037] | -0.003 [-0.018, +0.014] |
+| Forecast against country curve | 238 | 31 | +0.049 [+0.006, +0.096] | -0.001 [-0.013, +0.012] |
+
+Higher overs log-likelihood is better; lower draw log loss is better. The overs likelihood improves clearly. The
+draw log loss does not: measured rain is -0.029 [-0.058, -0.002] against the rain record on 2015 to 2020 and
+-0.003 [-0.025, +0.019] on 2021 to 2026.
+
+Simulator, adopted build, eight folds, 153 held-out Tests (136 decided, 11.1% drawn). Differences are
+against the build without weather, 95% paired bootstrap.
+
+| Time available from | Two-way | Three-way | Draw log loss | Draws quoted | Draw AUC | Two-way diff | Three-way diff | Draw diff |
+|---|---|---|---|---|---|---|---|---|
+| Host-country curve (no weather) | 0.626 | 0.883 | 0.326 | 12.0% | 0.71 |  |  |  |
+| Rain record (`wxc_clim`) | 0.632 | 0.880 | 0.318 | 11.7% | 0.72 | +0.006 [+0.000, +0.012] | -0.003 [-0.020, +0.013] | -0.008 [-0.025, +0.007] |
+| Forecast 24 h before (`wxc_fc`, published method) | 0.631 | 0.885 | 0.323 | 11.2% | 0.72 | +0.005 [-0.001, +0.012] | +0.002 [-0.011, +0.015] | -0.002 [-0.014, +0.010] |
+| Measured rain, look-ahead (`wxc_obs`) | 0.632 | 0.878 | 0.315 | 11.7% | 0.72 | +0.006 [-0.001, +0.014] | -0.005 [-0.029, +0.018] | -0.011 [-0.034, +0.011] |
+
+Draw price by how wet the forecast was:
+
+| Forecast wet hours (mean of draws) | Tests | Drawn | No weather | Forecast |
+|---|---|---|---|---|
+| 0-1 | 48 | 8.3% | 11.5% | 8.8% |
+| 1-2.5 | 25 | 8.0% | 11.0% | 8.9% |
+| 2.5-4.5 | 41 | 14.6% | 13.3% | 12.2% |
+| over 4.5 | 39 | 12.8% | 12.1% | 14.7% |
+
+Against the market (36 Tests with a three-way closing consensus, 2025-26): three-way 1.064 without weather, 1.087
+with the forecast; the market 1.041. At 24 hours: 0.929, 0.958 and 0.966. On the 41 Tests with any closing draw
+price, 17.1% were drawn; the market (median of sources) quoted 15.4%, the build without weather 9.5%, the rain
+record 9.8% and the forecast 8.5%. So weather does not close the draw gap to the market on these Tests. The sample
+is too small to call.
+
+## Tried and dropped
+
+* **Extra kernel weight on same-country Tests** (3x): draw log loss -0.014 against -0.015 without. No gain.
+* **A power per host country on the pooled curves** (`fit_theta`): -0.012. No gain; the option stays in the code, off.
+* **W1's fixed-rate model**: kept in `timelost.py` with hooks `clim_fixed` and `observed_fixed` so its numbers below
+  can be rebuilt.
+
+## Fixture prices with weather (built 12 December, 16:06 UTC)
+
+| Date | Match | Without weather (published this morning; A / B / draw) | With weather | Weather used |
+|---|---|---|---|---|
+| 17 Dec | South Africa v England, Wanderers | 49.0 / 44.4 / 6.6 | 47.9 / 45.5 / 6.5 | Forecast for four days, rain record for the fifth; 3.2 wet hours expected |
+| 17 Dec | Australia v New Zealand, Adelaide | 53.8 / 35.9 / 10.2 | 55.2 / 37.6 / 7.1 | Forecast for four days; 1.5 wet hours |
+| 26 Dec | Australia v New Zealand, MCG | 55.7 / 36.6 / 7.7 | 54.5 / 38.4 / 6.9 | Rain record; 1.8 wet hours |
+| 26 Dec | South Africa v England, Centurion | 47.5 / 46.2 / 6.1 | 48.1 / 45.2 / 6.5 | Rain record; 3.2 wet hours |
+
+Outside England the rain record says less time is lost than the host-country curve does, so draws fall by up to
+four points (Mirpur in February: 11.6% to 7.5%). For English summer Tests they rise by up to two points.
+
+## Not done
+
+* Rain's effect on runs and wickets (beyond time lost) is not tested.
+* Hourly observations end on 24 August 2025 in the public buckets, so the forecast table and the measured-rain
+  tests stop there.
+* The fallback forecast source (Open-Meteo) cannot be reached from the build machine and is untested end to end.
+* The schedule job has not yet run on GitHub with the forecast; the first run should be checked.
+
+## Rebuild
+
+```
+python -m models.intl.weather.cond tune                # bandwidth, Tests before 2015
+python -m models.intl.weather.walkforward cond         # walk-forward of the curves
+for k in clim:clim fc:forecast obs:observed; do UNC_VARIANT=adopted python -m models.intl.backtest sim adopted \
+  --name wxc_${k%%:*} --edit models.intl.uncertainty.sizing:edit_lofo --job-edit models.intl.weather.hooks:${k##*:}; done
+python -m models.intl.weather.cond static              # live tables
+python -m models.intl.weather.snapshot                 # static/weather/results_test.json
+python -m models.intl.method test                      # method page
+python -m models.intl.schedule test                    # fixture prices with weather
+```
+
+---
+
+# Stream W1: observed weather and the first (fixed-rate) model
+
+The rest of this file is W1's report. Its bottom line, that rain does not help, applies to its fixed-rate model.
 
 ## Declared tests (written before any of them was run)
 
