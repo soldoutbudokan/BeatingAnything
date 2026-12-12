@@ -1,0 +1,79 @@
+country,bin,w,count
+Australia,0,0.082,57393
+Australia,1,0.329,10772
+Australia,2,0.798,7044
+Australia,3,1.308,8185
+Australia,4,1.927,4147
+Australia,5,2.858,2037
+Bangladesh,0,0.081,39871
+Bangladesh,1,0.541,3274
+Bangladesh,2,0.907,3633
+Bangladesh,3,1.388,5389
+Bangladesh,4,1.885,4158
+Bangladesh,5,3.995,4731
+England,0,0.285,37322
+England,1,1.116,12615
+England,2,2.199,10907
+England,3,3.48,13007
+England,4,5.082,4332
+England,5,6.54,489
+India,0,0.183,25646
+India,1,0.922,6303
+India,2,1.39,6139
+India,3,2.098,10383
+India,4,2.925,7555
+India,5,4.522,6608
+Ireland,0,0.547,6665
+Ireland,1,1.981,3248
+Ireland,2,3.076,3314
+Ireland,3,4.513,3311
+Ireland,4,5.797,887
+Ireland,5,7.01,96
+New Zealand,0,0.146,22975
+New Zealand,1,0.501,6115
+New Zealand,2,1.208,3784
+New Zealand,3,1.59,4290
+New Zealand,4,2.529,2187
+New Zealand,5,4.242,754
+Pakistan,0,0.046,31319
+Pakistan,1,0.606,623
+Pakistan,2,0.923,1035
+Pakistan,3,1.418,1358
+Pakistan,4,2.068,1017
+Pakistan,5,2.476,854
+South Africa,0,0.116,10196
+South Africa,1,0.385,5281
+South Africa,2,0.751,3846
+South Africa,3,1.274,4812
+South Africa,4,1.987,2531
+South Africa,5,2.95,835
+Sri Lanka,0,0.129,15715
+Sri Lanka,1,0.799,3862
+Sri Lanka,2,1.225,3190
+Sri Lanka,3,1.691,4411
+Sri Lanka,4,2.348,3087
+Sri Lanka,5,3.362,2162
+United Arab Emirates,0,0.026,13908
+United Arab Emirates,1,0.798,264
+United Arab Emirates,2,1.31,194
+United Arab Emirates,3,2.256,161
+United Arab Emirates,4,2.903,102
+United Arab Emirates,5,3.165,52
+West Indies,0,0.22,28883
+West Indies,1,0.605,10331
+West Indies,2,0.99,9060
+West Indies,3,1.631,10139
+West Indies,4,2.705,5193
+West Indies,5,4.064,2574
+Zimbabwe,0,0.648,907
+Zimbabwe,1,1.001,288
+Zimbabwe,2,1.491,442
+Zimbabwe,3,1.782,646
+Zimbabwe,4,2.387,499
+Zimbabwe,5,2.601,177
+_pooled,0,0.145,290800
+_pooled,1,0.746,62976
+_pooled,2,1.404,52588
+_pooled,3,2.126,66092
+_pooled,4,2.817,35695
+_pooled,5,3.959,21369

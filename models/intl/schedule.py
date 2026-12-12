@@ -5,10 +5,15 @@ a lineup (the announced XI once ESPN has it; before that the side's most recent 
 with anyone left out of the announced squad replaced by a squad member for the same role) and simulated with the same engine the browser runs. Needs only the published exports (teams.json,
 venues.json, ids.json, sim_params.json), so it can run on a schedule without the model data.
 
+Tests: the overs available come from the weather at the ground (models/intl/weather/fixture.py): forecast days
+from models.intl.weather.live when the first day is within 16 days, the ground's climatology otherwise; each
+fixture records what was used under "weather". INTL_TEST_WEATHER=0 turns this off (host country curve).
+
 Usage: python -m models.intl.schedule [odi] [test] [--days 300] [--no-sim] [--no-squads] [--out DIR]
 """
 # %% imports
 import json
+import os
 import re
 import sys
 import time
@@ -541,6 +546,13 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
         opts = {"venue": r["venue"], "country": country if r["env_known"] else "_default", "home": r["home"],
                 "batFirst": (r.get("toss") or {}).get("bat_first")}
         seed = int(fx["id"]) % 1000003 + 1 if str(fx["id"]).isdigit() else 1   # one seed for a fixture and its variants
+        if key == "test" and os.environ.get("INTL_TEST_WEATHER", "1") != "0":
+            # overs available from the weather at the ground: forecast days when near, climatology otherwise
+            from models.intl.weather.fixture import for_fixture
+            days_ahead = ahead.total_seconds() / 86400 if ahead is not None else None
+            q, r["weather"] = for_fixture(vid, country, fx["date"], days_ahead, seed)
+            if q:
+                opts["availQ"] = q
         A, B = spec(r["lineups"]["A"], a), spec(r["lineups"]["B"], b)
         jobs.append({"id": fx["id"], "A": A, "B": B, "n": SIMS[key], "seed": seed, "opts": opts})
         for side, name in (("A", a), ("B", b)):   # a close selection call: the runner-up's XI as well, at half the sims
