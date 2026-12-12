@@ -97,3 +97,15 @@ def stack(base, note, **lam):
 VARIANTS.update({
     "hl8_ha": stack("hl8", "hl8 + home edge on a yearly random walk (rw_ha 1000) in place of the single edge", rw_ha=1000.0),
 })
+VARIANTS.update({   # C1 failed the screen, so C2 and C3 stack on hl8 directly
+    "hl8_hub": stack("hl8", "hl8 + Huber host-season walk (knee 0.05 on each class logit)", huber_cs=0.05),
+    "hl8_st": stack("hl8", "hl8 + named steps from breaks_test.json: England batting from 2022-06-02 (ridge 3), "
+                    "Pakistan pitches from 2024-10-15 (all balls and spin, ridge 5)", step_H15=3.0, step_H13=5.0),
+    "hl8_ha10k": stack("hl8", "hl8 + home edge walk, stiffer (rw_ha 10000)", rw_ha=10000.0),
+})
+VARIANTS.update({   # at the hl8 solution host-season steps have median 0.002, 90th percentile 0.007: a 0.05 knee never bites
+    "hl8_hub5": stack("hl8", "hl8 + Huber host-season walk, knee 0.005 (about the 85th percentile of fitted steps)", huber_cs=0.005),
+})
+VARIANTS.update({   # C4, last: team x year walk on batting and bowling (stream 7 does the same outside the fit)
+    "hl8_ts": stack("hl8", "hl8 + team x year walk on batting and bowling (first year ridge 30, walk 3000)", ts=30.0, rw_ts=3000.0),
+})

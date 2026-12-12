@@ -96,7 +96,60 @@ slope 1.050, R2 0.587, home error −0.085, team RMS 0.183, win_ll 0.4660, ball 
 
 ## C. Breaks
 
-(pending)
+Each term is switched on by a penalty key; with the key absent the design, objective, gradient and Hessian are
+bit-identical to today's (checked on fold h2026a at the cached baseline solution), and the ratings and
+simulator parameters rebuilt from the cached baseline fit are identical key for key. Each term also reaches the
+simulator through `ratings.py` at the forecast date:
+
+| Term | Key(s) | Fit (`models/intl/fit.py`) | Simulator parameters (`models/intl/ratings.py`) |
+|---|---|---|---|
+| Home edge by year | `rw_ha` | block `ha_y` (edge, edge_spin per calendar year) replaces `ha`; random walk with penalty `rw_ha`, first year on `l0` | `ha` = last fitted year (a new year inherits it) |
+| Huber walk | `huber_cs` (knee), `huber_ts` | `RWFitter`: quadratic up to the knee, linear beyond; Hessian diagonal uses the secant beyond the knee | nothing new (the season terms already project) |
+| Named steps | `step_<id>` (its ridge) | read from `breaks_test.json`: scope `team: X batting/bowling` gives one column on that side's balls from the date; `host: X` gives two (all balls, spin balls) in that country | team steps go into every current player of the team and into `team_prior`; host steps into `env[country]` |
+| Team x year walk | `ts` (first-year ridge), `rw_ts`, optional `huber_ts` | blocks `ts_bat`, `ts_bowl`, labels `team|year`, walk within a team | last fitted year, into players and `team_prior` like the steps |
+| Player recent shift | `bat_recent`, `bowl_recent`, `recent_yrs` | one column per player on balls within `recent_yrs` of the cut-off; window start stored in the fit's `idx` | added to the player's projected vector |
+
+Rule-change and ball-change steps were not added: every one failed in the breaks report.
+
+### C1. Home edge on a yearly random walk
+
+Declared: `hl8` plus `rw_ha` 1000 (prior step SD about 0.03 per year on each class logit, the size of the
+year-to-year moves in the breaks report), screen folds, same bar.
+
+| Variant | gap MSE | Δ vs baseline (SE) | slope | R2 | home | team RMS | win_ll | ball ll | Δ ball (SE) | Screen |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hl8_ha | 0.18972 | +0.0035 (0.0100) | 1.030 | 0.575 | −0.079 | 0.187 | 0.4638 | 1.07631 | −0.00010 (0.00030) | fail |
+
+* Fails, and is worse than `hl8` alone on every screen measure except the home error, which barely moves
+  (−0.084 to −0.079).
+* The walk does follow the data: in the f2023 fit the wicket-class edge goes from about −0.03 in 2001-10 to −0.09
+  in 2018-19 and back to −0.05 by 2023. But the last label is a part year (the first half of 2023 in that fold)
+  on a dozen Tests, and its scoring-class edge jumps (+0.10 on singles). The forecast inherits that noise.
+* The held-out home error is a forecasting problem: home sides did worse after each cut-off than in the
+  years before it. A walk only helps once the fall is in the training data, and then it chases noise in the
+  last year. Shrinking the edge itself (stream 7's `opts.homeScale`) is the more direct tool.
+
+### C2. Huber penalty on the host-season walk
+
+Declared first: `hl8` plus `huber_cs` 0.05 (the middle of the 0.02-0.1 range in the breaks report).
+
+That knee never bites. At the hl8 solution the fitted host-season steps have median 0.002, 90th percentile
+0.007 and maximum 0.038 on the class logits (penalty 3000 keeps them small; the 0.2-0.7 moves in the breaks
+report are in runs per dismissal, not per-class logits). With every step inside the knee, the Huber objective
+equals the quadratic one at that point, and the f2023 fit stopped after 2 iterations with an unchanged loss. The
+other two folds just ran hl8 on for more iterations (218 and 271). That run doubles as a convergence check:
+gap MSE moved by 0.00008 and per-ball loss by 0.00001, so the 300-iteration cap does not drive any result here.
+
+Second declaration: knee 0.005, about the 85th percentile of fitted steps.
+
+| Variant | gap MSE | Δ vs baseline (SE) | slope | R2 | home | team RMS | win_ll | ball ll | Δ ball (SE) | Screen |
+|---|---|---|---|---|---|---|---|---|---|---|
+| hl8_hub (knee 0.05) | 0.18393 | −0.0023 (0.0018) | 1.050 | 0.592 | −0.084 | 0.183 | 0.4615 | 1.07606 | −0.00034 (0.00011) | = hl8 |
+| hl8_hub5 (knee 0.005) | 0.18650 | +0.0003 (0.0020) | 1.051 | 0.587 | −0.086 | 0.186 | 0.4615 | 1.07638 | −0.00003 (0.00036) | fail |
+
+* With a knee that bites, Huber loses the whole gain of hl8 on the screen and on per-ball loss. Letting seasons
+  jump means the forecast for the next season inherits each one-off jump (the risk the breaks report named:
+  the soft-Dukes summer, single flat series). The heavy tails are real in sample but do not carry forward.
 
 ## D. Tuning on outcomes
 
