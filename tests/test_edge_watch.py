@@ -110,5 +110,32 @@ class Boosts(unittest.TestCase):
         self.assertGreater(out["ev"], 0.02)
 
 
+class Alerts(unittest.TestCase):
+    def test_default_threshold_is_five_percent(self):
+        self.assertEqual(W.MIN_EV, 0.05)
+
+    def test_alert_names_everything_needed_to_act(self):
+        hit = dict(book="proline", game="Buffalo Sabres @ Ottawa Senators", start="2026-12-15T00:10:00+00:00", leg="Ottawa Senators",
+                   price=dec(-130), fair=0.6, ev=round(dec(-130) * 0.6 - 1, 4), method="multiplicative (fanduel)")
+        title, body = W.alert_text(hit)
+        self.assertIn("PROLINE+", title)
+        self.assertIn("Ottawa Senators", title)
+        self.assertIn("+6.2%", title)
+        self.assertIn("Buffalo Sabres @ Ottawa Senators", body)
+        self.assertIn("Mon Dec 14, 7:10 PM ET", body)
+        self.assertIn("Offered -130", body)
+        self.assertIn("fair -150", body)
+        self.assertIn("multiplicative (fanduel)", body)
+
+    def test_fair_for_reports_method_and_book(self):
+        rows, _ = W.kambi_rows(EV_, [dict(criterion=dict(label="Moneyline"), outcomes=[outcome("OT_ONE", 1700), outcome("OT_TWO", 2250)])])
+        fd = [dict(r, book="fanduel", price=p) for r, p in zip(rows, (dec(-154), dec(128)))]
+        pin = [dict(r, book="pinnacle", price=p) for r, p in zip(rows, (dec(-150), dec(136)))]
+        f = W.fair_for(rows[0], {"fanduel": C.index_rows(fd), "pinnacle": C.index_rows(pin)})
+        self.assertEqual(f["ref_book"], "fanduel")
+        self.assertEqual(f["method"], "multiplicative")
+        self.assertEqual(f["fair"], f["by_book"]["fanduel"]["methods"]["multiplicative"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,7 @@ These were not re-tested from the cloud on December 14: this session's network b
 - **Not GitHub Actions:** free for this public repo, but it can only reach Pinnacle and FanDuel NJ from US addresses, and its scheduler drops most slots (the hourly power-rankings job ran 3 times on December 13 despite a 10-minute cron).
 - **How often:** every 5 minutes. One cycle is about 1 Pinnacle call per league, 1 FanDuel page plus 1 call per game, and the same for Kambi: roughly 30 to 60 requests a cycle at NHL/NBA/NFL volume, with pauses.
 - **Fair price:** worst case of multiplicative, additive, power and Shin, per reference book, then the lower of FanDuel and Pinnacle (`--rule min`; `fanduel` or `pinnacle` to use one).
-- **Alerts:** [ntfy](https://ntfy.sh) push to a private topic (free app on iOS and Android). Each edge alerts once a day unless its EV rises by a point.
+- **Alerts:** phone pings only, no website. [ntfy](https://ntfy.sh) pushes to a private topic (free app on iOS and Android) for any edge of 5% or more (`--min-ev` or `EDGE_MIN_EV` to change it). Each ping gives the book, selection, game and start time (Toronto), offered vs fair odds, the edge, and the devig method and reference book that set the fair price. Each edge pings once a day unless it rises by a point.
 - **Agent hand-off:** boosts whose legs share a game, and Kambi-tagged boosts not yet mapped to markets, go to `data/live/edge-watch/needs_agent.jsonl`. Everything else is priced by code.
 - **Boosts the code can't read:** list them in `config/edge-watch-boosts.json` (example in `edge-watch-boosts.example.json`).
 

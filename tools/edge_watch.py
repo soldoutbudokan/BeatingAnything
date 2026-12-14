@@ -9,7 +9,9 @@ boosts listed in config/edge-watch-boosts.json or tagged as boosts by Kambi. For
           power and Shin methods, per reference book, then (by default) the minimum across FanDuel and Pinnacle
   EV    = target decimal price x fair - 1
 
-and pushes a phone alert (ntfy) for anything at or above --min-ev that it has not reported in the last 24 hours.
+and pushes a phone alert (ntfy) for anything at or above --min-ev (default 5%) that it has not reported in the last
+24 hours. Each alert names the book, selection, game and start time (Toronto), offered and fair odds, edge and the
+devig method and reference book that set the fair price.
 
 A boost whose legs sit in one game is never priced as independent legs. It goes to the agent queue
 (data/live/edge-watch/needs_agent.jsonl) for a correlated price; that is the only part left for an agent.
@@ -19,7 +21,8 @@ Read-only: never logs in, opts in, places a bet, or touches a betslip.
 Run from the repo root:
   python -m tools.edge_watch --once                        # one cycle, print what it finds
   python -m tools.edge_watch --loop 5                      # every 5 minutes
-  NTFY_TOPIC=<private topic> python -m tools.edge_watch --loop 5 --min-ev 0.0
+  NTFY_TOPIC=<private topic> python -m tools.edge_watch --loop 5            # pings at 5% and up
+  python -m tools.edge_watch --once --min-ev 0.02                              # lower the bar for one run
   FD_REGION=nj python -m tools.edge_watch --once           # cloud-reachable FanDuel twin (US prices, ~99% identical)
 
 Ontario hosts (FanDuel ON, PROLINE+, BetMGM ON) answer only from a Canadian residential connection, with curl_cffi
@@ -44,6 +47,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from tools import collect_pointsbet_live_alternates as C
 
@@ -55,6 +59,9 @@ KAMBI_OPERATOR = os.environ.get("KAMBI_OPERATOR", "")  # PROLINE+'s operator cod
 KAMBI_QS = "lang=en_CA&market=CA&client_id=2&channel_id=1&includeParticipants=true"
 KAMBI_LEAGUES = {"nhl": "ice_hockey/nhl", "nba": "basketball/nba", "nfl": "american_football/nfl", "mlb": "baseball/mlb"}
 NTFY = os.environ.get("NTFY_SERVER", "https://ntfy.sh")
+TORONTO = ZoneInfo("America/Toronto")
+BOOK_NAMES = {"proline": "PROLINE+", "betmgm": "BetMGM", "betmgm_on": "BetMGM"}
+MIN_EV = float(os.environ.get("EDGE_MIN_EV", "0.05"))  # alert at or above this edge; Tirth asked for 5%
 METHODS = ("multiplicative", "additive", "power", "shin")
 
 
@@ -130,13 +137,13 @@ def fair_for(r, refs, rule="min"):
             by_book[book] = dict(fair=round(f, 4), prices=prices, methods={k: round(v, 4) for k, v in by.items()})
     if not by_book:
         return None
-    if rule == "min":
-        fair = min(v["fair"] for v in by_book.values())
-    else:
-        fair = next((v["fair"] for b, v in by_book.items() if b.startswith(rule)), None)
-        if fair is None:
-            return None
-    return dict(fair=fair, by_book=by_book)
+    pool = by_book if rule == "min" else {b: v for b, v in by_book.items() if b.startswith(rule)}
+    if not pool:
+        return None
+    book = min(pool, key=lambda b: pool[b]["fair"])
+    methods = pool[book]["methods"]
+    method = min(methods, key=methods.get)
+    return dict(fair=pool[book]["fair"], ref_book=book, method=method, ref_prices=pool[book]["prices"], by_book=by_book)
 
 
 # %% PROLINE+ via Kambi's public offering API (shape verified on other Kambi books, not yet on OLG)
@@ -252,8 +259,7 @@ def load_boosts(path=BOOSTS_FILE):
 
 def price_boost(b, refs_by_game, find_game):
     """-> dict with fair and EV, or a hand-off record when the legs share a game or cannot be found."""
-    games = []
-    fairs = []
+    games, fairs, methods = [], [], []
     for leg in b["legs"]:
         g = find_game(leg)
         if not g:
@@ -265,13 +271,43 @@ def price_boost(b, refs_by_game, find_game):
         if not f:
             return dict(b, status="unpriced", reason=f"no two-sided reference price for leg {leg}")
         fairs.append(f["fair"])
+        methods.append(f"{f['method']} ({f['ref_book']})")
     if len(set(games)) < len(games):
         return dict(b, status="needs_agent", reason="two or more legs in the same game: needs a correlated (same-game) price")
     fair = math.prod(fairs)
-    return dict(b, status="priced", fair=round(fair, 4), leg_fairs=fairs, ev=round(ev(b["boosted"], fair), 4))
+    method = methods[0] if len(methods) == 1 else "legs multiplied: " + ", ".join(methods)
+    start = next((e.get("start") for e in [b] if e.get("start")), None)
+    return dict(b, status="priced", fair=round(fair, 4), leg_fairs=fairs, ev=round(ev(b["boosted"], fair), 4), method=method, start=start)
 
 
 # %% alerts and state
+def american(d):
+    return f"+{round((d - 1) * 100)}" if d >= 2 else f"{round(-100 / (d - 1))}"
+
+
+def start_local(iso):
+    if not iso:
+        return "start time unknown"
+    t = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(TORONTO)
+    return t.strftime("%a %b %-d, %-I:%M %p ET")
+
+
+def alert_text(h):
+    """(title, body) for one hit: book, selection, game and start, offered vs fair odds, edge and devig method."""
+    book = BOOK_NAMES.get(h.get("book"), h.get("book", ""))
+    pick = h.get("leg") or h.get("note") or "boost"
+    offered = h.get("price", h.get("boosted"))
+    title = f"{h['ev'] * 100:+.1f}% {book}: {pick}"
+    body = "\n".join([
+        f"{h.get('game') or h.get('game_label') or ''} · {start_local(h.get('start'))}".strip(" ·"),
+        f"Offered {american(offered)} ({offered:.2f}) vs fair {american(1 / h['fair'])} ({h['fair'] * 100:.1f}%)",
+        f"Edge {h['ev'] * 100:+.1f}% · devig: worst case, {h.get('method', '')}",
+        "Check the price in the app before betting.",
+    ])
+    return title, body
+
+
+
 def notify(title, body):
     topic = os.environ.get("NTFY_TOPIC")
     if not topic:
@@ -306,7 +342,7 @@ def append(path, rows, t0):
 
 
 # %% one cycle
-def cycle(leagues, min_ev=0.0, min_fair=0.1, rule="min", targets=("proline",), max_days=3, dry=False):
+def cycle(leagues, min_ev=MIN_EV, min_fair=0.1, rule="min", targets=("proline",), max_days=3, dry=False):
     t0 = datetime.now(timezone.utc)
     horizon = t0 + timedelta(days=max_days)
     jobs = {"pinnacle": lambda: C.pinnacle(leagues, t0, horizon, 4), "fanduel": lambda: C.fanduel(leagues, t0, horizon, 4)}
@@ -341,7 +377,8 @@ def cycle(leagues, min_ev=0.0, min_fair=0.1, rule="min", targets=("proline",), m
             f = fair_for(r, refs, rule)
             if f and f["fair"] >= min_fair:
                 edges.append(dict(book=tgt, league=r["league"], game=f"{r['away']} @ {r['home']}", start=r["start"], leg=C.leg_label(r), kind=r["kind"],
-                                  price=r["price"], fair=f["fair"], ev=round(ev(r["price"], f["fair"]), 4), refs=f["by_book"]))
+                                  price=r["price"], fair=f["fair"], ev=round(ev(r["price"], f["fair"]), 4),
+                                  method=f"{f['method']} ({f['ref_book']})", refs=f["by_book"]))
         boosts_out += [dict(b, status="needs_agent", reason="Kambi-tagged boost: map its legs to markets before pricing") for b in t_boosts]
 
     # manually listed boosts, priced against the references keyed by their own events
@@ -365,7 +402,14 @@ def cycle(leagues, min_ev=0.0, min_fair=0.1, rule="min", targets=("proline",), m
                     return k
             return None
 
-        boosts_out += [price_boost(b, refs, find_game) for b in manual]
+        for b in manual:
+            out = price_boost(b, refs, find_game)
+            leg = b["legs"][0]
+            g = find_game(leg)
+            out["game"] = f"{leg['away']} @ {leg['home']}"
+            if g and not out.get("start"):
+                out["start"] = anchor[g]["start"].isoformat()
+            boosts_out.append(out)
 
     hits = sorted([e for e in edges if e["ev"] >= min_ev], key=lambda e: -e["ev"])
     hits += [b for b in boosts_out if b.get("status") == "priced" and b["ev"] >= min_ev]
@@ -376,11 +420,11 @@ def cycle(leagues, min_ev=0.0, min_fair=0.1, rule="min", targets=("proline",), m
         append(OUT / "cycles.jsonl", [dict(status=status, edges=len(edges), hits=len(hits), boosts=len(boosts_out), agent=len(agent))], t0)
         new = fresh(hits, lambda h: f"{h.get('book')}|{h.get('game', h.get('note'))}|{h.get('leg', h.get('boosted'))}", OUT / "state.json", t0)
         for h in new:
-            what = h.get("leg") or h.get("note") or "boost"
-            notify(f"{h['ev'] * 100:+.1f}% {h.get('book', '')} {what}", f"{h.get('game', '')} @ {h.get('price', h.get('boosted'))}, fair {h['fair']:.3f}")
+            notify(*alert_text(h))
     print(f"{t0:%H:%M}Z sources {status}; {len(edges)} priced rows, {len(hits)} at or above {min_ev:+.0%}, {len(agent)} for the agent")
     for h in hits[:15]:
-        print(f"  {h['ev'] * 100:+.1f}%  {h.get('book')}  {h.get('game', '')}  {h.get('leg', h.get('note', ''))} @ {h.get('price', h.get('boosted'))}  fair {h['fair']:.3f}")
+        title, body = alert_text(h)
+        print(f"  {title} | {body.replace(chr(10), ' | ')}")
     return dict(status=status, edges=edges, hits=hits, agent=agent)
 
 
@@ -391,7 +435,7 @@ def main():
     ap.add_argument("--loop", type=float, default=5, help="minutes between cycles (default 5)")
     ap.add_argument("--leagues", default="nhl,nba,nfl", help="comma-separated: " + ",".join(KAMBI_LEAGUES))
     ap.add_argument("--targets", default="proline", help="books to scan for edges: proline, betmgm")
-    ap.add_argument("--min-ev", type=float, default=0.0, help="alert at or above this EV (default 0.0 = anything that clears 0%%)")
+    ap.add_argument("--min-ev", type=float, default=MIN_EV, help="alert at or above this edge (default 0.05 = 5%%; or set EDGE_MIN_EV)")
     ap.add_argument("--min-fair", type=float, default=0.1, help="skip long shots below this fair probability")
     ap.add_argument("--rule", default="min", help="min (most conservative of FanDuel and Pinnacle), fanduel, or pinnacle")
     ap.add_argument("--dry", action="store_true", help="print only; write no files and send no alerts")
