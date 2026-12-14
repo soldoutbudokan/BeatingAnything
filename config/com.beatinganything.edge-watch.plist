@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+Not installed by default. Runs the Ontario edge watcher (tools/edge_watch.py) as one long-lived process that scans every
+5 minutes from this Mac (a Canadian residential connection is required; the Ontario hosts refuse cloud origins).
+Put NTFY_TOPIC (a long random string) under EnvironmentVariables below for phone alerts; set KAMBI_HOST and
+KAMBI_OPERATOR once tools/probe_edge_sources.py has found them.
+Install:   cp config/com.beatinganything.edge-watch.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.beatinganything.edge-watch.plist
+Remove:    launchctl unload ~/Library/LaunchAgents/com.beatinganything.edge-watch.plist && rm ~/Library/LaunchAgents/com.beatinganything.edge-watch.plist
+Logs:      data/live/edge-watch/launchd.out.log and launchd.err.log
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.beatinganything.edge-watch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/tirthbhatt/Documents/BeatingAnything/.venv/bin/python</string>
+    <string>-m</string>
+    <string>tools.edge_watch</string>
+    <string>--loop</string>
+    <string>5</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/tirthbhatt/Documents/BeatingAnything</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>NTFY_TOPIC</key><string>REPLACE_WITH_PRIVATE_TOPIC</string>
+    <key>KAMBI_HOST</key><string></string>
+    <key>KAMBI_OPERATOR</key><string></string>
+  </dict>
+  <key>StandardOutPath</key><string>/Users/tirthbhatt/Documents/BeatingAnything/data/live/edge-watch/launchd.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/tirthbhatt/Documents/BeatingAnything/data/live/edge-watch/launchd.err.log</string>
+</dict>
+</plist>

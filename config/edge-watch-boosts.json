@@ -1,0 +1,4 @@
+{
+  "_note": "Boosts the scraper cannot read by itself (BetMGM Lion's Boosts until its endpoint is built, or anything seen in an app). One entry per boost; boosted is the decimal price. Legs in the same game go to the agent queue instead of being priced.",
+  "boosts": []
+}
