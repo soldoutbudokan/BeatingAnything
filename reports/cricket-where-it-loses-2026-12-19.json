@@ -1,0 +1,488 @@
+{
+ "written": "2026-12-19",
+ "declaration": "reports/cricket-where-it-loses-declaration-2026-12-19.md",
+ "test": {
+  "decided": 136,
+  "gaps": {
+   "favourite size (model)": {
+    "groups": 5,
+    "n": 136,
+    "cost": 3.8708695951923553,
+    "noise": 2.5,
+    "excess": 1.3708695951923553,
+    "p_value": 0.17105500948748614,
+    "per_group": [
+     {
+      "n": 40,
+      "said": 0.5546,
+      "won": 0.65,
+      "cost": 0.7523015676508221
+     },
+     {
+      "n": 23,
+      "said": 0.6523,
+      "won": 0.5652,
+      "cost": 0.3723838468582634
+     },
+     {
+      "n": 29,
+      "said": 0.7538,
+      "won": 0.7931,
+      "cost": 0.12543718681383575
+     },
+     {
+      "n": 34,
+      "said": 0.8444,
+      "won": 0.7353,
+      "cost": 1.3229491268523055
+     },
+     {
+      "n": 10,
+      "said": 0.9467,
+      "won": 0.8,
+      "cost": 1.2977978670171286
+     }
+    ]
+   },
+   "favourite size (Elo, for reference)": {
+    "groups": 5,
+    "n": 136,
+    "cost": 3.074244274471361,
+    "noise": 2.5,
+    "excess": 0.574244274471361,
+    "p_value": 0.29203735552406324,
+    "per_group": [
+     {
+      "n": 29,
+      "said": 0.5544,
+      "won": 0.6207,
+      "cost": 0.2613512373896523
+     },
+     {
+      "n": 30,
+      "said": 0.6524,
+      "won": 0.5333,
+      "cost": 0.900195791671329
+     },
+     {
+      "n": 32,
+      "said": 0.7529,
+      "won": 0.7188,
+      "cost": 0.09714340200981675
+     },
+     {
+      "n": 32,
+      "said": 0.8459,
+      "won": 0.8438,
+      "cost": 0.0005393018333343658
+     },
+     {
+      "n": 13,
+      "said": 0.934,
+      "won": 0.7692,
+      "cost": 1.8150145415672285
+     }
+    ]
+   },
+   "home side (three-way home win)": {
+    "groups": 1,
+    "n": 151,
+    "cost": 0.1806033561031067,
+    "noise": 0.5,
+    "excess": -0.31939664389689326,
+    "p_value": 0.5478368210843083,
+    "per_group": [
+     {
+      "n": 151,
+      "said": 0.541,
+      "won": 0.5166,
+      "cost": 0.1806033561031067
+     }
+    ]
+   },
+   "draws by quarter (draw / no draw)": {
+    "groups": 4,
+    "n": 153,
+    "cost": 0.7151500942981688,
+    "noise": 2.0,
+    "excess": -1.2848499057018312,
+    "p_value": 0.8389119713237347,
+    "per_group": [
+     {
+      "n": 36,
+      "said": 0.047,
+      "won": 0.0278,
+      "cost": 0.17258480590931446
+     },
+     {
+      "n": 40,
+      "said": 0.085,
+      "won": 0.075,
+      "cost": 0.026688443903425535
+     },
+     {
+      "n": 38,
+      "said": 0.1231,
+      "won": 0.0789,
+      "cost": 0.38758942090964427
+     },
+     {
+      "n": 39,
+      "said": 0.2221,
+      "won": 0.2564,
+      "cost": 0.12828742357578451
+     }
+    ]
+   },
+   "overall confidence (out-of-fold temperature)": {
+    "n": 136,
+    "cost": 0.12240000000000162,
+    "per_match": 0.0009000000000000119,
+    "scale": 0.6782,
+    "note": "held-out saving from tempering the log-odds"
+   },
+   "ranking of sides (gap to Elo)": {
+    "n": 136,
+    "cost": 2.5704000000000002,
+    "per_match": 0.0189,
+    "lo": -0.0217,
+    "hi": 0.0607
+   },
+   "market consensus, close, two-way": {
+    "n": 34,
+    "cost": 1.2206000000000001,
+    "per_match": 0.0359,
+    "lo": -0.0529,
+    "hi": 0.1311
+   },
+   "market consensus, close, three-way": {
+    "n": 36,
+    "cost": 0.8244,
+    "per_match": 0.0229,
+    "lo": -0.0826,
+    "hi": 0.1473
+   },
+   "market consensus, h24, two-way": {
+    "n": 31,
+    "cost": 0.5176999999999999,
+    "per_match": 0.0167,
+    "lo": -0.0881,
+    "hi": 0.134
+   },
+   "market consensus, h24, three-way": {
+    "n": 34,
+    "cost": -1.2716,
+    "per_match": -0.0374,
+    "lo": -0.1327,
+    "hi": 0.0711
+   },
+   "draws at the market's matches, close (model)": {
+    "groups": 1,
+    "n": 36,
+    "cost": 1.6959468294227047,
+    "noise": 0.5,
+    "excess": 1.1959468294227047,
+    "p_value": 0.0655176627395466,
+    "per_group": [
+     {
+      "n": 36,
+      "said": 0.0936,
+      "won": 0.1944,
+      "cost": 1.6959468294227047
+     }
+    ]
+   },
+   "draws at the market's matches, close (market)": {
+    "groups": 1,
+    "n": 36,
+    "cost": 0.1813223318778154,
+    "noise": 0.5,
+    "excess": -0.31867766812218457,
+    "p_value": 0.5470411130827288,
+    "per_group": [
+     {
+      "n": 36,
+      "said": 0.1568,
+      "won": 0.1944,
+      "cost": 0.1813223318778154
+     }
+    ]
+   },
+   "calibration slope, close": {
+    "model": 0.3082,
+    "model_se": 0.295,
+    "market": 0.4217,
+    "market_se": 0.3394,
+    "n": 34
+   },
+   "draws at the market's matches, h24 (model)": {
+    "groups": 1,
+    "n": 34,
+    "cost": 0.999607947246911,
+    "noise": 0.5,
+    "excess": 0.49960794724691104,
+    "p_value": 0.1573806030012037,
+    "per_group": [
+     {
+      "n": 34,
+      "said": 0.0974,
+      "won": 0.1765,
+      "cost": 0.999607947246911
+     }
+    ]
+   },
+   "draws at the market's matches, h24 (market)": {
+    "groups": 1,
+    "n": 34,
+    "cost": 0.08736318609212354,
+    "noise": 0.5,
+    "excess": -0.41263681390787643,
+    "p_value": 0.6759450426003502,
+    "per_group": [
+     {
+      "n": 34,
+      "said": 0.1503,
+      "won": 0.1765,
+      "cost": 0.08736318609212354
+     }
+    ]
+   },
+   "calibration slope, h24": {
+    "model": 0.34,
+    "model_se": 0.303,
+    "market": 0.3643,
+    "market_se": 0.3555,
+    "n": 31
+   }
+  },
+  "unranked": {
+   "first innings": {
+    "n": 306,
+    "bias": 4.3729,
+    "mae": 104.8678,
+    "sd_ratio": 0.9493,
+    "crps_normal": 74.1004,
+    "pinball": 32.4067,
+    "in_90": 0.9085,
+    "in_50": 0.5425
+   },
+   "first innings, build before December": {
+    "n": 306,
+    "bias": -22.9696,
+    "mae": 108.3191,
+    "sd_ratio": 1.1902,
+    "crps_normal": 77.8901,
+    "pinball": 34.526,
+    "in_90": 0.8464,
+    "in_50": 0.4477
+   },
+   "match length": {
+    "overs_sim": 285.8474,
+    "overs_actual": 283.8464,
+    "runs_sim": 1016.6877,
+    "runs_actual": 1017.1765,
+    "overs_before": 255.8355,
+    "runs_before": 953.3434
+   }
+  }
+ },
+ "ipl": {
+  "matches_2026": 71,
+  "gaps": {
+   "calibration curve, P(bat first wins), 2026 held out": {
+    "groups": 4,
+    "n": 71,
+    "cost": 2.931221393108503,
+    "noise": 2.0,
+    "excess": 0.9312213931085029,
+    "p_value": 0.20965934575627698,
+    "per_group": [
+     {
+      "n": 2,
+      "said": 0.3087,
+      "won": 0.5,
+      "cost": 0.15827238238505065
+     },
+     {
+      "n": 35,
+      "said": 0.4111,
+      "won": 0.3714,
+      "cost": 0.11517996785617265
+     },
+     {
+      "n": 32,
+      "said": 0.4961,
+      "won": 0.375,
+      "cost": 0.9492583609578746
+     },
+     {
+      "n": 2,
+      "said": 0.5744,
+      "won": 0.0,
+      "cost": 1.7085106819094051
+     }
+    ]
+   },
+   "chasing, 2026 held out": {
+    "groups": 1,
+    "n": 71,
+    "cost": 1.0511796032973846,
+    "noise": 0.5,
+    "excess": 0.5511796032973846,
+    "p_value": 0.14707205847715865,
+    "per_group": [
+     {
+      "n": 71,
+      "said": 0.5488732394366197,
+      "won": 0.6338028169014085,
+      "cost": 1.0511796032973846
+     }
+    ]
+   },
+   "chasing, 2025-26 in-sample replay": {
+    "groups": 1,
+    "n": 141,
+    "cost": 0.11676532911432218,
+    "noise": 0.5,
+    "excess": -0.3832346708856778,
+    "p_value": 0.6289181669551165,
+    "per_group": [
+     {
+      "n": 141,
+      "said": 0.550709219858156,
+      "won": 0.5709219858156028,
+      "cost": 0.11676532911432218
+     }
+    ]
+   },
+   "lineups and toss unknown (pre_news minus post_toss)": {
+    "n": 210,
+    "cost": 1.953000000000018,
+    "per_match": 0.009300000000000086,
+    "note": "bundles projected XIs (80.5% right) and the toss; no SE committed"
+   },
+   "batting order and bowling plan projected (post_toss minus hindsight)": {
+    "n": 210,
+    "cost": 0.021,
+    "per_match": 0.0001,
+    "se": 0.0069
+   },
+   "market Kalshi, pre_news, 2026": {
+    "n": 70,
+    "cost": -0.46900000000000003,
+    "per_match": -0.0067,
+    "se": 0.0188
+   },
+   "market Betfair, pre_news, 2026": {
+    "n": 70,
+    "cost": -0.637,
+    "per_match": -0.0091,
+    "se": 0.018
+   },
+   "market Kalshi, post_toss, 2026": {
+    "n": 70,
+    "cost": -1.75,
+    "per_match": -0.025,
+    "se": 0.0207
+   },
+   "market Betfair, post_toss, 2026": {
+    "n": 70,
+    "cost": -0.945,
+    "per_match": -0.0135,
+    "se": 0.0187
+   }
+  },
+  "unranked": {
+   "first innings, 2026 held out": {
+    "bias": -0.6305281690140847,
+    "rmse": 36.1502287714597,
+    "rmse_overall_mean": 37.37640127163812,
+    "rmse_venue_mean": 38.700964097187764,
+    "coverage": {
+     "q10": 0.11267605633802817,
+     "q25": 0.323943661971831,
+     "q50": 0.43661971830985913,
+     "q75": 0.676056338028169,
+     "q90": 0.8591549295774648
+    }
+   },
+   "totals and powerplays, 2026 held out": {
+    "1st-innings total": {
+     "sim": 195.14411971830987,
+     "actual": 195.77464788732394,
+     "sim_sd": 34.895923284836016,
+     "actual_sd": 36.451085179888814
+    },
+    "1st-innings wickets": {
+     "sim": 6.295985915492958,
+     "actual": 6.267605633802817,
+     "sim_sd": 2.1642741228122806,
+     "actual_sd": 2.200881682986042
+    },
+    "1st-innings powerplay runs": {
+     "sim": 57.53968309859155,
+     "actual": 59.028169014084504,
+     "sim_sd": 14.116563636864958,
+     "actual_sd": 16.971369288325857
+    },
+    "2nd-innings total": {
+     "sim": 178.4482042253521,
+     "actual": 180.8450704225352,
+     "sim_sd": 32.854084043304105,
+     "actual_sd": 36.34135807430952
+    },
+    "2nd-innings wickets": {
+     "sim": 5.896197183098591,
+     "actual": 5.774647887323944,
+     "sim_sd": 2.8473485893525297,
+     "actual_sd": 2.6547707951173884
+    },
+    "2nd-innings powerplay runs": {
+     "sim": 60.408239436619716,
+     "actual": 62.098591549295776,
+     "sim_sd": 14.453381679414653,
+     "actual_sd": 16.966541166160745
+    },
+    "Chasing side win rate": {
+     "sim": 0.5488732394366197,
+     "actual": 0.6338028169014085,
+     "sim_sd": 0.058747623164977655,
+     "actual_sd": 0.4817642641263964
+    },
+    "Wides per innings": {
+     "sim": 5.093345070422536,
+     "actual": 5.429577464788732,
+     "sim_sd": 2.4817612315659754,
+     "actual_sd": 2.859128911281048
+    },
+    "Sixes per innings": {
+     "sim": 9.196795774647887,
+     "actual": 9.746478873239436,
+     "sim_sd": 3.936293335855147,
+     "actual_sd": 4.211715082919843
+    },
+    "Fours per innings": {
+     "sim": 16.192887323943662,
+     "actual": 15.929577464788732,
+     "sim_sd": 4.4528688459391095,
+     "actual_sd": 4.4129257761683505
+    }
+   },
+   "bat-first winning margin, 2026 held out": {
+    "sim": 40.329015953245936,
+    "actual": 45.96153846153846,
+    "actual_n": 26
+   },
+   "bat-first winning margin, 2022-26 replay": {
+    "sim": 37.46578980650057,
+    "actual": 32.76470588235294
+   },
+   "win probability, 2026 held out": {
+    "logloss": 0.689920930705107,
+    "coin": 0.6931471805599453,
+    "base_rate": 0.6984790227336287,
+    "minus_base_se": 0.0203146976009192
+   }
+  }
+ }
+}
