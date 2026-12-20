@@ -20,6 +20,10 @@ can be scored now, and it is the benchmark the ODI model will have to beat, as i
 `data/markets/odi/prices.csv.gz`: per match and state, the median over sources of the margin-free price of
 Cricsheet's first side, where a tie or no result pays half.
 
+Added before any Elo score was computed, from the prices alone: a quote with a bid-ask spread above 0.10 is not a
+price (one thin Kalshi market stood at 0.05 bid, 0.95 offered), and a market is keyed by its settlement time when
+its match was postponed. Both are in `models/intl/market/odi.py`.
+
 ## Score
 
 Decided ODIs with a price at the state. Log loss of Elo, the market and a coin; Elo minus market with a 95%

@@ -28,7 +28,7 @@ RAW = ROOT / "data" / "raw" / "markets" / "starts"
 OUT = ROOT / "data" / "markets" / "starts.csv"
 MATCHES = {f: ROOT / "data" / "processed" / "intl" / f / "matches.parquet" for f in ("test", "odi")}
 SINCE = "2024-08-01"      # the first cricket market in any capture is an August 2024 ODI
-COLS = ["match_id", "fmt", "start_utc", "name", "league", "panel_date"]
+COLS = ["match_id", "fmt", "start_utc", "name", "league", "league_id", "panel_date"]
 
 
 # %% which matches
@@ -63,19 +63,35 @@ def panel(day, refresh=False):
 
 
 def events(payload):
-    """(match_id, fmt, start_utc, name, league) for each men's Test or ODI in a panel."""
-    for s in payload.get("scores", []):
+    """(match_id, fmt, start_utc, name, league, league_id) for each men's Test or ODI in a score panel (every
+    series of a day) or in one series' scoreboard."""
+    groups = payload.get("scores") or [payload]
+    for s in groups:
         lg = (s.get("leagues") or [{}])[0]
         for ev in s.get("events", []):
             fmt = CLASS.get((((ev.get("competitions") or [{}])[0]).get("class") or {}).get("internationalClassId"))
-            if fmt and ev.get("date"):
-                yield str(ev["id"]), fmt, ev["date"], ev.get("name") or "", lg.get("name") or ""
+            if fmt and ev.get("date") and ev.get("id"):
+                yield str(ev["id"]), fmt, ev["date"], ev.get("name") or "", lg.get("name") or "", str(lg.get("id") or "")
+
+
+def scoreboard(league, day):
+    """One series' scoreboard for a day, from disk if saved."""
+    f = RAW / "espn" / f"scoreboard_{league}_{day:%Y%m%d}.json.gz"
+    if f.exists():
+        return c.load(f)["payload"]
+    url = f"{API}/{league}/scoreboard?dates={day:%Y%m%d}"
+    payload = get(url)
+    c.save("espn", f.name[:-len(".json.gz")], url, payload, root=RAW)
+    time.sleep(0.25)
+    return payload
 
 
 def fetch(since=SINCE, refresh=False):
     """Save the panel of every wanted match date, newest first; a match missing from its own date's panel is looked
-    for on the days either side (a panel is cut on ESPN's clock, not the ground's). ESPN answers 504 for a date in
-    bursts: a failed date is skipped and a later run fills it in (saved panels are not fetched again)."""
+    for on the days either side (a panel is cut on ESPN's clock, not the ground's). A panel does not list every
+    series, so a match still missing is looked for on the scoreboard of each series seen within three weeks of it.
+    ESPN answers 504 for a date in bursts: a failed request is skipped and a later run fills it in (saved
+    responses are not fetched again)."""
     w = wanted(since)
     found, failed = set(), []
     for day in sorted(w["date"].unique(), reverse=True):
@@ -91,6 +107,20 @@ def fetch(since=SINCE, refresh=False):
                 failed.append(str(e))
             if r.match_id in found:
                 break
+    seen = table(quiet=True)
+    seen["day"] = pd.to_datetime(seen.start_utc, utc=True).dt.tz_localize(None)
+    for r in w[~w.match_id.isin(found)].itertuples():
+        near = seen[(seen.fmt == r.fmt) & ((seen.day - r.date).abs() <= timedelta(days=21)) & (seen.league_id != "")]
+        for lg in near.league_id.unique():
+            for off in (0, -1):
+                try:
+                    found |= {e[0] for e in events(scoreboard(lg, r.date + timedelta(days=off)))}
+                except RuntimeError as e:
+                    failed.append(str(e))
+                if r.match_id in found:
+                    break
+            if r.match_id in found:
+                break
     missing = w[~w.match_id.isin(found)]
     print(f"starts: {len(w)} matches wanted, {len(w) - len(missing)} found, {len(failed)} requests failed")
     for r in missing.itertuples():
@@ -101,18 +131,18 @@ def fetch(since=SINCE, refresh=False):
 
 
 # %% table
-def table():
-    """One row per match seen in the saved panels. A match shown on several days (every day of a Test) keeps the row
-    from the earliest panel; all panels give the same start."""
+def table(quiet=False):
+    """One row per match seen in the saved responses. A match shown on several days (every day of a Test) keeps the
+    row from the earliest; all give the same start."""
     rows = []
-    for f in sorted((RAW / "espn").glob("scorepanel_*.json.gz")):
-        day = f.name[len("scorepanel_"):len("scorepanel_") + 8]
-        for mid, fmt, start, name, league in events(c.load(f)["payload"]):
-            rows.append(dict(match_id=mid, fmt=fmt, start_utc=start, name=name, league=league, panel_date=day))
+    for f in sorted((RAW / "espn").glob("score*.json.gz")):
+        day = f.name[:-len(".json.gz")].split("_")[-1]
+        for mid, fmt, start, name, league, lid in events(c.load(f)["payload"]):
+            rows.append(dict(match_id=mid, fmt=fmt, start_utc=start, name=name, league=league, league_id=lid, panel_date=day))
     d = pd.DataFrame(rows, columns=COLS)
     clash = d.groupby("match_id").start_utc.nunique()
-    if (clash > 1).any():
-        print("warn: panels disagree on the start of", list(clash[clash > 1].index))
+    if (clash > 1).any() and not quiet:
+        print("warn: responses disagree on the start of", list(clash[clash > 1].index))
     return d.sort_values(["panel_date", "match_id"]).drop_duplicates("match_id").reset_index(drop=True)
 
 

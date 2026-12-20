@@ -105,6 +105,9 @@ class Table(unittest.TestCase):
         self.assertAlmostEqual(t["overround"].iloc[0], 0.05)
         dead = market("kalshi", {"a": leg([(30, 0.50)]), "b": leg([(30, 0.20)])})
         self.assertEqual(len(odi.table([dead], FX, {})[0]), 0)
+        # 0.05 bid, 0.95 offered on both sides: the mids sum to one and mean nothing
+        wide = market("kalshi", {"a": leg([(30, 0.50)]).assign(spread=0.90), "b": leg([(30, 0.50)]).assign(spread=0.90)})
+        self.assertEqual(len(odi.table([wide], FX, {})[0]), 0)
 
     def test_a_late_market_start_is_replaced_by_the_scheduled_one(self):
         # the market puts the start seven hours late, so its last "pre-match" tick is from the second innings
@@ -125,6 +128,44 @@ class Table(unittest.TestCase):
         row = t.set_index("state").loc["post_toss"]
         self.assertAlmostEqual(row["p_team1_half"], 0.58)
         self.assertEqual((row["start"], row["espn_start"]), (START, START + timedelta(hours=5)))
+
+    def test_a_postponed_match_is_keyed_by_when_its_winner_was_declared(self):
+        # games listed for the 13th and 15th were played on the 14th and 16th
+        fx = pd.DataFrame({"match_id": ["1", "2", "3"], "date": pd.to_datetime(["2025-11-11", "2025-11-14", "2025-11-16"]),
+                           "team1": "Pakistan", "team2": "Sri Lanka", "winner": "Pakistan", "result": "win"})
+        ts = lambda x: pd.Timestamp(x, tz="UTC")
+        legs = lambda t0: {k: pd.DataFrame({"ts": [t0 - timedelta(hours=30), t0 - timedelta(hours=2)], "price": [v, v],
+                                            "spread": 0.02, "volume": 10.0}) for k, v in (("a", 0.6), ("b", 0.4))}
+        mk = lambda i, start, settled: dict(market("polymarket", legs(ts(start)), a="Pakistan", b="Sri Lanka", start=ts(start)),
+                                            market_id=i, settled=settled and ts(settled), won="Pakistan")
+        g2, g3 = mk("g2", "2025-11-13 05:00", "2025-11-14 20:03"), mk("g3", "2025-11-15 05:00", "2025-11-16 19:15")
+        starts = {"2": ts("2025-11-14 09:30"), "3": ts("2025-11-16 09:30")}
+        t, u = odi.table([g3, g2], fx, starts)
+        got = t.drop_duplicates("market_id").set_index("market_id")
+        self.assertEqual((got.loc["g2", "match_id"], got.loc["g3", "match_id"]), ("2", "3"))
+        self.assertEqual(set(t["keyed_by"]), {"settlement"})
+        self.assertEqual(got.loc["g2", "start"], ts("2025-11-13 05:00"))          # read at the listed date, a day early
+        self.assertEqual(len(u), 0)
+        # with no settlement time neither is guessed
+        t, u = odi.table([mk("g2", "2025-11-13 05:00", None), mk("g3", "2025-11-15 05:00", None)], fx, starts)
+        self.assertEqual((len(t), len(u)), (0, 2))
+
+    def test_an_abandoned_match_is_not_moved_to_its_neighbour(self):
+        # no ball bowled on the 10th: cricsheet has no match, and the market paid half each that day
+        fx = pd.DataFrame({"match_id": ["1", "2"], "date": pd.to_datetime(["2026-11-07", "2026-11-13"]), "team1": "India",
+                           "team2": "New Zealand", "winner": "India", "result": "win"})
+        m = dict(market("kalshi", {"a": leg([(30, 0.5)]), "b": leg([(30, 0.5)])}, start=pd.Timestamp("2026-11-10 02:00", tz="UTC")),
+                 settled=pd.Timestamp("2026-11-10 08:00", tz="UTC"), won=None)
+        t, u = odi.table([m], fx, {})
+        self.assertEqual((len(t), len(u)), (0, 1))
+
+    def test_a_market_that_paid_the_other_side_is_flagged(self):
+        m = dict(market("kalshi", {"a": leg([(30, 0.5)]), "b": leg([(30, 0.5)])}), won="New Zealand")
+        t, _ = odi.table([m], FX, {})
+        bad = odi.settlement_check(t, FX)          # cricsheet has India winning match 9
+        self.assertEqual(list(bad["match_id"]), ["9"])
+        ok = dict(m, won="India")
+        self.assertEqual(len(odi.settlement_check(odi.table([ok], FX, {})[0], FX)), 0)
 
     def test_unknown_fixture_is_listed_not_guessed(self):
         m = market("polymarket", {"a": leg([(30, 0.5)]), "b": leg([(30, 0.5)])}, a="England", b="Australia")

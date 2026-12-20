@@ -16,7 +16,7 @@ except ImportError:
 def panel(*events):
     """A score panel: events are (id, internationalClassId, start)."""
     ev = lambda i, cl, t: {"id": i, "date": t, "name": f"match {i}", "competitions": [{"class": {"internationalClassId": cl}}]}
-    return {"scores": [{"leagues": [{"id": "1", "name": "A tour"}], "events": [ev(*e) for e in events]}]}
+    return {"scores": [{"leagues": [{"id": "1", "name": "A tour"}], "events": [ev(*e) for e in events] + [{}]}]}
 
 
 @unittest.skipIf(st is None, "model dependencies not installed")
@@ -25,6 +25,10 @@ class Starts(unittest.TestCase):
         got = list(st.events(panel(("11", "1", "2026-04-17T04:00Z"), ("12", "2", "2026-04-17T05:00Z"),
                                    ("13", "3", "2026-04-17T12:00Z"), ("14", "9", "2026-04-17T05:00Z"), ("15", "2", None))))
         self.assertEqual([(g[0], g[1], g[2]) for g in got], [("11", "test", "2026-04-17T04:00Z"), ("12", "odi", "2026-04-17T05:00Z")])
+
+    def test_a_series_scoreboard_reads_the_same_way(self):
+        board = panel(("21", "2", "2026-04-17T05:00Z"))["scores"][0]            # events and leagues at the top level
+        self.assertEqual(list(st.events(board)), [("21", "odi", "2026-04-17T05:00Z", "match 21", "A tour", "1")])
 
     def test_one_row_per_match_and_the_lookup(self):
         with tempfile.TemporaryDirectory() as tmp:
