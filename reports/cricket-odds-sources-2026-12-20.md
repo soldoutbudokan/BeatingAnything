@@ -15,7 +15,7 @@ captured, and what was wrong with prices already in hand. Model results are in
 * **Lost for good.** Polymarket's minute-level history of IPL 2025. Its history API now returns one 3-hour bucket
   every 12 hours for those markets.
 * **Found, checked, not committed.** A third-party scrape of OddsPortal's IPL closing odds, 2010 to 2026. It
-  agrees with Pinnacle ten minutes before the start to a median 0.006. The repository that holds it has no
+  agrees with Betfair and Pinnacle ten minutes before the start to a median 0.007 to 0.009. The repository that holds it has no
   licence, so only numbers derived from it are in this repo.
 * **Errors in prices already in hand.** Market start times were wrong on one Test and several ODIs, and one ODI
   market had been keyed to the wrong match. A start table from ESPN now checks every market (below).
@@ -58,19 +58,22 @@ the same day; the 14 that do not are from 2011). Seasons 2010 to 2025 are nearly
 matches of 2026. The odds were converted from fractional display, so they sit on a coarse grid, and 143 rows have a
 margin below zero or above 12% and are dropped.
 
-Against prices already captured for 15 IPL 2026 matches (margin-free probability of the first side):
+Against the prices captured here for the same matches (margin-free probability of the first side; the 24-hour
+row is from the raw OddsPapi captures, which hold more states than the tracked table):
 
-| Compared with | Median absolute difference | Correlation |
-|---|---|---|
-| Pinnacle, 10 minutes before the start | 0.0057 | 0.990 |
-| Betfair, 10 minutes before the start | 0.0067 | 0.976 |
-| Either, 45 minutes or 3 hours before | 0.015 to 0.019 | |
-| Either, 24 hours before | 0.026 to 0.029 | |
+| Compared with | Matches | Median absolute difference | Correlation |
+|---|---|---|---|
+| Betfair, 10 minutes before the start | 14 | 0.0065 | 0.977 |
+| Pinnacle, 10 minutes before the start | 13 | 0.0091 | 0.990 |
+| Betfair or Pinnacle, 3 hours before | 14 | 0.019 | 0.94 |
+| Polymarket, 3 hours before (2025) | 8 | 0.028 | 0.93 |
+| Betfair or Pinnacle, 24 hours before | 15 | 0.026 to 0.029 | |
 
 So the file is the post-toss closing price with rounding noise. It can stand in for a post-toss market from 2010
 to 2025. It is not a pre-toss price.
 
-How well that closing line forecasts (886 decided matches with a sane margin):
+How well that closing line forecasts (886 decided matches with a sane margin;
+`python -m models.ipl.market.closing_file PATH_TO_FILE` reproduces this table and all but the last row of the one above):
 
 | Seasons | Matches | Log loss | Minus a coin (95% interval) | Favourite priced | Favourite won |
 |---|---|---|---|---|---|
