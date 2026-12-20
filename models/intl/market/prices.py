@@ -12,12 +12,20 @@ Sources and how a price is read (checked against live responses on 2026-12-11):
               earlier Tests (Jan and Jun 2025) were one two-outcome market that settles 50-50 on a draw.
   pinnacle,   Through OddsPapi from January 2026: decimal odds on the two sides only. The draw is not carried,
   betfair     so only the two-way price is available. Betfair prices are the best back price and its size.
+  bookmakers  Through OddsPapi from January 2026, the source named by its OddsPapi slug (collect.oddspapi_books).
+              Market 273 is the three-way result with the draw (Ladbrokes, Coral, Betsson, William Hill,
+              PointsBet, DraftKings, BetOnline): read like three binary contracts priced 1 / odds. Market 271 is
+              one of two things. At DNB_BOOKS it is draw no bet: the stake comes back on a draw, 1 / odds of the two
+              sides sum to more than 1 and their proportional split is P(side 1 | decided). At the others (the Kambi
+              books Unibet, BetRivers, Proline+ and LeoVegas, Paddy Power, ...) it is a three-way book with the
+              draw not carried, as at Pinnacle. One row per bookmaker: the three-way market when it has a price at
+              the state, else market 271. Books that copy one odds feed are grouped in FEEDS.
 
 Margin removal is proportional (each implied probability divided by their sum). For a three-way book that gives
 p_team1, p_team2, p_draw; the two-way price is p_team1 / (p_team1 + p_team2), which for the books with no draw
 is the same proportional split of the two sides. Where a draw settles 50-50 the market prices
 P(team1 wins) + P(draw) / 2, kept as p_team1_half (also filled for three-way books). raw_* are the prices before
-margin removal: the leg mid for the prediction markets, 1 / decimal odds for Pinnacle and Betfair.
+margin removal: the leg mid for the prediction markets, 1 / decimal odds for the bookmakers and Betfair.
 
 python -m models.intl.market.prices          (writes data/markets/test/prices.csv.gz and unmatched.csv)
 python -m models.intl.market.prices current  (latest forward snapshot -> data/markets/test/current.csv)
@@ -44,7 +52,17 @@ STATES = {"close": timedelta(0), "h24": timedelta(hours=-24)}
 # the exchange and Polymarket series tick often, so a long gap there means no market.
 MAX_STALE = {"kalshi": timedelta(hours=24), "pinnacle": timedelta(hours=48), "betfair": timedelta(hours=12),
              "polymarket": timedelta(hours=12)}
+BOOK_STALE = timedelta(hours=12)    # the other bookmakers: OddsPapi polls some of them only a few times a day
 IMPLIED_AB = (0.45, 1.06)           # sane range for 1/odds_1 + 1/odds_2 when the draw is not quoted
+BOOK_THREE = (1.0, 1.20)            # sane range for the three 1/odds of a bookmaker's three-way market
+BOOK_DNB = (1.0, 1.12)              # and for the two 1/odds of a draw-no-bet market
+# bookmakers whose market 271 is draw no bet: their two 1/odds sum to 1.02-1.09 on every 2026 fixture, whatever the
+# draw's price. At the rest the sum follows 1 - P(draw): 0.46 to 1.03 (profile of 20 December 2026)
+DNB_BOOKS = ("draftkings", "betsson", "dafabet", "pointsbet.com.au", "1xbet", "888sport", "bovada.lv", "williamhill-nj")
+# bookmakers that copy one odds feed: margin-free two-way prices within a median of 0.0015 of each other at fixed
+# times before the start (0.0000 to 0.0013 inside these groups; 0.0021 or more between any other pair)
+FEEDS = {**{b: "kambi" for b in ("unibet", "unibet.com.au", "betrivers", "prolineplus", "leovegas", "betmgm.co.uk", "tabtouch")},
+         "ladbrokes": "entain", "coral": "entain"}
 # legs of a market that pays 1 in total must sum to within this of 1. Outside it the legs come from dead or
 # forming books (three midpoints of 0.50, say) and rescaling them would invent a price
 MAX_INCOHERENT = 0.10
@@ -134,10 +152,10 @@ def poly_markets():
     return out
 
 
-def odds_series(resp, book, outcome):
-    """One side's decimal odds over time from an OddsPapi historical-odds response: ts, odds (NaN while the quote
-    is withdrawn), limit."""
-    o = ((resp or {}).get("bookmakers", {}).get(book, {}).get("markets", {}).get(ODDSPAPI_RESULT[0], {})
+def odds_series(resp, book, outcome, market=ODDSPAPI_RESULT[0]):
+    """One outcome's decimal odds over time from an OddsPapi historical-odds response: ts, odds (NaN while the
+    quote is withdrawn), limit."""
+    o = ((resp or {}).get("bookmakers", {}).get(book, {}).get("markets", {}).get(market, {})
          .get("outcomes", {}).get(outcome, {}))
     rows = o.get("players", {}).get("0", [])
     if not rows:
@@ -180,8 +198,41 @@ def oddspapi_markets():
     return out
 
 
+BOOK_MARKETS = (("273", {"a": "273", "d": "274", "b": "275"}), ("271", {"a": "271", "b": "272"}))
+
+
+def book_markets():
+    """The other bookmakers' result markets from the group captures (collect.oddspapi_books): per fixture and
+    bookmaker the three-way market 273 and market 271, each where every leg has a record."""
+    out = []
+    fixtures = {}
+    for p in sorted((RAW / "oddspapi").glob("fixtures_*.json.gz")):
+        for fx in load(p)["payload"] or []:
+            if oddspapi_test(fx):
+                fixtures[fx["fixtureId"]] = fx
+    for p in sorted((RAW / "oddspapi" / "books").glob("history_*.json.gz")):
+        fid = p.name.split("_")[1]
+        resp = load(p)["payload"] or {}
+        if fid not in fixtures or "bookmakers" not in resp:
+            continue
+        a, b = oddspapi_test(fixtures[fid])
+        for book in resp["bookmakers"]:
+            for market, outs in BOOK_MARKETS:
+                structure = "three_binary" if market == "273" else "draw_no_bet" if book in DNB_BOOKS else "two_sides_no_draw"
+                legs = {}
+                for leg, o in outs.items():
+                    s = odds_series(resp, book, o, market)
+                    legs[leg] = pd.DataFrame({"ts": s["ts"], "price": 1 / s["odds"], "spread": np.nan, "volume": np.nan,
+                                              "limit": pd.to_numeric(s["limit"], errors="coerce")})
+                if all(len(x) for x in legs.values()):
+                    out.append(dict(source=book, market_id=f"{fid}/{market}", a=a, b=b,
+                                    start=pd.Timestamp(fixtures[fid]["startTime"]), structure=structure, legs=legs,
+                                    volume_total=np.nan, volume_unit=None, book=True))
+    return out
+
+
 def all_markets():
-    return kalshi_markets() + poly_markets() + oddspapi_markets()
+    return kalshi_markets() + poly_markets() + oddspapi_markets() + book_markets()
 
 
 # %% price at an information state, margin removed
@@ -195,18 +246,28 @@ def leg_at(leg, when, max_stale):
     return s.iloc[-1]
 
 
+def total_range(m):
+    """Sane range for the sum of a market's raw leg prices."""
+    if m["structure"] == "two_sides_no_draw":
+        return IMPLIED_AB   # an exchange book being formed (both sides at 1.33, say) is not a price
+    if m["structure"] == "draw_no_bet":
+        return BOOK_DNB
+    return BOOK_THREE if m.get("book") else (1 - MAX_INCOHERENT, 1 + MAX_INCOHERENT)
+
+
 def price(m, when, max_stale=None):
     """Normalised price of market `m` (from all_markets) at `when`, oriented to its own sides a, b. None if any
     needed leg is missing or stale."""
-    max_stale = max_stale or MAX_STALE[m["source"]]
-    need = {"three_binary": "abd", "two_way_half": "ab", "two_sides_no_draw": "ab"}[m["structure"]]
+    max_stale = max_stale or MAX_STALE.get(m["source"], BOOK_STALE)
+    need = {"three_binary": "abd", "two_way_half": "ab", "two_sides_no_draw": "ab", "draw_no_bet": "ab"}[m["structure"]]
     rows = {k: leg_at(m["legs"].get(k, pd.DataFrame(columns=["ts", "price"])), when, max_stale) for k in need}
     if any(r is None for r in rows.values()):
         return None
     raw = {k: float(r["price"]) for k, r in rows.items()}
     total = sum(raw.values())
-    if m["structure"] in ("three_binary", "two_way_half") and abs(total - 1) > MAX_INCOHERENT:
-        return None
+    lo, hi = total_range(m)
+    if not lo <= total <= hi:
+        return None   # dead or forming books: rescaling their legs would invent a price
     ts = min(r["ts"] for r in rows.values())
     out = dict(price_ts=max(r["ts"] for r in rows.values()), age_min=(when - ts).total_seconds() / 60,
                p_a=np.nan, p_b=np.nan, p_d=np.nan, p_two=np.nan, p_half=np.nan, overround=total - 1,
@@ -218,11 +279,13 @@ def price(m, when, max_stale=None):
         out.update(p_a=p["a"], p_b=p["b"], p_d=p["d"], p_two=p["a"] / (p["a"] + p["b"]), p_half=p["a"] + p["d"] / 2)
     elif m["structure"] == "two_way_half":
         out.update(p_half=raw["a"] / total)
+    elif m["structure"] == "draw_no_bet":
+        out.update(p_two=raw["a"] / total)
     else:
-        if not IMPLIED_AB[0] <= total <= IMPLIED_AB[1]:
-            return None   # an exchange book being formed (both sides at 1.33, say) is not a price
-        out.update(p_two=raw["a"] / total, overround=np.nan, liquidity=min(float(r["limit"]) for r in rows.values()))
+        out.update(p_two=raw["a"] / total, overround=np.nan)
         out["implied_ab"] = total
+    if m["structure"] in ("two_sides_no_draw", "draw_no_bet") or m.get("book"):   # OddsPapi: the stake limit or back size
+        out["liquidity"] = min(float(r["limit"]) for r in rows.values())
     if m["source"] == "kalshi":
         out["volume_pre"] = sum(float(l.loc[l["ts"] <= when, "volume"].sum()) for l in m["legs"].values())
     return out
@@ -279,14 +342,18 @@ def normalise(markets=None, fx=None):
                              p_draw=q["p_d"], p_team1_two_way=two, p_team1_half=half, raw_team1=ra, raw_team2=rb,
                              raw_draw=q["raw_d"], overround=q["overround"],
                              spread=q["spread"],
-                             liquidity=(q["liquidity"] if m["source"] in ("pinnacle", "betfair") else
-                                        m["volume_total"] if m["source"] == "polymarket" else q["volume_pre"]),
-                             liquidity_unit={"pinnacle": "max stake at price", "betfair": "back size at best price (smaller side)",
+                             liquidity=(m["volume_total"] if m["source"] == "polymarket" else
+                                        q["volume_pre"] if m["source"] == "kalshi" else q["liquidity"]),
+                             liquidity_unit={"betfair": "back size at best price (smaller side)",
                                              "kalshi": "contracts traded in the captured window to the price time",
-                                             "polymarket": "event volume in USD over its whole life (no pre-match split)"}.get(m["source"]),
+                                             "polymarket": "event volume in USD over its whole life (no pre-match split)"}.get(
+                                                 m["source"], "max stake at price"),
                              volume_total=m["volume_total"], volume_unit=m["volume_unit"]))
     out = pd.DataFrame(rows, columns=COLS)
-    return out.sort_values(["start", "match_id", "source", "state"]).reset_index(drop=True), pd.DataFrame(unmatched)
+    # one row per bookmaker and state: its three-way market when that has a price, else market 271
+    out = out.assign(_o=(out["structure"] != "three_binary").astype(int)).sort_values(["start", "match_id", "source", "state", "_o"])
+    second = out["market_id"].astype(str).str.contains("/") & out.duplicated(["match_id", "source", "state"])
+    return out[~second].drop(columns="_o").reset_index(drop=True), pd.DataFrame(unmatched)
 
 
 # %% forward snapshots: the current price of upcoming Tests

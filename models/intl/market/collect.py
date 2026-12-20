@@ -14,7 +14,7 @@ Pinnacle and Betfair Exchange holds the two sides of the three-way book without 
 OddsPapi requests are logged (without the key) to data/raw/markets/test/oddspapi/requests.jsonl; every response is
 saved and never fetched again. Counted requests stop at ODDSPAPI_BUDGET.
 
-python -m models.intl.market.collect kalshi|polymarket|oddspapi [--refresh]
+python -m models.intl.market.collect kalshi|polymarket|oddspapi|oddspapi-books [--refresh]
 python -m models.intl.market.collect snapshot [OddsPapi fixture ids | all] [--only=kalshi,polymarket,pinnacle,oddspapi]
 python -m models.intl.market.collect archive|restore      (tracked copy at data/markets/test/raw_captures.tar)
 """
@@ -333,8 +333,9 @@ def polymarket(refresh=False):
     n = 0
     for ev in tests:
         path = RAW / "polymarket" / f"event_{ev['id']}.json.gz"
-        if path.exists() and not refresh and ev.get("closed") and load(path)["payload"].get("history_source") == POLY_HISTORY:
-            continue
+        had = load(path)["payload"] if path.exists() else {}
+        if had.get("history_source") == POLY_HISTORY and (had["event"].get("closed") or (ev.get("closed") and not refresh)):
+            continue   # a closed event's buckets only get coarser with age (5 minutes became 30 in two months): keep the first capture
         ms = ev["markets"]
         start = poly_start(ev, ms[0])
         hist = {}
@@ -469,6 +470,56 @@ def pd_ts(iso):
     return datetime.fromisoformat(iso.replace("Z", "+00:00"))
 
 
+# %% OddsPapi: the other bookmakers that keep a Test's result history (found 2026-12-20)
+# /historical-odds takes at most three bookmakers a request. Market 273 is the three-way result with the draw
+# (outcomes 273 side 1, 274 draw, 275 side 2). Market 271 at these books is either the same book with the draw
+# left out (Kambi: Unibet, BetRivers, Proline+, LeoVegas) or a draw-no-bet price (DraftKings, Betsson); prices.py
+# tells them apart. Left out: Caesars (the William Hill book again), Fanatics (PointsBet's), the Betfair mirrors
+# (Orbit, SharpXch, Piwi247, Fair999), and books with no Test result history (FanDuel, BetMGM, Betway, bwin,
+# Stake, Cloudbet, Sky Bet, SBOBET).
+ODDSPAPI_BOOK_GROUPS = (("ladbrokes", "betsson", "williamhill-nj"), ("pointsbet.com.au", "coral", "betonline.ag"),
+                        ("draftkings", "prolineplus", "betrivers"), ("unibet", "paddypower", "bet365"),
+                        ("dafabet", "tabtouch", "1xbet"), ("marathonbet", "bovada.lv", "888sport"),
+                        ("betmgm.co.uk", "leovegas", "unibet.com.au"))
+
+
+def oddspapi_group_history(fid, group):
+    """Every price change of one fixture at up to three bookmakers, every market (uncounted, five-second cooldown).
+    Saved verbatim under books/; a 404 (none of the three holds odds) is saved too."""
+    name = f"books/history_{fid}_{'+'.join(group)}"
+    if (RAW / "oddspapi" / f"{name}.json.gz").exists():
+        return load(RAW / "oddspapi" / f"{name}.json.gz")["payload"]
+    (RAW / "oddspapi" / "books").mkdir(parents=True, exist_ok=True)
+    time.sleep(ODDSPAPI_COOLDOWN)
+    return oddspapi_get("historical-odds", {"fixtureId": fid, "bookmakers": ",".join(group)}, False, name)
+
+
+def oddspapi_finished():
+    """Finished Test fixtures from every saved fixture list (the latest listing of each fixture wins), plus the
+    ones an earlier list showed as upcoming that started more than six days ago."""
+    out = {}
+    for p in sorted((RAW / "oddspapi").glob("fixtures_*.json.gz"), key=lambda p: load(p)["fetched_at"]):
+        for fx in load(p)["payload"] or []:
+            if oddspapi_test(fx):
+                out[fx["fixtureId"]] = fx
+    done = datetime.now(timezone.utc) - timedelta(days=6)
+    return sorted((f for f in out.values() if f.get("statusId") == 2 or pd_ts(f["startTime"]) < done),
+                  key=lambda f: f["startTime"])
+
+
+def oddspapi_books(refresh=False, groups=ODDSPAPI_BOOK_GROUPS):
+    """The result history of every finished Test fixture at the other bookmakers, three a request."""
+    n = 0
+    for fx in oddspapi_finished():
+        for g in groups:
+            try:
+                oddspapi_group_history(fx["fixtureId"], g)
+                n += 1
+            except RuntimeError as e:   # 403 while a fixture is not marked finished, or a restricted bookmaker
+                print(f"{fx['fixtureId']} {'+'.join(g)}: {str(e)[:160]}", flush=True)
+    print(f"oddspapi books: {n} group histories held")
+
+
 # %% forward snapshot: current prices for upcoming Tests from every source
 
 
@@ -586,5 +637,5 @@ if __name__ == "__main__":
         snapshot(odds_fixtures=tuple(a for a in sys.argv[2:] if not a.startswith("--")),
                  **({"sources": tuple(only[0])} if only else {}))
     else:
-        {"kalshi": kalshi, "polymarket": polymarket, "oddspapi": oddspapi, "archive": lambda refresh: archive(),
-         "restore": lambda refresh: restore()}[sys.argv[1]](refresh="--refresh" in sys.argv)
+        {"kalshi": kalshi, "polymarket": polymarket, "oddspapi": oddspapi, "oddspapi-books": oddspapi_books,
+         "archive": lambda refresh: archive(), "restore": lambda refresh: restore()}[sys.argv[1]](refresh="--refresh" in sys.argv)

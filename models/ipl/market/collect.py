@@ -49,7 +49,7 @@ def get(url, params=None):
         url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     req = urllib.request.Request(url, headers={"User-Agent": "research-client", "Accept": "application/json",
                                                "Accept-Encoding": "gzip"})
-    for attempt in range(8):
+    for attempt in range(14):
         try:
             with urllib.request.urlopen(req, timeout=40) as r:
                 body = r.read()
@@ -60,8 +60,8 @@ def get(url, params=None):
         except urllib.error.HTTPError as e:
             if e.code != 429 and e.code < 500:
                 raise
-            time.sleep(2.0 * (attempt + 1))   # rate limited or a server error: back off and retry
-    raise RuntimeError(f"gave up on {url}")
+            time.sleep(min(60.0, 4.0 * (attempt + 1)))   # rate limited or a server error: back off and retry
+    raise RuntimeError(f"gave up on {url.split('apiKey=')[0]}")   # never the key in a message or a log
 
 
 def save(source, name, url, payload, gz=False):

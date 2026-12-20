@@ -81,6 +81,20 @@ class Consensus(unittest.TestCase):
         self.assertTrue(c.toss)
         self.assertEqual(c.sources, "betfair+kalshi+pinnacle")
 
+    def test_books_on_one_feed_count_once(self):
+        F = forecasts([("1", "India", "England", "A", (0.5, 0.3, 0.2), (0.5, 0.3, 0.2), 0.6)])
+        p = pd.DataFrame([two_sides("1", b, "h24", "India", "England", 0.70) for b in ("unibet", "betrivers", "prolineplus", "leovegas")] +
+                         [two_sides("1", "pinnacle", "h24", "India", "England", 0.60),
+                          three("1", "ladbrokes", "h24", "India", "England", 0.44, 0.36, 0.20),
+                          three("1", "coral", "h24", "India", "England", 0.44, 0.36, 0.20),
+                          three("1", "kalshi", "h24", "India", "England", 0.48, 0.32, 0.30 - 0.10)])
+        o = S.orient(p, F)
+        self.assertEqual(o.set_index("source")["feed"].to_dict()["prolineplus"], "kambi")
+        c = S.consensus(o).iloc[0]
+        self.assertEqual(c.feeds, 4)                              # kambi, pinnacle, entain, kalshi
+        self.assertAlmostEqual(c.two, 0.60)                       # median of 0.70, 0.60, 0.55, 0.60; not the Kambi 0.70
+        self.assertAlmostEqual(S.fair_value(o, "A"), 0.46)        # entain 0.44 and kalshi 0.48, each once
+
     def test_fair_value_of_half_payoff(self):
         g = pd.DataFrame([dict(structure="three_binary", pA=0.5, pB=0.3, pD=0.2, half=0.6),
                           dict(structure="two_way_half", pA=np.nan, pB=np.nan, pD=np.nan, half=0.64)])
@@ -97,6 +111,19 @@ class Costs(unittest.TestCase):
         self.assertAlmostEqual(S.cost("polymarket", 0.5), 0.5 + S.POLY_HALF_SPREAD)
         self.assertAlmostEqual(S.cost("kalshi", 0.5, 0.02), 0.51 + 0.07 * 0.51 * 0.49)
         self.assertLessEqual(S.cost("polymarket", 0.995), S.MAX_PRICE)
+
+    def test_bookmaker_costs_its_odds_and_unknown_sources_are_refused(self):
+        self.assertAlmostEqual(S.cost("prolineplus", 0.55), 0.55)
+        self.assertAlmostEqual(S.cost("draftkings", 0.55), 0.55)
+        with self.assertRaises(ValueError):
+            S.cost("somewhere", 0.5)
+
+    def test_draw_no_bet_payoff(self):
+        self.assertEqual(S.payoff("A_dnb", 0.6).tolist(), [1.0, 0.0, 0.6])       # the stake comes back on a draw
+        self.assertEqual(S.payoff("B", 0.6).tolist(), [0.0, 1.0, 0.0])
+        g = pd.DataFrame([dict(structure="three_binary", pA=0.5, pB=0.3, pD=0.2, half=0.6)])
+        self.assertAlmostEqual(S.fair_value(g, "A_dnb", 0.6), 0.5 + 0.2 * 0.6)
+        self.assertAlmostEqual(S.kelly([0.5, 0.3, 0.2], S.payoff("A_dnb", 0.5), 0.5), 0.25, places=3)   # (0.5 - 0.3) / 0.8 at evens
 
     def test_kelly(self):
         self.assertAlmostEqual(S.kelly([0.6, 0.4, 0.0], (1, 0, 0), 0.5), 0.2, places=3)
@@ -139,6 +166,18 @@ class Betting(unittest.TestCase):
         # match 2: the model agrees with the price, no bet; its stale close is not bet with the toss-known forecast
         self.assertFalse(((B.match_id == "2") & (B.state == "close")).any())
         self.assertFalse(((B.match_id == "2") & (B.edge_min == 0.03)).any())
+
+    def test_draw_no_bet_bet_settles_at_the_stake_on_a_draw(self):
+        F = forecasts([("1", "India", "England", "draw", (0.60, 0.20, 0.20), (0.60, 0.20, 0.20), 0.7)])
+        p = pd.DataFrame([price_row("1", "draftkings", "h24", "draw_no_bet", "India", "England", two=0.625, r1=0.66, r2=0.40),
+                          three("1", "kalshi", "close", "India", "England", 0.52, 0.28, 0.20, spread=0.02)])
+        o = S.orient(p, F)
+        B = S.bets(pd.concat([o, S.consensus(o)], ignore_index=True), F, ["m"])
+        b = B[(B.state == "h24") & (B.edge_min == 0.0)].iloc[0]
+        self.assertEqual((b.payoff, b.source), ("A_dnb", "draftkings"))
+        self.assertAlmostEqual(b.edge, 0.60 + 0.20 * 0.66 - 0.66)
+        self.assertAlmostEqual(b.ret, 0.0)                         # drawn: stake back
+        self.assertAlmostEqual(b.fair_close, 0.52 + 0.20 * 0.66)
 
     def test_run_writes_every_table(self):
         r = S.run(self.F, self.p, ["m"], n_boot=50)
