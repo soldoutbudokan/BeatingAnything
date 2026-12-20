@@ -47,7 +47,7 @@ def main(argv):
                 print(f"[download] {url}")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 urllib.request.urlretrieve(url, path)
-    from models.intl import diagnostics, export, final_fit, holdout, ingest, meta, method, prep, ratings, schedule, tune
+    from models.intl import diagnostics, elo_blend, export, final_fit, holdout, ingest, meta, method, prep, ratings, schedule, tune
     # both formats are ingested first: each one's priors read the other's record
     for k in ("odi", "test"):
         fmt = FORMATS[k]
@@ -70,6 +70,8 @@ def main(argv):
         static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
         step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda k=k: ratings.main(k), force,
              [pr / "model.pkl", pr / "holdout_eta.npz"] + static_in)
+        if k == "test":   # ratings for the optional Elo blend (models/intl/elo_blend.py), off unless switched on
+            step("test: Elo ratings", [ex / "elo.json"], lambda: elo_blend.write("test"), force, [pr / "matches.parquet"])
         step(f"{k}: players, teams, grounds", [ex / "players.json", ex / "teams.json", ex / "venues.json", ex / "ids.json"],
              lambda k=k: export.main(k), force, [pr / "ratings.pkl"])
         step(f"{k}: diagnostics", [ex / "diagnostics.json"], lambda k=k: diagnostics.main(k), force,

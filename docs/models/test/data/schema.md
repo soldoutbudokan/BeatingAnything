@@ -16,7 +16,7 @@ that cricsheet has no record of.
 | `modelled`, `reason` | false with a reason when a side has no data |
 | `lineups.A / .B` | `order` (11 ids, batting order), `plan` (bowling plan), `roles` and `names` for unrated players, `source` |
 | `toss` | `winner`, `decision`, `bat_first` once known |
-| `proj` | pre-match simulation: `p_A`, `p_B`, `p_draw`, `p_tie`, `match_runs`, `match_sixes`, `lead1_mean`, `overs_mean`, `day[]` (share ending on each day), and per side `bat_first_total`, `t1_mean`, `t1_q` (5/25/50/75/95th percentiles), `top_bat[]`, `top_bowl[]` |
+| `proj` | pre-match simulation: `p_A`, `p_B`, `p_draw`, `p_tie`, `match_runs`, `match_sixes`, `lead1_mean`, `overs_mean`, `day[]` (share ending on each day), and per side `bat_first_total`, `t1_mean`, `t1_q` (5/25/50/75/95th percentiles), `top_bat[]`, `top_bowl[]`; `elo_blend` (`weight`, `elo_p_A`, `as_of`, and the `simulator` `p_A`, `p_B` before blending) only when the Elo blend is switched on |
 | `raw` | the feed fields kept so a later run can retain the fixture if the feed drops out |
 
 ## teams.json
@@ -52,3 +52,8 @@ Every vector has 11 entries in the order of `classes`.
 ## diagnostics.json, meta.json, ids.json, method.md
 Diagnostics: `holdout`, `tuning[]`, `adopted`, `replay`, `shock`, `flow`. Meta: build stamp, counts, adopted settings,
 file sizes, simulator speed. `ids.json`: `cricinfo` (ESPN / Cricinfo id to cricsheet id) and `names`.
+
+## elo.json
+Results-only Elo after every Test to `as_of` (the build's data cut-off): `K`, `H` (home points), `decay`, `ratings`
+(side to rating). Read by `models/intl/elo_blend.py` only when `INTL_TEST_ELO_BLEND` is set; the published
+projections are the simulator's alone otherwise.

@@ -1,4 +1,4 @@
-# Cricket Tests: 24 bookmakers, a rebuilt backtest, an Elo blend
+# Cricket Tests: 25 price sources, a rebuilt backtest, an Elo blend
 
 December 20, 2026. Results of the tests declared in
 [cricket-test-books-declaration-2026-12-20.md](cricket-test-books-declaration-2026-12-20.md). Where the prices
@@ -8,14 +8,17 @@ excludes zero.
 
 ## Summary
 
+* **The declared blend test passes.** On sixteen folds (297 held-out Tests from 2019, 258 decided), averaging the
+  simulator's two-way log-odds with Elo's, Elo frozen at the fold's cut-off, lowers two-way log loss by 0.016
+  [-0.031, -0.001]. Most of the gain is from 2023 on: the 2019-22 folds alone give -0.007 [-0.030, +0.014]. The
+  blend is level with Elo, not better. As declared, it is in as a switch that is off by default (section 6).
 * **Rebuilt walk-forward, eight folds.** 154 held-out Tests, one more than the published run. Two-way log loss
   0.630 against 0.607 for a results-only Elo: model minus Elo +0.023 [-0.019, +0.065]. Three-way 0.897, up from
   0.883 because the new Test, Australia v New Zealand of 9 December, was a draw the model gave 8%.
 * **Half simulator, half Elo.** Averaging the two log-odds, Elo frozen at the fold's cut-off, beats the simulator on
-  these folds: -0.021 [-0.041, -0.002] two-way, -0.018 [-0.036, -0.002] three-way. It is level with Elo. This is
-  not the declared test, which runs on sixteen folds (section 6).
-* **Against the books.** On the 34 decided Tests with a closing price the consensus of 24 bookmakers, exchanges and
-  prediction markets has log loss 0.679. The model is +0.029 [-0.058, +0.123] behind it, the blend -0.010
+  these folds: -0.021 [-0.041, -0.002] two-way, -0.018 [-0.036, -0.002] three-way. It is level with Elo.
+* **Against the books.** On the 34 decided Tests with a closing price the consensus of 25 sources (22 bookmakers,
+  Betfair's exchange, Kalshi and Polymarket) has log loss 0.679. The model is +0.029 [-0.058, +0.123] behind it, the blend -0.010
   [-0.067, +0.047], Elo -0.015 [-0.080, +0.059]. No interval excludes zero. The four original sources alone give
   the same answer.
 * **More books, same Tests.** The new bookmakers priced the same 47 Tests the four sources already had. They make
@@ -62,7 +65,7 @@ Two-way differences on 136 decided Tests:
 The fitted weight is worse than the fixed half because the folds that fit it are few: from the fifth fold on the
 fitted weight on the simulator goes negative (-0.17 to -0.25). A logistic stack on both log-odds puts -0.14 on the
 simulator and 0.89 on Elo, leave-one-fold-out 0.610. So on these folds the simulator's two-way forecast holds
-nothing Elo lacks; what it adds is the draw.
+nothing Elo lacks. The blend still needs the simulator for the draw, which Elo does not price.
 
 Where it helps is the confident end. Favourites by the forecaster's own chance:
 
@@ -171,8 +174,8 @@ needs (80% power, 5% two-sided, 76% of Tests decided):
 | Elo | 0.213 | 525 | 0.040 | 0.031 |
 | Kalshi against Polymarket | 0.064 | 48 | 0.012 | 0.009 |
 
-The blend needs fewer Tests because it tracks the market more closely. The sixteen-fold backtest has about 300
-Tests from 2019 to 2026; with closing prices for all of them it could find a gap of 0.03 between the blend and the
+The blend needs fewer Tests because it tracks the market more closely. The sixteen-fold backtest has 297 Tests
+from 2019 to 2026; with closing prices for all of them it could find a gap of about 0.03 between the blend and the
 close. That is the case for the OddsPortal and Betfair archives.
 
 ## 5. Start times
@@ -191,7 +194,82 @@ Tests rose by about 0.002. A test (`test_close_is_never_read_after_the_scheduled
 
 ## 6. Sixteen folds and the declared blend test
 
-Running. Filled in when the earlier folds finish.
+Eight earlier half-year folds, cut-offs January 2019 to July 2022, were fitted with the same code and settings.
+With the eight later ones that makes 297 held-out Tests from 3 January 2019 to 9 December 2026, 258 decided. Shock
+sizes are leave-one-fold-out over all sixteen folds (`adopted:lofo16`), so the later folds' numbers differ a little
+from sections 1 and 2. Elo is tuned on Tests before 2019 (K 32, 120 home points, no decay).
+
+**The declared test passes.** Blend minus model, two-way, on all 258 decided Tests: -0.016 [-0.031, -0.001]. Other
+bootstrap seeds move the upper end between -0.0011 and -0.0017. Resampling whole folds gives [-0.025, -0.008] and
+whole months [-0.031, -0.002]. The blend is better in 11 of the 16 folds.
+
+| Forecaster | Two-way (258 decided) | Three-way (297) | Minus Elo, two-way |
+|---|---|---|---|
+| Model (`adopted:lofo16`) | 0.598 | 0.885 | +0.019 [-0.012, +0.051] |
+| Blend: half model, half Elo frozen at cut-off | 0.582 | 0.871 | +0.003 [-0.015, +0.022] |
+| Blend, weight fitted on earlier folds | 0.586 | 0.875 | +0.007 [-0.013, +0.028] |
+| Blend with Elo updated to each match day | 0.581 | 0.870 | +0.002 [-0.014, +0.018] |
+| Elo, updated to each match day | 0.579 | | |
+| Elo frozen at cut-off | 0.581 | | +0.002 [-0.008, +0.012] |
+| Coin | 0.693 | | +0.114 [+0.050, +0.175] |
+
+Differences by period, two-way unless marked:
+
+| Comparison | All sixteen folds | 2019-22 folds | 2023-26 folds |
+|---|---|---|---|
+| Decided Tests | 258 | 122 | 136 |
+| Blend minus model (the declared test) | -0.016 [-0.031, -0.001] | -0.007 [-0.030, +0.014] | -0.024 [-0.045, -0.004] |
+| Blend minus Elo | +0.003 [-0.015, +0.022] | +0.004 [-0.020, +0.028] | +0.003 [-0.024, +0.030] |
+| Blend minus Elo frozen at cut-off | +0.002 [-0.014, +0.017] | -0.008 [-0.029, +0.015] | +0.010 [-0.011, +0.031] |
+| Model minus Elo frozen at cut-off | +0.018 [-0.013, +0.048] | 0.000 [-0.044, +0.044] | +0.034 [-0.007, +0.076] |
+| Fitted weight minus model | -0.012 [-0.032, +0.007] | +0.001 [-0.021, +0.023] | -0.024 [-0.055, +0.005] |
+| Live-Elo blend minus model | -0.018 [-0.034, -0.002] | -0.013 [-0.035, +0.008] | -0.022 [-0.045, +0.001] |
+| Three-way, blend minus model (297, 143, 154 Tests) | -0.014 [-0.027, -0.001] | -0.006 [-0.025, +0.012] | -0.021 [-0.040, -0.003] |
+
+What the table says:
+
+* The pass rests mostly on the later folds. In 2019-22 the simulator was level with frozen Elo (0.557 against
+  0.557) and blending gained 0.007, interval through zero. From 2023 the simulator falls behind Elo and the blend
+  closes the gap.
+* The blend is level with Elo in every period. It does not beat Elo; it repairs the simulator's two-way price and
+  keeps the simulator's draw, which Elo does not have. Draws: the simulator said 13.2% and 13.1% happened (14.9%
+  and 14.7% in 2019-22).
+* The fitted weight starts above a half on the simulator (0.77 in `h2020a`) and falls to 0.19 by `h2026b`. It does
+  no better than the fixed half: fitted minus fixed +0.004 [-0.006, +0.014]. A stack on both log-odds over all
+  sixteen folds puts 0.18 (se 0.25) on the simulator and 0.69 (se 0.27) on Elo.
+* Every forecaster is too sure at the top, each by more than 2.5 standard errors. Favourites given 90% or more won
+  79% for the model (29 Tests), 81% for the blend (26) and 77% for frozen Elo (22).
+* First-innings totals: bias +0.9 runs; the 90% and 50% ranges hold 90.6% and 55.2% of 594 innings. The largest team
+  miss is still Bangladesh away: 6 wins against 2.8 expected (z = 2.2, 27 Tests).
+* On the 212 backtest Tests from July 2021 to November 2026, three-way log loss is 0.876 for the model and 0.860 for
+  the blend. The outside Betfair figure for that window, 0.860, is on another project's 197 Tests.
+
+Earlier folds, two-way:
+
+| Fold | Decided | Model | Blend | Elo | Elo frozen |
+|---|---|---|---|---|---|
+| h2019a | 11 | 0.690 | 0.669 | 0.661 | 0.660 |
+| f2019 | 21 | 0.383 | 0.387 | 0.414 | 0.421 |
+| h2020a | 9 | 0.662 | 0.653 | 0.596 | 0.655 |
+| f2020 | 10 | 0.502 | 0.504 | 0.534 | 0.513 |
+| h2021a | 20 | 0.620 | 0.593 | 0.579 | 0.580 |
+| f2021 | 15 | 0.525 | 0.508 | 0.503 | 0.506 |
+| h2022a | 20 | 0.611 | 0.614 | 0.600 | 0.631 |
+| f2022 | 16 | 0.554 | 0.556 | 0.552 | 0.567 |
+
+The first run of the earlier folds stopped in the simulator: in four of them too few grounds had four Tests since
+2019 to size the pitch dials, and the dials came out as NaN, which is not valid JSON. A dial the data cannot size is
+now zero and does nothing (`models/intl/ratings.py`, with a test). No backtest job sets pitch conditions, and the
+later folds and the published build had no NaN, so no number here or in the published sheets moves.
+
+**What changes.** As declared, the blend goes into the published Test forecast as an optional step whose default
+changes nothing. `INTL_TEST_ELO_BLEND=0.5` makes `python -m models.intl.schedule test` blend each Test's two-way
+price with Elo frozen at the build's data cut-off; unset, the projections are the simulator's alone. The ratings are
+in `docs/models/test/data/elo.json` (written by the Test build; today's file stops at the published cut-off, 27
+November) with the eight-fold settings, K 28 and 120 home points, tuned on Tests to July 2022. Switched on with
+today's export, the blend would move South Africa's chance against England on 26 December from 0.471 to 0.611 and
+Australia's against New Zealand from 0.526 to 0.616, India's against Australia on 21 January from 0.553 to 0.543,
+and England's against Australia on 18 June from 0.519 to 0.490. Draw chances stay as they are.
 
 ## 7. Reproduce
 
@@ -206,6 +284,9 @@ python -m models.intl.market.score adopted:lofo adopted:lofo_elo --sources kalsh
 python reports/cricket-test-books-2026-12-20.py std
 ```
 
-Sixteen folds: the same with `BACKTEST_FOLDS=ext` and the simulation `adopted:lofo16`, after
-`fit baseline`, `elo`, `resid baseline`, `fit adopted` and `sim adopted --name lofo16` on the earlier folds.
-Per-Test forecasts of the eight folds are in `data/backtest/test/forecasts_std.csv`.
+Sixteen folds: `BACKTEST_FOLDS=ext` with `python -m models.intl.backtest` steps `fit baseline`, `elo`,
+`resid baseline` and `fit adopted` on the earlier folds, then
+`UNC_VARIANT=adopted python -m models.intl.backtest sim adopted --name lofo16 --edit models.intl.uncertainty.sizing:edit_lofo`,
+the three blend commands above on `adopted:lofo16`, and `python reports/cricket-test-books-2026-12-20.py ext`.
+Per-Test forecasts are in `data/backtest/test/forecasts_std.csv` (eight folds) and `forecasts_ext.csv` (sixteen).
+The published step's ratings: `python -m models.intl.elo_blend --through 2026-11-27`.
