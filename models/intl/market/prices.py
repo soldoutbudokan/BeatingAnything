@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl.config import ROOT
+from models.intl.market import starts as st
 from models.intl.market.collect import (NATIONS, ODDSPAPI_RESULT, RAW, kalshi_start, load, nation, oddspapi_test, poly_start,
                                         poly_test, sides)
 
@@ -317,10 +318,13 @@ def key(m, fx, days=1.5):
     return c.iloc[0] if len(c) == 1 else None
 
 
-def normalise(markets=None, fx=None):
-    """Long table (COLS): one row per matched market, source and state; and the unmatched markets."""
+def normalise(markets=None, fx=None, starts=None):
+    """Long table (COLS): one row per matched market, source and state; and the unmatched markets. `start` is the
+    earlier of the market's own start and ESPN's scheduled one (starts.py; `starts` maps match id to it), so the
+    close is never a price from after either."""
     markets = all_markets() if markets is None else markets
     fx = fixtures() if fx is None else fx
+    starts = st.load() if starts is None else starts
     rows, unmatched = [], []
     for m in markets:
         r = key(m, fx)
@@ -328,8 +332,9 @@ def normalise(markets=None, fx=None):
             unmatched.append(dict(source=m["source"], market_id=m["market_id"], a=m["a"], b=m["b"], start=m["start"]))
             continue
         flip = r.team1 != m["a"]
+        start = st.safe(m["start"], r.match_id, starts)
         for state, off in STATES.items():
-            q = price(m, m["start"] + off)
+            q = price(m, start + off)
             if q is None:
                 continue
             pa, pb = (q["p_b"], q["p_a"]) if flip else (q["p_a"], q["p_b"])
@@ -337,7 +342,7 @@ def normalise(markets=None, fx=None):
             half = 1 - q["p_half"] if flip else q["p_half"]
             ra, rb = (q["raw_b"], q["raw_a"]) if flip else (q["raw_a"], q["raw_b"])
             rows.append(dict(match_id=r.match_id, source=m["source"], state=state, market_id=m["market_id"],
-                             structure=m["structure"], team1=r.team1, team2=r.team2, start=m["start"],
+                             structure=m["structure"], team1=r.team1, team2=r.team2, start=start,
                              price_ts=q["price_ts"], age_min=round(q["age_min"], 1), p_team1=pa, p_team2=pb,
                              p_draw=q["p_d"], p_team1_two_way=two, p_team1_half=half, raw_team1=ra, raw_team2=rb,
                              raw_draw=q["raw_d"], overround=q["overround"],

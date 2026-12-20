@@ -21,6 +21,11 @@ where a result that is not a win pays half (`p_team1_half`):
 `age_min` is the quote's age at the state. Polymarket's buckets are three to twelve hours for events before
 September 2026 (captured 20 December 2026), so their post_toss row is that morning's price, not a post-toss one.
 
+`start` is the earlier of the market's own start and ESPN's scheduled one for the keyed match (starts.py), so no
+state is read after either; `market_start` and `espn_start` keep the two. Kalshi's older events carry a date only
+and the time inferred from their expiration was seven hours late for one match. Where the market's start is the
+early one (Polymarket, five hours for three Sri Lanka v England ODIs) the post_toss row is a pre-toss price.
+
 python -m models.intl.market.odi kalshi|polymarket [--refresh]
 python -m models.intl.market.odi prices
 python -m models.intl.market.odi archive|restore
@@ -38,6 +43,7 @@ import pandas as pd
 from models.intl.config import ROOT
 from models.intl.market import collect as c
 from models.intl.market import prices as px
+from models.intl.market import starts as st
 
 RAW = ROOT / "data" / "raw" / "markets" / "odi"
 OUT = ROOT / "data" / "markets" / "odi"
@@ -47,7 +53,8 @@ STATES = {"h24": timedelta(hours=-24), "pre_news": timedelta(hours=-3), "post_to
 ODI_TEXT = re.compile(r"\bodis?\b|one[- ]day international", re.I)
 NOT_ODI = re.compile(r"\bt20|twenty20|\btest\b|\bsixes\b|\bt10\b|hundred|warm-?up|top batter|toss|completed", re.I)
 COLS = ["match_id", "source", "state", "market_id", "team1", "team2", "start", "price_ts", "age_min", "p_team1_half",
-        "raw_team1", "raw_team2", "overround", "spread", "liquidity", "liquidity_unit", "volume_total", "volume_unit"]
+        "raw_team1", "raw_team2", "overround", "spread", "liquidity", "liquidity_unit", "volume_total", "volume_unit",
+        "market_start", "espn_start"]
 
 
 # %% which events are men's ODIs between Test nations
@@ -195,11 +202,13 @@ def fixtures():
     return d
 
 
-def table(markets=None, fx=None):
+def table(markets=None, fx=None, starts=None):
     """(prices, unmatched). A price is the first side's raw price over the sum of both: two contracts that pay 1
-    between them, so a no result or a tie is half each."""
+    between them, so a no result or a tie is half each. `starts` maps a match id to its scheduled start (default:
+    the ESPN table); states are read against the earlier of that and the market's own start."""
     markets = kalshi_markets() + poly_markets() if markets is None else markets
     fx = fixtures() if fx is None else fx
+    starts = st.load() if starts is None else starts
     rows, unmatched = [], []
     for m in markets:
         r = px.key(m, fx, days=1.0)   # ODIs of one series can be a day apart; a start is within 14 hours of noon on its date
@@ -207,13 +216,15 @@ def table(markets=None, fx=None):
             unmatched.append(dict(source=m["source"], market_id=m["market_id"], a=m["a"], b=m["b"], start=m["start"]))
             continue
         flip = r.team1 != m["a"]
+        start = st.safe(m["start"], r.match_id, starts)
         for state, off in STATES.items():
-            q = px.price(m, m["start"] + off)
+            q = px.price(m, start + off)
             if q is None:
                 continue
             rows.append(dict(
                 match_id=r.match_id, source=m["source"], state=state, market_id=m["market_id"], team1=r.team1,
-                team2=r.team2, start=m["start"], price_ts=q["price_ts"], age_min=round(q["age_min"], 1),
+                team2=r.team2, start=start, market_start=m["start"], espn_start=starts.get(str(r.match_id), pd.NaT),
+                price_ts=q["price_ts"], age_min=round(q["age_min"], 1),
                 p_team1_half=1 - q["p_half"] if flip else q["p_half"],
                 raw_team1=q["raw_b"] if flip else q["raw_a"], raw_team2=q["raw_a"] if flip else q["raw_b"],
                 overround=q["overround"], spread=q["spread"],

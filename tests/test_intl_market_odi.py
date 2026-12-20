@@ -84,7 +84,7 @@ class Table(unittest.TestCase):
     def test_states_and_orientation(self):
         # the market lists New Zealand first; cricsheet has India as team1
         m = market("polymarket", {"a": leg([(2000, 0.40), (300, 0.42), (20, 0.50)]), "b": leg([(2000, 0.60), (300, 0.58), (20, 0.50)])})
-        t, u = odi.table([m], FX)
+        t, u = odi.table([m], FX, {})
         self.assertEqual(len(u), 0)
         got = t.set_index("state")["p_team1_half"]
         self.assertAlmostEqual(got["h24"], 0.60)
@@ -95,20 +95,40 @@ class Table(unittest.TestCase):
 
     def test_post_toss_price_is_read_before_the_first_ball(self):
         m = market("kalshi", {"a": leg([(60, 0.40), (5, 0.70)]), "b": leg([(60, 0.60), (5, 0.30)])})
-        t, _ = odi.table([m], FX)
+        t, _ = odi.table([m], FX, {})
         self.assertAlmostEqual(t.set_index("state")["p_team1_half"]["post_toss"], 0.60)   # the tick five minutes out is not used
 
     def test_margin_is_shared_and_dead_books_refused(self):
         m = market("kalshi", {"a": leg([(30, 0.63)]), "b": leg([(30, 0.42)])})
-        t, _ = odi.table([m], FX)
+        t, _ = odi.table([m], FX, {})
         self.assertAlmostEqual(t["p_team1_half"].iloc[0], 0.42 / 1.05)
         self.assertAlmostEqual(t["overround"].iloc[0], 0.05)
         dead = market("kalshi", {"a": leg([(30, 0.50)]), "b": leg([(30, 0.20)])})
-        self.assertEqual(len(odi.table([dead], FX)[0]), 0)
+        self.assertEqual(len(odi.table([dead], FX, {})[0]), 0)
+
+    def test_a_late_market_start_is_replaced_by_the_scheduled_one(self):
+        # the market puts the start seven hours late, so its last "pre-match" tick is from the second innings
+        late = START + timedelta(hours=7)
+        legs = {"a": leg([(600, 0.40), (30, 0.42), (-200, 0.90)]), "b": leg([(600, 0.60), (30, 0.58), (-200, 0.10)])}
+        own, _ = odi.table([market("kalshi", legs, start=late)], FX, {})
+        self.assertAlmostEqual(own.set_index("state")["p_team1_half"]["post_toss"], 0.10)
+        self.assertTrue(own["espn_start"].isna().all())
+        t, _ = odi.table([market("kalshi", legs, start=late)], FX, {"9": START})
+        row = t.set_index("state").loc["post_toss"]
+        self.assertAlmostEqual(row["p_team1_half"], 0.58)
+        self.assertEqual((row["start"], row["market_start"], row["espn_start"]), (START, late, START))
+
+    def test_an_early_market_start_is_kept(self):
+        # the other way round: the scheduled start is later than the market's, and the market's is still the one used
+        legs = {"a": leg([(600, 0.40), (30, 0.42), (5, 0.90)]), "b": leg([(600, 0.60), (30, 0.58), (5, 0.10)])}
+        t, _ = odi.table([market("kalshi", legs)], FX, {"9": START + timedelta(hours=5)})
+        row = t.set_index("state").loc["post_toss"]
+        self.assertAlmostEqual(row["p_team1_half"], 0.58)
+        self.assertEqual((row["start"], row["espn_start"]), (START, START + timedelta(hours=5)))
 
     def test_unknown_fixture_is_listed_not_guessed(self):
         m = market("polymarket", {"a": leg([(30, 0.5)]), "b": leg([(30, 0.5)])}, a="England", b="Australia")
-        t, u = odi.table([m], FX)
+        t, u = odi.table([m], FX, {})
         self.assertEqual((len(t), len(u)), (0, 1))
 
 

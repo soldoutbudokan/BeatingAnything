@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 try:
-    from models.ipl.market.prices import STATE_OFFSET, back_odds, join, price_at, state_prices, team_in, two_way
+    from models.ipl.market.prices import STATE_OFFSET, back_odds, join, poly_points, price_at, state_prices, team_in, two_way
     from models.ipl.market.score import BETFAIR_COMMISSION, bets
 except ImportError:
     join = None
@@ -48,6 +48,14 @@ class MarketJoin(unittest.TestCase):
                           "team2": ["Chennai Super Kings", "Chennai Super Kings", "Gujarat Titans"],
                           "state": ["pre_news", "post_toss", "pre_news"]})
         self.assertTrue(join(p, self.s)["market_p_team1"].isna().all())   # same sides, a year apart
+
+    def test_polymarket_bucket_is_dated_at_its_end_and_the_settlement_row_dropped(self):
+        # data-api rows: a three-hour bucket that starts at 1000 is known at 11800; the resolution-0 row is the settled price
+        rows = [{"timestamp": 1000, "price": 0.55, "resolution_seconds": 10800},
+                {"timestamp": 11800, "price": 0.60, "resolution_seconds": 10800},
+                {"timestamp": 40000, "price": 1.0, "resolution_seconds": 0}]
+        self.assertEqual(poly_points(rows), [(11800, 0.55), (22600, 0.60)])
+        self.assertEqual(poly_points([{"t": 1000, "p": 0.5}]), [(1000, 0.5)])      # a 2025 capture from the CLOB
 
     def test_state_prices_need_no_ledger(self):
         other = self.s.assign(team="Chennai Super Kings", price=1 - self.s["price"])

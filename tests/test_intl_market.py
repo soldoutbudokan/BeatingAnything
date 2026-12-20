@@ -179,6 +179,20 @@ class Keying(unittest.TestCase):
         self.assertEqual(list(t.columns), COLS)
         self.assertEqual(len(u), 0)
 
+    def test_close_is_never_read_after_the_scheduled_start(self):
+        # the market lists its start an hour late: its last tick before that is from the first session
+        late = START + timedelta(hours=1)
+        legs = {"a": leg([(2, 0.60), (-0.5, 0.30)]), "b": leg([(2, 0.20), (-0.5, 0.40)]), "d": leg([(2, 0.20), (-0.5, 0.30)])}
+        own, _ = normalise([market("kalshi", "three_binary", legs, start=late)], self.fx, {})
+        self.assertAlmostEqual(own[own["state"] == "close"].iloc[0].p_team2, 0.30)
+        t, _ = normalise([market("kalshi", "three_binary", legs, start=late)], self.fx, {"1": START})
+        c = t[t["state"] == "close"].iloc[0]
+        self.assertAlmostEqual(c.p_team2, 0.60)
+        self.assertEqual(c.start, START)
+        # a scheduled start later than the market's own changes nothing
+        t, _ = normalise([market("kalshi", "three_binary", legs)], self.fx, {"1": late})
+        self.assertAlmostEqual(t[t["state"] == "close"].iloc[0].p_team2, 0.60)
+
     def test_unmatched_reported(self):
         t, u = normalise([market("kalshi", "x", {}, a="Afghanistan", b="Zimbabwe")], self.fx)
         self.assertEqual((len(t), len(u)), (0, 1))

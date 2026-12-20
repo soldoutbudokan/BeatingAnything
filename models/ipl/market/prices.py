@@ -86,6 +86,20 @@ def two_way(odds1, odds2, start):
     return out[out["price"].notna().cummax()].reset_index(drop=True)   # from the first two-sided quote on
 
 
+def poly_points(rows):
+    """(epoch seconds, price) from one Polymarket token's saved history. CLOB rows (the captures of 2025) are a
+    price at a time. data-api rows are the book midpoint of a bucket that starts at `timestamp` and lasts
+    `resolution_seconds`: dated at the bucket's end, so never read before it was known. Its row with resolution 0 is
+    the price now (the settlement value of a closed market), not history, and is dropped."""
+    out = []
+    for h in rows:
+        if "t" in h:
+            out.append((h["t"], float(h["p"])))
+        elif h.get("resolution_seconds"):
+            out.append((h["timestamp"] + h["resolution_seconds"], float(h["price"])))
+    return out
+
+
 def oddspapi_series():
     """Pinnacle and Betfair Exchange, one frame in the load_series layout."""
     frames = []
@@ -137,9 +151,9 @@ def load_series():
         teams = [sides[0][0], sides[1][0]]
         start = pd.to_datetime(mk["gameStartTime"], utc=True)
         for side, tok in zip(teams, toks):
-            for h in rec.get("history", {}).get(tok, []):
-                rows.append(("polymarket", str(mk["id"]), side, "|".join(teams), pd.to_datetime(h["t"], unit="s", utc=True),
-                             float(h["p"]), start, np.nan))
+            for t, px in poly_points(rec.get("history", {}).get(tok, [])):
+                rows.append(("polymarket", str(mk["id"]), side, "|".join(teams), pd.to_datetime(t, unit="s", utc=True),
+                             px, start, np.nan))
     cols = ["source", "market_id", "team", "teams", "ts", "price", "start", "spread"]
     frames = [x for x in [pd.DataFrame(rows, columns=cols)] + oddspapi_series() if len(x)]
     return pd.concat(frames, ignore_index=True)[cols] if frames else pd.DataFrame(columns=cols)
