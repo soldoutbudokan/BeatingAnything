@@ -4,6 +4,9 @@ Kalshi prices are dollars (0-1): the mid of bid and ask when both are quoted, el
 Betfair Exchange (through OddsPapi) quote decimal odds on each side: backing team 1 costs 1 / odds1 (the ask) and
 backing team 2 leaves 1 - 1 / odds2 for team 1 (the bid). The price is their mid and the spread is ask - bid, which
 is Pinnacle's margin and, on the exchange, the gap between the two best back prices.
+
+python -m models.ipl.market.prices     (writes data/markets/ipl/prices.csv.gz: every captured price at each state,
+                                        which needs no forecast ledger and is small enough to track)
 """
 # %% imports
 import json
@@ -13,7 +16,7 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 
-from models.ipl.config import PROC
+from models.ipl.config import PROC, ROOT
 from models.ipl.market.collect import RAW, load
 from models.ipl.team import SHORT, TEAM_ALIASES
 
@@ -175,3 +178,44 @@ def join(process, series):
     out = process.merge(q, how="left", left_index=True, right_on="_row").drop(columns="_row").reset_index(drop=True)
     out["market_source"] = out["market_source"].astype(object).where(out["market_source"].notna(), None)
     return out
+
+
+# %% the season's prices without a forecast ledger
+
+
+OUT = ROOT / "data" / "markets" / "ipl"
+STATE_COLS = ["source", "market_id", "team", "opponent", "start", "state", "price", "spread", "age_min"]
+
+
+def state_prices(series=None):
+    """One row per source, market, side and information state: the side's price at the state's cut-off, its
+    spread and the quote's age in minutes. A side with no usable quote at a state has no row. The raw captures
+    are too large to track (the exchange's in-play ticks), so this table is what survives a new container; a
+    forecast joins it on the two franchises and the start, as `join` does."""
+    series = load_series() if series is None else series
+    rows = []
+    series = series.dropna(subset=["start"]).sort_values("ts")
+    for (src, mid, team), g in series.groupby(["source", "market_id", "team"], sort=True):
+        start = g["start"].iloc[0]
+        other = [t for t in g["teams"].iloc[0].split("|") if t != team]
+        for state, off in STATE_OFFSET.items():
+            when = start + off
+            px = price_at(g, when)
+            if np.isnan(px):
+                continue
+            last = g[g["ts"] <= when].iloc[-1]
+            rows.append((src, mid, team, other[0] if other else None, start, state, px, last["spread"],
+                         round((when - last["ts"]).total_seconds() / 60, 1)))
+    return pd.DataFrame(rows, columns=STATE_COLS).sort_values(["start", "source", "market_id", "team", "state"]).reset_index(drop=True)
+
+
+def main():
+    t = state_prices()
+    OUT.mkdir(parents=True, exist_ok=True)
+    t.to_csv(OUT / "prices.csv.gz", index=False)
+    print(f"{len(t)} rows, {t.groupby(['start', 'team']).ngroups // 2} fixtures")
+    print(t.groupby(["source", "state"]).size().unstack(fill_value=0).to_string())
+
+
+if __name__ == "__main__":
+    main()

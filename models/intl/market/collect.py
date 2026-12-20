@@ -123,8 +123,8 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def save(source, name, url, payload, gz=True):
-    d = RAW / source
+def save(source, name, url, payload, gz=True, root=None):
+    d = (root or RAW) / source
     (d / name).parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps({"fetched_at": now(), "url": url, "payload": payload})
     p = d / (f"{name}.json.gz" if gz else f"{name}.json")
@@ -167,9 +167,9 @@ def kalshi_start(ev, mk):
     return None
 
 
-def kalshi_events():
+def kalshi_events(series=None):
     events, seen = [], set()
-    for st in KALSHI_SERIES:
+    for st in series or KALSHI_SERIES:
         for status in (None, "settled", "closed", "open", "unopened"):   # the unfiltered list omits some settled events
             cursor = None
             while True:
@@ -610,25 +610,28 @@ def pinnacle_cricket():
 # %% a tracked copy of the raw captures (data/raw is gitignored and this container is ephemeral)
 
 
-def archive():
-    """data/raw/markets/test/ -> data/markets/test/raw_captures.tar (members are already gzipped)."""
+def archive(raw=None):
+    """data/raw/markets/<name>/ -> data/markets/<name>/raw_captures.tar (members are already gzipped). The default
+    is the Test captures; odi.py passes its own directory."""
     import tarfile
-    out = ROOT / "data" / "markets" / "test" / "raw_captures.tar"
+    raw = raw or RAW
+    out = ROOT / "data" / "markets" / raw.name / "raw_captures.tar"
     out.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(out, "w") as tar:
-        for p in sorted(RAW.rglob("*")):
+        for p in sorted(raw.rglob("*")):
             if p.is_file():
-                tar.add(p, arcname=str(p.relative_to(RAW.parent)))
+                tar.add(p, arcname=str(p.relative_to(raw.parent)))
     print(f"{out.relative_to(ROOT)}: {out.stat().st_size / 1e6:.1f} MB")
 
 
-def restore():
+def restore(raw=None):
     """Unpack the tracked copy into data/raw/markets/ (existing files are kept)."""
     import tarfile
-    with tarfile.open(ROOT / "data" / "markets" / "test" / "raw_captures.tar") as tar:
+    raw = raw or RAW
+    with tarfile.open(ROOT / "data" / "markets" / raw.name / "raw_captures.tar") as tar:
         for m in tar.getmembers():
-            if m.isfile() and not (RAW.parent / m.name).exists():
-                tar.extract(m, RAW.parent, filter="data")
+            if m.isfile() and not (raw.parent / m.name).exists():
+                tar.extract(m, raw.parent, filter="data")
 
 
 if __name__ == "__main__":

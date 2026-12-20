@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 try:
-    from models.ipl.market.prices import STATE_OFFSET, back_odds, join, price_at, team_in, two_way
+    from models.ipl.market.prices import STATE_OFFSET, back_odds, join, price_at, state_prices, team_in, two_way
     from models.ipl.market.score import BETFAIR_COMMISSION, bets
 except ImportError:
     join = None
@@ -48,6 +48,18 @@ class MarketJoin(unittest.TestCase):
                           "team2": ["Chennai Super Kings", "Chennai Super Kings", "Gujarat Titans"],
                           "state": ["pre_news", "post_toss", "pre_news"]})
         self.assertTrue(join(p, self.s)["market_p_team1"].isna().all())   # same sides, a year apart
+
+    def test_state_prices_need_no_ledger(self):
+        other = self.s.assign(team="Chennai Super Kings", price=1 - self.s["price"])
+        t = state_prices(pd.concat([self.s, other], ignore_index=True))
+        mi = t[t["team"] == "Mumbai Indians"].set_index("state")
+        self.assertAlmostEqual(mi.loc["pre_news", "price"], 0.55)      # the quote four hours out, not the one an hour out
+        self.assertAlmostEqual(mi.loc["post_toss", "price"], 0.60)     # six minutes before the start is after the cut-off
+        self.assertEqual(mi.loc["post_toss", "opponent"], "Chennai Super Kings")
+        self.assertAlmostEqual(mi.loc["pre_news", "age_min"], 60.0)
+        self.assertEqual(len(t), 4)
+        stale = self.s[self.s["ts"] < self.start - timedelta(hours=20)]
+        self.assertEqual(len(state_prices(stale)), 0)                   # a quote thirty hours old is not a price
 
     def test_one_row_per_source(self):
         p = pd.DataFrame({"match_id": ["1"], "date": pd.Timestamp("2026-04-01"), "team1": "Mumbai Indians",
