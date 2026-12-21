@@ -88,3 +88,13 @@ purpose. The XIs, batting orders and overs bowled are the real ones.
 Written while the first fold was being fitted; nothing had been forecast. R4 resamples matches, as in the first run; R1,
 R2b, R2d and R5 are about first innings and resample whole series. The scoring code is
 `models/intl/backtest/odi_early.py`, committed with this note.
+
+## Amendment, December 21, 23:50 UTC
+
+Written after the first fold was fitted and before anything was simulated or forecast. The published recipe sizes the
+base's shocks on in-sample deliveries since 1 January 2019. A fold cut off on that day has none, and the build stopped
+there. For these eight folds the window is the four years before the cut-off, which is what the first run's earliest
+fold had (2019 to 2022). The first run's folds and the published build do not change.
+
+`h2019a` reached its solution from a cold start in 649 iterations. It is run again from that solution to finish the
+build.

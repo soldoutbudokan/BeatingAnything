@@ -734,9 +734,10 @@ def shock_rows(M, f, holdout=False):
             return None
         z = np.load(hp, allow_pickle=True)
         return f.iloc[z["row"]].reset_index(drop=True), np.insert(z["eta"], REF, 0.0, axis=1), "walk-forward holdout"
-    r = f[f["date"] >= "2019-01-01"].reset_index(drop=True)
+    since = min("2019-01-01", fmt.pool_since)      # a backtest fold cut off before 2023: the four years behind it
+    r = f[f["date"] >= since].reset_index(drop=True)
     D, X = build_design(r, M.idx, fmt, M.lam)
-    return r, np.asarray(X @ M.W), "in-sample since 2019"
+    return r, np.asarray(X @ M.W), f"in-sample since {since[:4]}"
 
 
 def shock_axes():

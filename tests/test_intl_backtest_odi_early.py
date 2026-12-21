@@ -105,6 +105,32 @@ class Pieces(unittest.TestCase):
         a, b = oe.mean_ci(x, None, 500), oe.mean_ci(x, g, 500)
         self.assertGreater(b["hi"] - b["lo"], 1.5 * (a["hi"] - a["lo"]))
 
+    def test_the_base_shocks_read_four_years_or_since_2019(self):
+        """An early fold's published recipe has no innings since 2019 to read; every later build is unchanged."""
+        from types import SimpleNamespace
+        from unittest import mock
+        from models.intl import config
+        from models.intl.backtest import folds
+        try:
+            from models.intl import ratings
+        except ImportError:
+            self.skipTest("numba not installed")
+        f = pd.DataFrame({"date": pd.date_range("2012-01-01", "2026-12-01", freq="7D")})
+
+        def first(pool_since):
+            M = SimpleNamespace(fmt=SimpleNamespace(pool_since=pool_since), idx=None, lam=None, W=np.zeros((1, 2)))
+            with mock.patch.object(ratings, "build_design", side_effect=lambda r, *a: (None, np.zeros((len(r), 1)))):
+                r, eta, source = ratings.shock_rows(M, f)
+            self.assertEqual(len(r), len(eta))
+            return r["date"].min(), source
+        for fold, since in (("h2019a", "2015-01-01"), ("f2022", "2018-07-01"), ("h2023a", "2019-01-01"), ("h2026b", "2019-01-01")):
+            d, source = first(odi.formats(odi.VARIANT, fold)["odi"].pool_since)
+            self.assertTrue(pd.Timestamp(since) <= d < pd.Timestamp(since) + pd.Timedelta(days=7), (fold, d))
+            self.assertEqual(source, f"in-sample since {since[:4]}")
+        for fmt in config.FORMATS.values():
+            self.assertEqual(first(fmt.pool_since)[1], "in-sample since 2019")
+        self.assertEqual(len(folds.EARLY), 8)
+
     def test_the_shock_sizes_come_from_the_first_run(self):
         from unittest import mock
         from models.intl.backtest import folds
