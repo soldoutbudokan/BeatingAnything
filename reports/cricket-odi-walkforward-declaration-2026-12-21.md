@@ -104,3 +104,32 @@ Two of the secondary comparisons could change the published ODI model, so their 
 
 Otherwise each is reported and left out. Neither is switched on without the owner's word. As there are two rules, the
 97.5% intervals are given beside the 95% ones.
+
+## Third amendment (21 December, 21:17 UTC, still before any fold was scored)
+
+An independent reviewer read the code and the data. Nobody has scored a held-out forecast of the model. The reviewer
+did see the held-out log loss of Elo alone and of the prices alone. What changed:
+
+* **Elo's first ratings.** As declared, the benchmark starts every associate at 1500, above the 1250 it gives
+  Bangladesh, Zimbabwe, Ireland and Afghanistan. At the end of 2022 it had Scotland and Namibia ahead of Sri Lanka and
+  the West Indies. An associate plays in 251 of the 526 held-out ODIs, so the benchmark was too easy to beat. The
+  associates' first rating (1500, 1250, 1000 or 750) is now tuned with the other settings on the same window, 2008 to
+  2022. The grid for K runs to 48, because the old one was picked at its edge, 32. On the tuning window a start of
+  1500 scores 0.6113, 1250 0.5959 and 1000 0.5861; on the held-out ODIs the reviewer saw 0.6490, 0.6332 and 0.6285.
+  The primary test is against this Elo, which makes it harder to pass. The difference from Elo as first declared
+  stands beside it.
+* **Toss-known prices.** The price table's `post_toss` state is the last quote before ten minutes to the start, however
+  old, and the toss is thirty minutes before the start. `post_toss` now holds only quotes made after the minute of the
+  toss: 61 of the 82 priced matches. The version with every quote stands beside it as `post_toss_any`.
+* **Twelve-name sheets.** A sheet with a substitute's name was cut to its first eleven, which dropped ten men who had
+  bowled, out of 1,052 sides. The name left out is now one who neither batted nor bowled. `f2025`, `h2026a` and
+  `h2026b` had been simulated already and are simulated again; their fits do not change.
+* **Projected plans.** One more run, `proj`, gives each side the plan the live build would have made from its overs
+  before the cut-off, in place of the overs it bowled in the match. (Who bowled in the match is read only to tell that
+  a man with no record is a bowler.) It has no pass rule. It shows how much the real plans are worth to the forecast. On
+  350 ODIs from 2019 to 2022, none of them scored here, the reviewer found -0.004 [-0.015, +0.007] for the real plans.
+* **Hindsight missing from the list above.** The classifier that gives unlabelled bowlers a type was trained on
+  deliveries to December 2026. Batting hands and birth dates come from files built in 2026. Trained before the cut-off
+  instead, the classifier changes one to four labels a fold; in `h2026a` that moves 16 matches by 1.6 points on average,
+  of which about 1 is simulation noise.
+* **Intervals.** The 97.5% intervals promised for the two rules are now in the output.

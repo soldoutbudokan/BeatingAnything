@@ -77,31 +77,31 @@ class History:
 # %% lineup projection from earlier matches only
 
 
-def project(H, team, date, year, fixed=None, unavailable=frozenset()):
-    """Returns {order, plan, xii, n_prior} or None when the side has no earlier match to go on."""
+def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False):
+    """Returns {order, plan, xii, n_prior} or None when the side has no earlier match to go on. fixed: the players who
+    took part, if known; fill completes such a list to twelve with the side's next most-used available players."""
     a = H.apps[(H.apps["date"] < date) & H.apps["year"].isin([year, year - 1])]
     mine = a[a["team"] == team]
-    if fixed is None:
-        mids = mine.drop_duplicates("match_id")[["match_id", "year"]].reset_index(drop=True)
-        if not len(mids):
-            return None
+    chosen = [] if fixed is None else list(fixed)
+    mids = mine.drop_duplicates("match_id")[["match_id", "year"]].reset_index(drop=True)
+    if fixed is None and not len(mids):
+        return None
+    if len(mids) and (fixed is None or (fill and len(chosen) < 12)):
         n = len(mids)
         w = 0.5 ** ((n - 1 - np.arange(n)) / HALF_LIFE_MATCHES) * np.where(mids["year"] == year, 1.0, PREV_SEASON_WEIGHT)
         wapps = mine["match_id"].map(dict(zip(mids["match_id"], w))).groupby(mine["id"]).sum()
         # a player whose latest appearance this season is for another side has moved
         last_team = a[a["year"] == year].drop_duplicates("id", keep="last").set_index("id")["team"]
         gone = set(last_team.index[last_team != team]) | set(unavailable)
-        chosen, nos = [], 0
+        nos = sum(int(H.overseas(pid)) for pid in chosen)
         for pid in wapps.sort_values(ascending=False).index:
             if len(chosen) == 12:
                 break
-            if pid in gone or (H.overseas(pid) and nos >= 4):
+            if pid in chosen or pid in gone or (H.overseas(pid) and nos >= 4):
                 continue
             chosen.append(pid)
             nos += int(H.overseas(pid))
-        n_prior = int((mids["year"] == year).sum())
-    else:
-        chosen, n_prior = list(fixed), int(mine[mine["year"] == year]["match_id"].nunique())
+    n_prior = int((mids["year"] == year).sum())
     # batting position and overs per phase: each player's own IPL matches this season and last, any side
     win = a[a["id"].isin(chosen)]
     played = win.groupby("id")["match_id"].nunique()
@@ -138,12 +138,14 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset()):
 # %% forecasts
 
 
-def forecast(P, H, r, state, n=N_SIMS, seed=0):
+def forecast(P, H, r, state, n=N_SIMS, seed=0, fill=False):
+    """fill: complete a post_toss list of fewer than twelve (a side that used no Impact Player) from the projection. A
+    short list is a sign of the result: a side that is winning has less need of the substitute."""
     actual = {canon_team(t): ids for t, ids in json.loads(r.players).items()}
     sides, over = {}, {}
     for t in (r.team1, r.team2):
         fixed = actual.get(t) if state == "post_toss" else None
-        s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date))
+        s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date), fill=fill)
         if s is None:
             return None
         sides[t] = s

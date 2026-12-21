@@ -1,9 +1,17 @@
-"""IPL walk-forward: the Elo benchmark, the fold cut-off, and the scoring against prices."""
+"""IPL walk-forward: the Elo benchmark, the fold cut-off and what each step reads, and the scoring against prices."""
+import contextlib
+import pickle
+import sys
+import tempfile
+import types
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
 
+from models.ipl import process
 from models.ipl import walkforward as wf
 from models.ipl.market import walkforward_score as ws
 
@@ -67,7 +75,6 @@ class Folds(unittest.TestCase):
     def test_unseen_players_are_dropped_and_positions_kept(self):
         self.assertEqual(wf.seen_only({"a": 0, "b": 1, "c": 2}, {"a", "c", "z"}), {"a": 0, "c": 2})
 
-
     def test_the_shock_direction_is_the_one_that_goes_with_scoring(self):
         rng = np.random.default_rng(4)
         u = np.array([0.5, -0.5, 0.5, 0.0, 0.5])                     # what a higher-scoring season looks like
@@ -86,6 +93,158 @@ class Folds(unittest.TestCase):
         moved = cs.copy()
         moved[-1] = -5 * other                                       # the forecast season itself is not read
         np.testing.assert_allclose(wf.scoring_direction(moved, labels, runs), v)
+
+
+@contextlib.contextmanager
+def stubs(**modules):
+    """Stand-ins for modules that need numba: stubs(models__ipl__fit=dict(load=...))."""
+    made = {}
+    for name, attrs in modules.items():
+        made[name.replace("__", ".")] = m = types.ModuleType(name.replace("__", "."))
+        m.__dict__.update(attrs)
+    with mock.patch.dict(sys.modules, made):
+        yield
+
+
+class NothingFromTheSeason(unittest.TestCase):
+    """What each step of a fold reads, with the heavy parts replaced by stand-ins."""
+    CUT = pd.Timestamp("2023-03-31")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        for q in (mock.patch.object(wf, "PROC", self.tmp), mock.patch.object(wf, "OUT", self.tmp),
+                  mock.patch.object(wf, "FORECASTS", self.tmp / "forecasts.csv"), mock.patch.object(pd.DataFrame, "to_parquet")):
+            q.start()
+            self.addCleanup(q.stop)
+        rows = [("2021-04-10", 1, "a", "w"), ("2022-04-10", 2, "b", "x"), ("2023-03-30", 0, "c", "y"),    # another league, the day before
+                ("2023-03-31", 6, "d", "z"), ("2024-04-10", 6, "d", "z")]
+        self.f = pd.DataFrame(rows, columns=["date", "runs_total", "batter", "bowler"]).assign(venue="v", reduced=False)
+        self.f["date"] = pd.to_datetime(self.f["date"])
+        self.f["comp"] = np.where(self.f["runs_total"] == 0, "BBL", "IPL")
+
+    def before(self, frame):
+        self.assertEqual(len(frame), 3)
+        self.assertLess(frame["date"].max(), self.CUT)
+
+    def test_the_fit_reads_only_deliveries_before_the_first_match(self):
+        got = {}
+        fitted = types.SimpleNamespace(W=np.zeros((2, 2)), n=3, opts={}, nit=4, hessian_diag=lambda: np.ones((2, 2)),
+                                       res=types.SimpleNamespace(nit=3, fun=1.0, message="done"))
+
+        def fit_model(train, cov, lam, H, ref, **k):
+            got.update(train=train, ref=ref)
+            return fitted, types.SimpleNamespace(blocks={}, p=2), None
+
+        def covariates(train, styles, cov_all):
+            got.update(cov=train)
+            return pd.DataFrame(index=["a"])
+        m = season([("1", "2023-03-31", "A", "B", "A", "win"), ("2", "2023-04-01", "A", "B", "A", "win")])
+        with mock.patch.object(wf, "ipl_matches", return_value=m), mock.patch.object(wf, "fold_covariates", side_effect=covariates), \
+                stubs(models__ipl__fit=dict(fit_model=fit_model, indices=lambda f: {}, load=None),
+                      models__ipl__final_fit=dict(best_hyper=lambda: (10.0, {}, None))):
+            wf.fit_fold(2023, self.f, None, pd.DataFrame(), verbose=False)
+        self.before(got["train"])
+        self.before(got["cov"])
+        self.assertEqual(got["ref"], pd.Timestamp("2023-03-30"))
+        saved = pickle.loads((self.tmp / "model_wf_2023.pkl").read_bytes())
+        self.assertEqual((saved["cutoff"], saved["ref_date"]), ("2023-03-31", "2023-03-30"))
+
+    def test_the_simulator_parameters_read_only_those_deliveries(self):
+        M = types.SimpleNamespace(m={"cutoff": "2023-03-31", "iters": 3}, blk=lambda k: np.array([[1.0, 0], [2, 0], [9, 9]]),
+                                  blocks={"cs": (None, ["IPL|2021", "IPL|2022", "IPL|2023"])},
+                                  bat_pos={"a": 0, "b": 1, "c": 2, "d": 3}, bowl_pos={"w": 0, "x": 1, "y": 2, "z": 3})
+        got = {}
+
+        def shock(M, train, *a, since, direction):
+            got.update(shock=train, since=since, direction=direction)
+            return dict(sd=0.3, innings_sd=0.4, dir=direction, n_matches=2, runs_per_ball_per_unit=0.1)
+        ratings = dict(Model=lambda path: M, estimate_match_shock=shock, extras_dists=lambda train, since: got.update(extras=train) or ({}, {}),
+                       folded_players=lambda *a, **k: got.update(ref=k["ref_date"]) or (0, 0, 0, 0),
+                       last_played=lambda train: got.update(last=train), load_people=lambda: None,
+                       write_sim_params=lambda M, *a, **k: got.update(pool=a[5], venues=a[6], bat=M.bat_pos, **k))
+        with stubs(models__ipl__ratings=ratings), mock.patch.object(pd, "read_parquet", return_value=pd.DataFrame()):
+            wf.write_params(2023, self.f, pd.DataFrame())
+        for k in ("shock", "extras", "last"):
+            self.before(got[k])
+        self.assertEqual(got["ref"], self.CUT)
+        self.assertEqual(got["pool"], list("abcwxy"))                        # d and z first play in the season itself
+        self.assertEqual((got["env_alias"], got["default_env"]), ({"IPL|2023": "IPL|2022"}, "IPL|2022"))
+        np.testing.assert_allclose(got["direction"], [1.0, 0.0])
+
+    def test_the_lineups_use_the_folds_own_covariates_and_parameters(self):
+        m = season([("1", "2022-04-01", "A", "B", "A", "win"), ("2", "2023-04-01", "A", "B", "B", "win"), ("3", "2023-04-02", "A", "B", "", "no result")])
+        H = types.SimpleNamespace(m=m.assign(reduced=False, venue="v"), bat_first={"2": "B"}, t1={"2": 170.0}, cov="full data")
+        read, calls = [], []
+
+        def forecast(P, H, r, state, n, seed, fill):
+            calls.append((P, H.cov, r.match_id, state, fill))
+            return {"p_team1": 0.5}
+        with mock.patch.object(process, "History", return_value=H), mock.patch.object(process, "forecast", side_effect=forecast), \
+                mock.patch("models.ipl.sim.Params.load", side_effect=lambda path: Path(path).name), \
+                mock.patch.object(pd, "read_parquet", side_effect=lambda path: read.append(Path(path).name) or "fold's"):
+            out = wf.forecast_season(2023, verbose=False)
+        self.assertEqual(read, ["covariates_wf_2023.parquet"])
+        self.assertEqual(calls, [("sim_params_roll_2023.json", "fold's", "2", st, True) for st in ("pre_news", "post_toss")])
+        self.assertEqual(out["team1_won"].tolist(), [0.0, 0.0])
+
+    def test_the_table_tunes_elo_before_the_first_scored_season(self):
+        rng = np.random.default_rng(1)
+        rows = [(f"{y}{k:02d}", f"{y}-04-{1 + k:02d}", *rng.choice(["A", "B", "C"], 2, replace=False)) for y in range(2012, 2025) for k in range(28)]
+        m = season([(*r, min(r[2:]) if rng.random() < 0.7 else max(r[2:]), "win") for r in rows])
+        turned = m.copy()
+        late = turned["year"] >= 2023
+        turned.loc[late, "winner"] = np.where(turned["winner"] == turned["team1"], turned["team2"], turned["team1"])[late]
+
+        def make(t):
+            s = t[t["year"] >= 2023]
+            d = pd.concat([s.assign(state=st, p_team1=0.5, team1_won=(s["winner"] == s["team1"]).astype(float), venue="v", team1_bat_first=1.0,
+                                    overlap1=1.0, overlap2=1.0) for st in wf.STATES])
+            with mock.patch.object(wf, "ipl_matches", return_value=t.copy()), \
+                    mock.patch.object(pd, "read_parquet", side_effect=lambda path: d[d["year"] == int(Path(path).stem[-4:])]):
+                return wf.table([2023, 2024])
+        (a, cfg), (b, cfg2) = make(m), make(turned)
+        self.assertEqual(cfg, cfg2)
+        self.assertEqual(cfg["tune_seasons"], [2012, 2022])
+        self.assertEqual(len(a), 56)
+        self.assertEqual(a["p_elo"].iloc[0], b["p_elo"].iloc[0])             # the season's first match: ratings from before it
+        self.assertGreater((a["p_elo"] - b["p_elo"]).abs().max(), 0.05)
+
+
+class TwelfthMan(unittest.TestCase):
+    """A side that used no Impact Player is listed with eleven names, and it is usually the side that won."""
+
+    def history(self):
+        d = pd.to_datetime(["2024-03-25", "2024-03-29", "2024-04-02"])
+        apps = [(k, d[k], 2024, "A", f"p{i}") for k in range(3) for i in range(14) if i < 12 or i - 12 < k]   # p12 played twice, p13 once
+        cov = pd.DataFrame({"overs_per_match": 0.0, "bat_pos_med": 8.0}, index=[f"p{i}" for i in range(20)])
+        return types.SimpleNamespace(
+            apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov,
+            pos=pd.DataFrame([(a[0], a[4], int(a[4][1:]) + 1) for a in apps], columns=["match_id", "batter", "bat_pos"]),
+            overs=pd.DataFrame([(a[0], a[4], 1.0, 2.0, 1.0) for a in apps if 6 <= int(a[4][1:]) < 12], columns=["match_id", "bowler", 0, 1, 2]),
+            overseas=lambda pid: pid in {"p0", "p1", "p2", "p3", "p11"})
+
+    def project(self, fixed, **k):
+        return process.project(self.history(), "A", pd.Timestamp("2024-04-06"), 2024, fixed=fixed, **k)
+
+    def test_eleven_names_are_completed_with_the_next_most_used_player(self):
+        eleven = [f"p{i}" for i in range(11)]
+        self.assertEqual(self.project(eleven)["xii"], eleven)                                # as before unless asked
+        # p11 has played every match but would be a fifth overseas player
+        self.assertEqual(self.project(eleven, fill=True)["xii"], eleven + ["p12"])
+        self.assertEqual(self.project(eleven, fill=True, unavailable={"p12"})["xii"], eleven + ["p13"])
+        self.assertEqual(self.project([f"p{i}" for i in range(1, 12)], fill=True)["xii"][-1], "p12")
+        s = self.project(eleven, fill=True)
+        self.assertEqual((len(s["order"]), len(set(s["order"]))), (11, 11))
+
+    def test_a_full_list_and_a_side_with_no_history_are_left_alone(self):
+        twelve = [f"p{i}" for i in range(8)] + ["p12", "p13", "p14", "p15"]
+        self.assertEqual(self.project(twelve, fill=True)["xii"], twelve)
+        H = self.history()
+        new = process.project(H, "New side", pd.Timestamp("2024-04-06"), 2024, fixed=[f"p{i}" for i in range(11)], fill=True)
+        self.assertEqual((len(new["xii"]), new["n_prior"]), (11, 0))
+        self.assertIsNone(process.project(H, "New side", pd.Timestamp("2024-04-06"), 2024))
 
 
 class Scoring(unittest.TestCase):

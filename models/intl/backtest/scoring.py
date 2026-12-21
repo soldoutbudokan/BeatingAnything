@@ -133,9 +133,9 @@ def stack(cols, y, groups, const=False):
 
 
 # %% paired bootstrap
-def paired_bootstrap(loss_a, loss_b, n=10000, seed=0, groups=None):
-    """Mean of loss_a - loss_b over matches with a 95% bootstrap interval (matches resampled with replacement;
-    with groups, whole groups are resampled). Negative = a is better."""
+def paired_bootstrap(loss_a, loss_b, n=10000, seed=0, groups=None, level=95.0):
+    """Mean of loss_a - loss_b over matches with a 95% bootstrap interval, or another `level` (matches resampled with
+    replacement; with groups, whole groups are resampled). Negative = a is better."""
     d = np.asarray(loss_a, float) - np.asarray(loss_b, float)
     rng = np.random.default_rng(seed)
     if groups is None:
@@ -148,7 +148,7 @@ def paired_bootstrap(loss_a, loss_b, n=10000, seed=0, groups=None):
         cnts = np.array([(g == k).sum() for k in keys])
         pick = rng.integers(0, len(keys), size=(n, len(keys)))
         bs = sums[pick].sum(1) / cnts[pick].sum(1)
-    lo, hi = np.percentile(bs, [2.5, 97.5])
+    lo, hi = np.percentile(bs, [50 - level / 2, 50 + level / 2])
     return dict(diff=float(d.mean()), lo=float(lo), hi=float(hi), p_a_better=float((bs < 0).mean()))
 
 

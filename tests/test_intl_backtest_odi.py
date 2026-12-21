@@ -1,9 +1,13 @@
 """The ODI walk-forward: fold records, bowling plans, simulation jobs, the scored forecast, Elo without look-ahead
 and the price join, all on small synthetic inputs (no fitted data, numba or parquet needed)."""
+import contextlib
 import json
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -153,6 +157,16 @@ class Jobs(unittest.TestCase):
         self.assertEqual(r.unrated, 12)
         self.assertEqual(r.known_teams, 2)
 
+    def test_a_twelfth_name_on_the_sheet_goes_to_who_took_no_part(self):
+        m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India", n=12)])
+        f = pd.DataFrame(balls(1, "2026-08-01", "India", "Kenya", 1, [11, 1, 2, 3, 4], batters=5)       # Ke11 is last on the sheet and bowled
+                         + balls(1, "2026-08-01", "Kenya", "India", 2, range(5), batters=5))
+        jobs, _ = odi.build_jobs(params(), m, f, self.styles, "h2026b", n=100)
+        kenya = jobs[0]["B"]
+        self.assertEqual(kenya["order"], ["Ke4", "Ke3", "Ke2", "Ke1", "Ke0", "Ke5", "Ke6", "Ke7", "Ke8", "Ke9", "Ke11"])
+        self.assertIn("Ke11", [p["id"] for p in kenya["plan"]])
+        self.assertEqual(len(jobs[0]["A"]["order"]), 11)
+
     def test_collect_reads_both_runs_and_the_first_innings_of_the_side_that_batted_first(self):
         sp = params()
         jobs, rows = odi.build_jobs(sp, self.m.iloc[:1], self.f, self.styles, "h2026b", n=100)
@@ -189,12 +203,23 @@ class Scoring(unittest.TestCase):
 
     def test_consensus_is_the_median_over_sources_and_is_turned_to_side_a(self):
         p = pd.DataFrame({"match_id": ["1", "1", "1", "2"], "state": ["pre_news", "pre_news", "h24", "pre_news"],
-                          "source": ["kalshi", "polymarket", "kalshi", "kalshi"], "p_team1_half": [0.6, 0.7, 0.55, 0.3]})
+                          "source": ["kalshi", "polymarket", "kalshi", "kalshi"], "p_team1_half": [0.6, 0.7, 0.55, 0.3], "age_min": 90.0})
         c = odi.consensus(p).set_index("match_id")
         self.assertAlmostEqual(c.loc["1", "m_pre_news"], 0.65)
         self.assertEqual(c.loc["1", "n_pre_news"], 2)
         self.assertTrue(np.isnan(c.loc["2", "m_h24"]))
         np.testing.assert_allclose(odi.to_side_a([0.65, 0.3], ["India", "Kenya"], ["India", "India"]), [0.65, 0.7])
+
+    def test_a_toss_known_price_must_have_been_made_after_the_toss(self):
+        p = pd.DataFrame({"match_id": ["1", "1", "2", "3"], "state": "post_toss", "source": ["kalshi", "polymarket", "polymarket", "kalshi"],
+                          "p_team1_half": [0.6, 0.8, 0.3, 0.5], "age_min": [1.0, 45.0, 21.0, 20.0]})
+        c = odi.consensus(p).set_index("match_id")
+        self.assertAlmostEqual(c.loc["1", "m_post_toss"], 0.6)            # the 45-minute-old quote predates the toss
+        self.assertEqual(c.loc["1", "n_post_toss"], 1)
+        self.assertAlmostEqual(c.loc["1", "m_post_toss_any"], 0.7)
+        self.assertTrue(np.isnan(c.loc["2", "m_post_toss"]))              # only an old quote: no toss-known price
+        self.assertAlmostEqual(c.loc["2", "m_post_toss_any"], 0.3)
+        self.assertTrue(np.isnan(c.loc["3", "m_post_toss"]))              # stamped at the minute of the toss
 
     def test_tables_score_model_elo_market_on_the_same_matches(self):
         rng = np.random.default_rng(3)
@@ -213,6 +238,9 @@ class Scoring(unittest.TestCase):
         self.assertEqual(odi.verdict(r.lo, r.hi), "worse")
         self.assertEqual(odi.verdict(r.lo_series, r.hi_series), "worse")
         self.assertAlmostEqual(r["diff"], t.loc["model, pre-toss", "log_loss"] - t.loc["Elo", "log_loss"])
+        self.assertLess(r.lo_975, r.lo)                                # the 97.5% interval holds the 95% one
+        self.assertGreater(r.hi_975, r.hi)
+        self.assertLess(r.lo_975_series, r.lo_series)
         ml, md = odi.market_tables(d, n_boot=500)
         self.assertEqual(set(ml["state"]), {"pre_news"})              # a state with no price is left out
         self.assertEqual(set(ml["n"]), {100})                         # only the priced matches
@@ -248,58 +276,183 @@ class Scoring(unittest.TestCase):
         self.assertIn("ten minutes before the start (not separated: the interval includes zero)", weak)   # against a copy of itself
 
 
+def elo_table(n=300, seed=5, kenya=0.0):
+    """Decided ODIs every four days from January 2021, as elo.matches gives them. kenya: its strength in log-odds."""
+    rng = np.random.default_rng(seed)
+    d = pd.DataFrame({"match_id": [str(k) for k in range(n)], "date": pd.Timestamp("2021-01-01") + pd.to_timedelta(4 * np.arange(n), "D")})
+    d["last_date"], d["result"] = d["date"], "win"
+    d["A"] = rng.choice(["India", "Kenya"], n)
+    d["B"] = np.where(d["A"] == "India", rng.choice(["Kenya", "Australia"], n), rng.choice(["India", "Australia"], n))
+    d["home"] = np.where(rng.random(n) < 0.7, d["A"], None)
+    strong = {"India": 1.2, "Australia": 1.0, "Kenya": kenya}
+    z = d["A"].map(strong) - d["B"].map(strong) + 0.3 * (d["home"] == d["A"])
+    d["sA"] = (rng.random(n) < 1 / (1 + np.exp(-z))).astype(float)
+    return d
+
+
+def flip(d, lo, hi="2100-01-01"):
+    """The same table with every result in [lo, hi) turned round."""
+    k = (d["date"] >= lo) & (d["date"] < hi)
+    return d.assign(sA=np.where(k, 1 - d["sA"], d["sA"]))
+
+
 @unittest.skipIf(odi is None, "model dependencies not installed")
 class EloNoLookAhead(unittest.TestCase):
-    def table(self):
-        rows, d = [], pd.Timestamp("2022-01-01")
-        rng = np.random.default_rng(5)
-        for k in range(160):
-            a, b = ("India", "Kenya") if k % 2 else ("Kenya", "India")
-            w = "India" if rng.random() < 0.8 else "Kenya"
-            rows.append(dict(match_id=k, date=d + pd.Timedelta(days=5 * k), team1=a, team2=b, country="Sri Lanka", winner=w, result="win"))
-        return pd.DataFrame(rows)
+    FOLDS = ["f2023", "h2024a"]
+    TUNED = ["K", "H", "decay", "assoc", "tune_ll", "tune_n", "K0", "H0", "decay0", "tune_ll0"]
 
-    def test_a_later_result_does_not_move_an_earlier_forecast_and_frozen_ratings_stop_at_the_cut(self):
-        from models.intl.backtest import elo
-        m = self.table()
-        m.to_pickle = None
-        e1 = odi.build_elo(["f2023"], path=None, out=False, params=dict(K=20, H=40, decay=0.0)) if False else None
-        mm = elo.matches.__wrapped__(m) if hasattr(elo.matches, "__wrapped__") else None
-        self.assertIsNone(e1)
-        self.assertIsNone(mm)
-        # run the Elo on the table directly, then flip every result after a date: forecasts up to it must not move
-        def prep(t):
-            t = t.sort_values(["date", "match_id"]).reset_index(drop=True).copy()
-            t["last_date"] = t["date"]
-            t["home"] = None
-            t["A"], t["B"] = t["team1"], t["team2"]
-            t["sA"] = (t["winner"] == t["A"]).astype(float)
-            return t
-        a = prep(m)
-        b = m.copy()
-        late = b["date"] >= "2023-07-01"
-        b.loc[late, "winner"] = np.where(b.loc[late, "winner"] == "India", "Kenya", "India")
-        b = prep(b)
-        ea, eb = elo.run(a, 20, 40, 0.0)[0], elo.run(b, 20, 40, 0.0)[0]
-        k = (a["date"] <= "2023-07-01").to_numpy()
-        np.testing.assert_allclose(ea[k], eb[k])
-        self.assertFalse(np.allclose(ea[~k][1:], eb[~k][1:]))
-        fa, fb = elo.run(a, 20, 40, 0.0, freeze="2023-07-01")[0], elo.run(b, 20, 40, 0.0, freeze="2023-07-01")[0]
-        np.testing.assert_allclose(fa, fb)                           # frozen: nothing after the cut is used at all
+    def setUp(self):
+        small = dict(K=(8, 32), H=(0, 60), decay=(0.0,))
+        for g, new in ((odi.ELO_GRID, dict(small, assoc=(1500.0, 1000.0))), (odi.ELO_GRID0, small)):
+            q = mock.patch.dict(g, new)
+            q.start()
+            self.addCleanup(q.stop)
 
-    def test_tuning_only_reads_matches_before_its_end(self):
-        from models.intl.backtest import elo
-        m = self.table()
-        m["last_date"], m["home"], m["A"], m["B"] = m["date"], None, m["team1"], m["team2"]
-        m["sA"] = (m["winner"] == m["A"]).astype(float)
-        grid = dict(K=(8, 32), H=(0,), decay=(0.0,))
-        t1 = odi.tune_elo(m, "2023-01-01", start="2022-01-01", grid=grid)
-        m2 = m.copy()
-        late = m2["date"] >= "2023-01-01"
-        m2.loc[late, "sA"] = 1 - m2.loc[late, "sA"]
-        t2 = odi.tune_elo(m2, "2023-01-01", start="2022-01-01", grid=grid)
-        self.assertEqual((t1["K"], t1["ll"], t1["n"]), (t2["K"], t2["ll"], t2["n"]))
-        self.assertEqual(t1["n"], int((m["date"] < "2023-01-01").sum()))
+    def build(self, table):
+        with mock.patch.object(odi.elo_mod, "matches", return_value=table.copy()):
+            return odi.build_elo(self.FOLDS, path="unused", out=False)
+
+    def test_settings_come_from_before_the_first_scored_match(self):
+        a, b = self.build(elo_table()), self.build(flip(elo_table(), "2023-07-01"))
+        pd.testing.assert_frame_equal(a[self.TUNED], b[self.TUNED])
+        self.assertEqual(set(a["tuned_to"]), {"2023-07-01"})
+        self.assertEqual(a["tune_n"].iloc[0], int((a["date"] < "2023-07-01").sum()))
+        c = self.build(flip(elo_table(), "2022-01-01"))
+        self.assertNotEqual(a["tune_ll"].iloc[0], c["tune_ll"].iloc[0])      # the check can fail
+
+    def test_a_result_moves_only_later_forecasts(self):
+        a, b = self.build(elo_table()), self.build(flip(elo_table(), "2023-09-01", "2023-10-01"))
+        k = (a["date"] < "2023-09-05").to_numpy()
+        for c in ("elo_A", "elo0_A"):
+            np.testing.assert_allclose(a[c][k], b[c][k])
+            self.assertGreater((a[c][~k] - b[c][~k]).abs().max(), 0.01)
+
+    def test_frozen_ratings_stop_at_each_folds_own_cut(self):
+        a, b = self.build(elo_table()), self.build(flip(elo_table(), "2023-09-01", "2023-10-01"))
+        first = ((a["date"] >= "2023-07-01") & (a["date"] < "2024-01-01")).to_numpy()
+        second = ((a["date"] >= "2024-01-01") & (a["date"] < "2024-07-01")).to_numpy()
+        np.testing.assert_allclose(a["elo_cut_A"][first], b["elo_cut_A"][first])       # flipped inside the fold: not used
+        self.assertGreater((a["elo_cut_A"][second] - b["elo_cut_A"][second]).abs().max(), 0.01)   # used by the next fold
+        self.assertTrue(a["elo_cut_A"][~(first | second)].isna().all())
+        c = self.build(elo_table(kenya=-2.0))                                 # associates start low in both versions:
+        for k in (first, second):                                             # a fold's first match has the same ratings
+            self.assertAlmostEqual(c["elo_cut_A"][k].iloc[0], c["elo_A"][k].iloc[0])
+
+    def test_associates_start_where_the_tuning_window_says(self):
+        m = elo_table()
+        r = odi.first_ratings(m, 1000.0)
+        self.assertEqual((r["Kenya"], r["Zimbabwe"]), (1000.0, 1250.0))
+        self.assertNotIn("India", r)                                          # a full member keeps 1500
+        m = elo_table(kenya=-2.0)
+        a = self.build(m).set_index("match_id")
+        self.assertEqual(a["assoc"].iloc[0], 1000.0)                          # Kenya nearly always loses here
+        k = m[m["A"].eq("Kenya") | m["B"].eq("Kenya")].iloc[0]
+        first = a.loc[k["match_id"], ["elo_A", "elo0_A"]].to_numpy(float)
+        low, even = first if k["A"] == "Kenya" else 1 - first
+        self.assertLess(low, 0.2)                                             # its first forecast already knows
+        self.assertGreater(even, 0.35)                                        # as first declared it starts level
+
+
+@contextlib.contextmanager
+def stubs(**modules):
+    """Stand-ins for modules that need numba: stubs(models__intl__fit=dict(load=...))."""
+    made = {}
+    for name, attrs in modules.items():
+        made[name.replace("__", ".")] = m = types.ModuleType(name.replace("__", "."))
+        m.__dict__.update(attrs)
+    with mock.patch.dict(sys.modules, made):
+        yield
+
+
+@unittest.skipIf(odi is None, "model dependencies not installed")
+class NothingAfterTheCut(unittest.TestCase):
+    """The steps that read the data for a fold, with everything heavy replaced."""
+
+    def test_a_fold_that_reaches_its_cut_off_is_refused(self):
+        class Started(Exception):
+            pass
+
+        def fit(date):
+            f = pd.DataFrame({"date": pd.to_datetime(["2024-01-01", date]), "y": [0, 1]})
+            step = mock.Mock(side_effect=Started)
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(odi, "link_data", return_value=Path(tmp)), \
+                    stubs(models__intl__backtest__fitting=dict(run_fit=step),
+                          models__intl__fit=dict(load=lambda key: f, fit_idx=step, RWFitter=step, build_design=step, weights=step)):
+                odi.fit_fold("f2025")
+        with self.assertRaisesRegex(AssertionError, "past the cut-off"):
+            fit("2025-07-01")
+        with self.assertRaises(Started):                                      # the day before is allowed: the fit starts
+            fit("2025-06-30")
+
+    def simulate(self, before, plans="real", usage=None):
+        """simulate_fold on one held-out match in which India used four bowlers; returns the jobs it would run."""
+        m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India")])
+        f = pd.DataFrame(balls(1, "2026-08-01", "India", "Kenya", 1, range(5)) + balls(1, "2026-08-01", "Kenya", "India", 2, range(4)))
+        side = {"t1_mean": 250.0, "t1_sd": 50.0, "t1_q": [170, 215, 250, 285, 330]}
+        seen = {}
+
+        def run(params_path, jobs, cli, procs):
+            seen["jobs"] = {j["id"]: j for j in jobs}
+            return {j["id"]: {"summary": {"p_A": 0.6, "p_B": 0.38, "p_tie": 0.02, "A": side, "B": side}} for j in jobs}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "sim_params.json").write_text(json.dumps(params()))
+            with mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), mock.patch.object(odi, "held_out", return_value=(m, f, pd.DataFrame({"bowl_group": []}))), \
+                    mock.patch.object(pd, "read_parquet", return_value=before), mock.patch.object(pd.DataFrame, "to_parquet"), \
+                    mock.patch.object(odi, "fold_usage", return_value=usage), mock.patch.object(odi.simulate, "run_jobs", side_effect=run):
+                rows = odi.simulate_fold("h2026b", plans=plans)
+        return seen["jobs"], rows
+
+    def usual(self, spare, date="2026-06-01"):
+        return pd.DataFrame([dict(match_id=9, date=pd.Timestamp(date), bowler=spare, phase=1, legal=True)] * 60)
+
+    def test_a_thin_attack_is_topped_up_from_deliveries_before_the_cut(self):
+        for spare in ("In7", "In9"):
+            jobs, _ = self.simulate(self.usual(spare))
+            self.assertEqual({x["id"] for x in jobs["1"]["A"]["plan"]}, {"In0", "In1", "In2", "In3", spare})
+        with self.assertRaises(AssertionError):
+            self.simulate(self.usual("In7", "2026-07-01"))                    # a delivery on the cut-off date
+
+    def test_projected_plans_use_the_sides_usage_and_not_the_matchs(self):
+        usage = {"India": {f"In{k}": [2, 6, 2] for k in range(4, 9)}}
+        jobs, rows = self.simulate(self.usual("In7"), "projected", usage)
+        self.assertEqual({x["id"] for x in jobs["1"]["A"]["plan"]}, {f"In{k}" for k in range(4, 9)})   # In0-3 have no record
+        self.assertEqual(rows["projected"].tolist(), [2])                     # Kenya's five, all new, get the default overs
+        self.assertEqual({x["id"] for x in jobs["1"]["B"]["plan"]}, {f"Ke{k}" for k in range(5)})
+
+
+@unittest.skipIf(odi is None, "model dependencies not installed")
+class Frame(unittest.TestCase):
+    """The scored table: every forecast and price must be for side A of its own match."""
+
+    def setUp(self):
+        self.sims = pd.DataFrame({"match_id": ["1", "2", "3"], "date": pd.to_datetime(["2026-01-05", "2026-01-07", "2026-01-09"]),
+                                  "A": ["India", "Kenya", "India"], "B": ["Kenya", "India", "Kenya"], "team1": "Kenya", "team2": "India",
+                                  "event": "tour", "season": "2026", "p_A": [0.90, 0.10, 0.80], "p_tie": 0.02, "q_A": [0.92, 0.12, 0.78], "q_tie": 0.0})
+        self.elo = pd.DataFrame({"match_id": [3, 2, 1], "A": ["India", "Kenya", "India"], "elo_A": [0.7, 0.2, 0.8], "elo_cut_A": 0.5, "elo0_A": 0.6})
+        self.prices = pd.DataFrame({"match_id": ["1", "2"], "state": "pre_news", "source": "kalshi", "p_team1_half": [0.15, 0.12], "age_min": 3.0})
+
+    def frame(self, **k):
+        with mock.patch.object(odi, "load_sims", side_effect=lambda fl, v, nm, base: self.sims.assign(p_A=self.sims["p_A"] - 0.05 * (nm == "proj"))):
+            return odi.frame(["h2026a"], elo=k.pop("elo", self.elo), prices=self.prices, **k).set_index("match_id")
+
+    def test_prices_and_elo_are_side_as(self):
+        d = self.frame()
+        np.testing.assert_allclose(d["f_pre"], [0.91, 0.11, 0.81])
+        np.testing.assert_allclose(d["mkt_pre_news"], [0.85, 0.12, np.nan])   # Kenya is named first: India is 1 - 0.15
+        np.testing.assert_allclose(d["elo_A"], [0.8, 0.2, 0.7])
+        self.assertNotIn("elo_side_A", d)
+
+    def test_an_elo_for_the_other_side_or_a_missing_one_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "other way round"):
+            self.frame(elo=self.elo.assign(A=["Kenya", "Kenya", "India"]))
+        with self.assertRaises(RuntimeError):
+            self.frame(elo=self.elo.iloc[:2])
+
+    def test_other_runs_come_under_their_own_label(self):
+        d = self.frame(also=(("proj", "odi_base", "proj"),))
+        np.testing.assert_allclose(d["f_pre_proj"], d["f_pre"] - 0.05)
+        np.testing.assert_allclose(d["f_toss_proj"], d["f_toss"])
 
 
 if __name__ == "__main__":

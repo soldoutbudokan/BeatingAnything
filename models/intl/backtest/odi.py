@@ -3,9 +3,9 @@ ODI fit, ratings, simulation jobs and price table.
 
     python -m models.intl.backtest.odi fit [FOLD ...] [--variant odi_base] [--warm prev|none|VARIANT:FOLD] [--maxiter 600]
     python -m models.intl.backtest.odi rate VARIANT [FOLD ...] --from odi_base --fmt '{"sub_unrated": true}'
-    python -m models.intl.backtest.odi sim [FOLD ...] [--variant odi_base] [--name base] [--n 10000]
+    python -m models.intl.backtest.odi sim [FOLD ...] [--variant odi_base] [--name base] [--n 10000] [--plans projected]
     python -m models.intl.backtest.odi elo [FOLD ...]
-    python -m models.intl.backtest.odi report [FOLD ...] [--variant odi_base] [--also odi_sub] [--out DIR]
+    python -m models.intl.backtest.odi report [FOLD ...] [--variant odi_base] [--also odi_sub,odi_base:proj] [--out DIR]
 
 A fold is fitted on deliveries before its cut-off (folds.CUTS) and scores the ODIs of the six months after it. Its
 files live beside the Test folds: data/processed/intl/backtest/<variant>/<fold>/ (links to the fold's sliced ODI
@@ -13,6 +13,7 @@ data, model.pkl, ratings.pkl, sim_params.json, meta.json, sim_<name>.parquet) an
 
 Each held-out ODI is simulated with the XIs that played, in the order they batted, and each bowler's overs by phase
 in that match scaled to 50 (a live forecast has none of these); pre-toss, and with the real side batting first.
+--plans projected gives each side the live build's plan instead, from its overs before the cut-off.
 The forecast scored is P(A) + P(tie) / 2 against 1, 0 or 0.5. Side A is the home side, else Cricsheet's first.
 Declared in reports/cricket-odi-walkforward-declaration-2026-12-21.md.
 """
@@ -44,9 +45,13 @@ N_SIMS = 10000
 MATCHES = folds.LIVE / "odi" / "matches.parquet"
 PRICES = config.ROOT / "data" / "markets" / "odi" / "prices.csv.gz"
 OUT = config.ROOT / "data" / "backtest" / "odi"
-ELO_GRID = dict(K=(8, 12, 16, 20, 24, 28, 32), H=(20, 40, 60, 80, 100), decay=(0.0, 0.05, 0.1))   # the 20 December grid
+ELO_GRID0 = dict(K=(8, 12, 16, 20, 24, 28, 32), H=(20, 40, 60, 80, 100), decay=(0.0, 0.05, 0.1))   # the 20 December grid
+ELO_GRID = dict(K=(8, 12, 16, 20, 24, 28, 32, 40, 48), H=(20, 40, 60, 80, 100), decay=(0.0, 0.05, 0.1),
+                assoc=(1500.0, 1250.0, 1000.0, 750.0))     # assoc: the first rating of a side that is not a full member
 ELO_START = "2008-01-01"
-STATES = ("h24", "pre_news", "post_toss")
+STATES = ("h24", "pre_news", "post_toss", "post_toss_any")
+TOSS_FRESH = 20.0     # minutes: a price 10 minutes before the start was made after the toss (30 before) only if younger
+NEW_BOWLER = [2.0, 4.5, 1.5]     # the live build's usual overs for a bowler with no record
 QS = simulate.QS
 
 
@@ -197,6 +202,23 @@ def bowling_plan(q, xi, usual=None, min_bowlers=5):
     return integer_plan(q) if q else []
 
 
+def projected_plan(xi, usage, bowled):
+    """The live build's rule (schedule.plan_from_usage): usual overs by phase over the side's matches before the cut-off
+    (usage: {id: overs}), the eight who bowl most, whole overs that fill fifty. bowled: who bowled in the match, read
+    only to tell that an XI member with no record is a bowler. Empty with fewer than five bowlers."""
+    q = {p: list(usage[p]) for p in xi if usage.get(p) and sum(usage[p]) >= 0.3}
+    q.update({p: list(NEW_BOWLER) for p in xi if p in bowled and not usage.get(p)})
+    top = sorted(q, key=lambda p: -sum(q[p]))[:8]
+    return integer_plan({p: q[p] for p in top}) if len(top) >= 5 else []
+
+
+def fold_usage(fold, variant=VARIANT, base=None):
+    """{side: {id: usual overs by phase}} as the live build would have had them at the fold's cut-off."""
+    from models.intl import team
+    with folds.using(formats(variant, fold, base)):
+        return {t: {s["id"]: s["usage"] for s in d["squad"] if s["usage"]} for t, d in team.build("odi").items()}
+
+
 def held_out(lo, hi, proc=None):
     """Live ODIs in [lo, hi) with a winner or a tie (rain-shortened ones included), their deliveries and styles."""
     proc = Path(proc or folds.LIVE / "odi")
@@ -207,8 +229,9 @@ def held_out(lo, hi, proc=None):
     return m, f[f["match_id"].isin(m["match_id"])], pd.read_parquet(proc / "styles.parquet")
 
 
-def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None):
-    """Simulation jobs (pre-toss and toss-known) and one row of facts per match."""
+def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None):
+    """Simulation jobs (pre-toss and toss-known) and one row of facts per match. usage (fold_usage): plan each side's
+    overs from before the cut-off instead of the overs it bowled in the match."""
     spin = styles["bowl_group"].eq("spin").to_dict()
     order_of = {k: g.sort_values(["inn", "bat_pos"])["batter"].tolist()
                 for k, g in f.drop_duplicates(["match_id", "bat_team", "batter"]).groupby(["match_id", "bat_team"], observed=True)}
@@ -221,18 +244,24 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None):
         if len(inns) < 2 or any(len(players.get(t, [])) < 11 for t in (r.team1, r.team2)):
             continue
         a, b = (r.team2, r.team1) if r.team2 == r.country else (r.team1, r.team2)   # home side is A
-        spec, unk = {}, 0
+        spec, unk, projected = {}, 0, 0
         for t in (a, b):
             seen = order_of.get((r.match_id, t), [])
-            order = (seen + [p for p in players[t] if p not in seen])[:11]
+            order = seen + [p for p in players[t] if p not in seen]
             u = use[(use["match_id"] == r.match_id) & (use["bowl_team"] == t)]
+            bowled = set(u["bowler"])
+            while len(order) > 11:      # a substitute's name is on the sheet too: leave out who neither batted nor bowled
+                spare = [p for p in order if p not in bowled and p not in seen] or [p for p in order if p not in bowled] or order
+                order.remove(spare[-1])
             q = {}
             for bw, g in u.groupby("bowler", observed=True):
                 v = [0.0, 0.0, 0.0]
                 for ph, bb in zip(g["phase"], g["b"]):
                     v[int(ph)] = bb / 6.0
                 q[bw] = v
-            plan = bowling_plan(q, order, usual)
+            plan = projected_plan(order, usage.get(t, {}), bowled) if usage is not None else []
+            projected += bool(plan)
+            plan = plan or bowling_plan(q, order, usual)
             if len(plan) < 2:
                 spec = None
                 break
@@ -258,6 +287,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None):
         rows.append({"match_id": mid, "date": r.date, "A": a, "B": b, "team1": r.team1, "team2": r.team2, "country": r.country,
                      "venue": r.venue, "event": getattr(r, "event", ""), "season": getattr(r, "season", ""), "home": home,
                      "first": first, "res": res, "y": outcome(res), "reduced": bool(r.reduced), "unrated": unk, "fold": fold,
+                     "projected": projected,
                      "known_teams": int(a in sp["team_prior"]) + int(b in sp["team_prior"]),
                      "t1": float(inns[0]["runs"]), "t1_full": bool(inns[0].get("legal", 0) >= 300 or inns[0].get("wkts", 0) >= 10)})
     return jobs, pd.DataFrame(rows)
@@ -277,8 +307,9 @@ def collect(rows, res):
     return rows
 
 
-def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI):
-    """Simulate a fold's held-out ODIs with ratings frozen at the cut-off. Writes <variant>/<fold>/sim_<name>.parquet."""
+def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="real"):
+    """Simulate a fold's held-out ODIs with ratings frozen at the cut-off. Writes <variant>/<fold>/sim_<name>.parquet.
+    plans: "real" overs of the match, or "projected" from before the cut-off."""
     d = folds.fold_dir(variant, fold, base)
     out = d / f"sim_{name}.parquet"
     if out.exists() and not force:
@@ -288,12 +319,13 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     m, f, styles = held_out(lo, hi)
     before = pd.read_parquet(folds.data_dir(fold, "odi", base) / "frame.parquet", columns=["match_id", "date", "bowler", "phase", "legal"])
     assert before["date"].max() < lo
-    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before))
+    usage = fold_usage(fold, variant, base) if plans == "projected" else None
+    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage)
     rows = collect(rows, simulate.run_jobs(d / "sim_params.json", jobs, Path(cli), procs))
     rows["variant"], rows["sim"] = variant, name
     rows.to_parquet(out, index=False)
-    print(f"[{variant}/{fold}] {len(rows)} of {len(m)} ODIs simulated ({name}); unrated player slots {int(rows['unrated'].sum())}",
-          flush=True)
+    print(f"[{variant}/{fold}] {len(rows)} of {len(m)} ODIs simulated ({name}); unrated player slots {int(rows['unrated'].sum())}"
+          + (f"; projected plans {int(rows['projected'].sum())} of {2 * len(rows)}" if usage is not None else ""), flush=True)
     return rows
 
 
@@ -303,31 +335,42 @@ def load_sims(fold_list, variant=VARIANT, name="base", base=None):
 
 
 # %% Elo
+def first_ratings(m, assoc=1500.0):
+    """Every side's first rating: the Test benchmark's for full members, `assoc` for the rest."""
+    return {**{t: assoc for t in set(m["A"]) | set(m["B"]) if t not in config.FULL_MEMBERS}, **elo_mod.START}
+
+
 def tune_elo(m, end, start=ELO_START, grid=ELO_GRID):
-    """The grid point with the lowest log loss on decided ODIs in [start, end)."""
+    """The grid point with the lowest log loss on decided ODIs in [start, end). Reads no match from `end` on."""
     import itertools
+    m = m[m["date"] < end].reset_index(drop=True)
     best = None
-    for K, H, dec in itertools.product(grid["K"], grid["H"], grid["decay"]):
-        ll, n = elo_mod.twoway_ll(m, elo_mod.run(m, K, H, dec)[0], start, end)
+    for K, H, dec, assoc in itertools.product(grid["K"], grid["H"], grid["decay"], grid.get("assoc", (1500.0,))):
+        ll, n = elo_mod.twoway_ll(m, elo_mod.run(m, K, H, dec, start=first_ratings(m, assoc))[0], start, end)
         if best is None or ll < best["ll"]:
-            best = dict(ll=ll, n=n, K=K, H=H, decay=dec)
+            best = dict(ll=ll, n=n, K=K, H=H, decay=dec, assoc=assoc)
     return best
 
 
 def build_elo(fold_list, path=None, out=None, params=None):
     """Elo's expected score of side A for every ODI with a result: live (elo_A) and frozen at the cut-off of the
-    fold whose window holds the match (elo_cut_A). Tuned on decided ODIs before the first fold's cut-off."""
+    fold whose window holds the match (elo_cut_A). Tuned on decided ODIs before the first fold's cut-off. elo0_A is the
+    benchmark as first declared, where every associate starts at 1500, tuned on its own grid."""
     m = elo_mod.matches(path or MATCHES)
     first = min(folds.cut_of(f) for f in fold_list)
     t = params or tune_elo(m, str(first.date()))
-    m["elo_A"] = elo_mod.run(m, t["K"], t["H"], t["decay"])[0]
+    t0 = params or tune_elo(m, str(first.date()), grid=ELO_GRID0)
+    R0 = first_ratings(m, t.get("assoc", 1500.0))
+    m["elo_A"] = elo_mod.run(m, t["K"], t["H"], t["decay"], start=R0)[0]
+    m["elo0_A"] = elo_mod.run(m, t0["K"], t0["H"], t0["decay"])[0]
     m["elo_cut_A"] = np.nan
     for f in fold_list:
         lo, hi = folds.window(f)
         k = ((m["date"] >= lo) & (m["date"] < hi)).to_numpy()
-        m.loc[k, "elo_cut_A"] = elo_mod.run(m, t["K"], t["H"], t["decay"], freeze=lo)[0][k]
-    m = m[["match_id", "date", "A", "B", "home", "sA", "result", "elo_A", "elo_cut_A"]].assign(
-        K=t["K"], H=t["H"], decay=t["decay"], tuned_to=str(first.date()), tune_ll=t.get("ll", np.nan), tune_n=t.get("n", 0))
+        m.loc[k, "elo_cut_A"] = elo_mod.run(m, t["K"], t["H"], t["decay"], freeze=lo, start=R0)[0][k]
+    m = m[["match_id", "date", "A", "B", "home", "sA", "result", "elo_A", "elo_cut_A", "elo0_A"]].assign(
+        K=t["K"], H=t["H"], decay=t["decay"], assoc=t.get("assoc", 1500.0), tuned_to=str(first.date()), tune_ll=t.get("ll", np.nan),
+        tune_n=t.get("n", 0), K0=t0["K"], H0=t0["H"], decay0=t0["decay"], tune_ll0=t0.get("ll", np.nan))
     if out is not False:
         p = Path(out or folds.BASE / "elo_odi.parquet")
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -357,8 +400,11 @@ def blend(p, q, w=0.5):
     return 1 / (1 + np.exp(-z))
 
 
-def consensus(prices):
-    """One row per match: m_<state> the median over sources of the first side's price, n_<state> how many sources."""
+def consensus(prices, fresh=TOSS_FRESH):
+    """One row per match: m_<state> the median over sources of the first side's price, n_<state> how many sources.
+    post_toss holds only quotes made after the toss (under `fresh` minutes old); post_toss_any holds them all."""
+    toss = prices["state"] == "post_toss"
+    prices = pd.concat([prices[~toss | (prices["age_min"] < fresh)], prices[toss].assign(state="post_toss_any")])
     g = prices.groupby(["match_id", "state"])["p_team1_half"]
     out = g.median().unstack("state").add_prefix("m_").join(g.size().unstack("state").add_prefix("n_"))
     return out.reset_index()
@@ -371,12 +417,12 @@ def to_side_a(p_team1, a, team1):
 
 
 def diff_row(name, la, lb, groups=None, n_boot=10000):
-    """Mean of loss a minus loss b with a 95% paired bootstrap interval over matches (and over series if given)."""
-    b = scoring.paired_bootstrap(la, lb, n=n_boot)
-    r = dict(comparison=name, n=int(len(la)), diff=b["diff"], lo=b["lo"], hi=b["hi"])
+    """Mean of loss a minus loss b with 95% and 97.5% paired bootstrap intervals over matches (and over series if given)."""
+    b, w = (scoring.paired_bootstrap(la, lb, n=n_boot, level=x) for x in (95.0, 97.5))
+    r = dict(comparison=name, n=int(len(la)), diff=b["diff"], lo=b["lo"], hi=b["hi"], lo_975=w["lo"], hi_975=w["hi"])
     if groups is not None and len(pd.unique(groups)) >= 5:
-        g = scoring.paired_bootstrap(la, lb, n=n_boot, groups=groups)
-        r.update(lo_series=g["lo"], hi_series=g["hi"])
+        g, w = (scoring.paired_bootstrap(la, lb, n=n_boot, groups=groups, level=x) for x in (95.0, 97.5))
+        r.update(lo_series=g["lo"], hi_series=g["hi"], lo_975_series=w["lo"], hi_975_series=w["hi"])
     return r
 
 
@@ -389,16 +435,16 @@ def verdict(lo, hi):
 
 def frame(fold_list, variant=VARIANT, name="base", base=None, elo=None, prices=None, also=()):
     """One row per held-out ODI: facts, the model's forecasts (f_pre, f_toss), Elo, the market consensus for side A.
-    also: other (variant, name) entries; their forecasts come as f_pre_<variant>, f_toss_<variant>."""
+    also: other (label, variant, name) entries; their forecasts come as f_pre_<label>, f_toss_<label>."""
     d = load_sims(fold_list, variant, name, base)
     d["f_pre"], d["f_toss"] = half_tie(d["p_A"], d["p_tie"]), half_tie(d["q_A"], d["q_tie"])
-    for v, nm in also:
+    for label, v, nm in also:
         x = load_sims(fold_list, v, nm, base)
-        x[f"f_pre_{v}"], x[f"f_toss_{v}"] = half_tie(x["p_A"], x["p_tie"]), half_tie(x["q_A"], x["q_tie"])
-        d = d.merge(x[["match_id", f"f_pre_{v}", f"f_toss_{v}"]], on="match_id", how="left")
+        x[f"f_pre_{label}"], x[f"f_toss_{label}"] = half_tie(x["p_A"], x["p_tie"]), half_tie(x["q_A"], x["q_tie"])
+        d = d.merge(x[["match_id", f"f_pre_{label}", f"f_toss_{label}"]], on="match_id", how="left")
     e = elo if elo is not None else pd.read_parquet(folds.BASE / "elo_odi.parquet")
     e = e.assign(match_id=e["match_id"].astype(str)).rename(columns={"A": "elo_side_A"})
-    d = d.merge(e[["match_id", "elo_side_A", "elo_A", "elo_cut_A"]], on="match_id", how="left")
+    d = d.merge(e[["match_id", "elo_side_A", "elo_A", "elo_cut_A"] + [c for c in ("elo0_A",) if c in e]], on="match_id", how="left")
     if d["elo_A"].isna().any() or (d["elo_side_A"] != d["A"]).any():
         raise RuntimeError("a held-out ODI has no Elo forecast, or its sides are the other way round")
     d = d.drop(columns="elo_side_A")
@@ -434,6 +480,8 @@ def outcome_tables(d, n_boot=10000, suffix=""):
     cols = {"model, pre-toss": f, "model, toss known": d[f"f_toss{suffix}"].to_numpy(), "Elo": d["elo_A"].to_numpy(),
             "Elo frozen at cut-off": d["elo_cut_A"].to_numpy(), "blend: half model, half Elo": blend(f, d["elo_A"].to_numpy()),
             "coin": np.full(len(d), 0.5)}
+    if "elo0_A" in d:
+        cols["Elo as first declared"] = d["elo0_A"].to_numpy()
     L = {k: ll_each(v, y) for k, v in cols.items()}
     diffs = [diff_row("model minus Elo", L["model, pre-toss"], L["Elo"], g, n_boot),
              diff_row("model minus coin", L["model, pre-toss"], L["coin"], g, n_boot),
@@ -442,6 +490,8 @@ def outcome_tables(d, n_boot=10000, suffix=""):
              diff_row("blend minus Elo", L["blend: half model, half Elo"], L["Elo"], g, n_boot),
              diff_row("blend minus model", L["blend: half model, half Elo"], L["model, pre-toss"], g, n_boot),
              diff_row("model toss known minus model pre-toss", L["model, toss known"], L["model, pre-toss"], g, n_boot)]
+    if "elo0_A" in d:
+        diffs.append(diff_row("model minus Elo as first declared", L["model, pre-toss"], L["Elo as first declared"], g, n_boot))
     return loss_table(d, cols), pd.DataFrame(diffs)
 
 
@@ -462,9 +512,10 @@ def market_tables(d, n_boot=10000, suffix=""):
         t.insert(0, "state", st)
         losses.append(t)
         L = {k: ll_each(v, y) for k, v in cols.items()}
-        head = "model, toss known" if st == "post_toss" else "model, pre-toss"
-        for nm, key in ((f"model minus market ({'toss known' if st == 'post_toss' else 'pre-toss'})", head),
-                        ("model pre-toss minus market", "model, pre-toss") if st == "post_toss" else (None, None),
+        known = st.startswith("post_toss")
+        head = "model, toss known" if known else "model, pre-toss"
+        for nm, key in ((f"model minus market ({'toss known' if known else 'pre-toss'})", head),
+                        ("model pre-toss minus market", "model, pre-toss") if known else (None, None),
                         ("Elo minus market", "Elo"), ("blend minus market", "blend: half model, half Elo"),
                         ("coin minus market", "coin")):
             if nm:
@@ -491,14 +542,16 @@ def report(fold_list, variant=VARIANT, name="base", also=(), out=OUT, n_boot=100
     """Print every declared table and write them with the per-match forecasts under `out`. extra_prices: price tables
     added to the tracked one, such as data/processed/intl/betfair_archive/odi.csv.gz."""
     prices = pd.concat([pd.read_csv(p, dtype={"match_id": str}) for p in (PRICES, *extra_prices)], ignore_index=True)
-    d = frame(fold_list, variant, name, base, prices=prices, also=[(v, name) for v in also])
+    also = [(x.split(":")[1] if ":" in x else x, x.split(":")[0], x.split(":")[1] if ":" in x else name) for x in also]
+    d = frame(fold_list, variant, name, base, prices=prices, also=also)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     res = {"folds": list(fold_list), "variant": variant, "matches": int(len(d)), "ties": int((d["y"] == 0.5).sum()),
            "first": str(d["date"].min().date()), "last": str(d["date"].max().date()), "reduced": int(d["reduced"].sum()),
            "unrated_slots": int(d["unrated"].sum()), "n_boot": n_boot}
     e = pd.read_parquet(folds.BASE / "elo_odi.parquet").iloc[0]
-    res["elo"] = {k: (float(e[k]) if k != "tuned_to" else str(e[k])) for k in ("K", "H", "decay", "tuned_to", "tune_ll", "tune_n")}
+    res["elo"] = {k: (float(e[k]) if k != "tuned_to" else str(e[k])) for k in e.index
+                  if k in ("K", "H", "decay", "assoc", "tuned_to", "tune_ll", "tune_n", "K0", "H0", "decay0", "tune_ll0")}
     fm = d["A"].isin(config.FULL_MEMBERS) & d["B"].isin(config.FULL_MEMBERS)
     priced = d[[c for c in d.columns if c.startswith("mkt_")]].notna().any(axis=1)
     sets = {"all": d, "full_members": d[fm], "other": d[~fm], "priced": d[priced]}
@@ -541,7 +594,7 @@ def report(fold_list, variant=VARIANT, name="base", also=(), out=OUT, n_boot=100
     print("\n== favourites by quoted chance, decided ODIs (model | Elo)")
     print(cal.round(3).to_string(index=False))
     print("home", res["home"], "\nbat first", res["bat_first"], "\nfirst-innings totals", res["totals"])
-    for v in also:
+    for v, _, _ in also:
         s = d[d[f"f_pre_{v}"].notna()].reset_index(drop=True)
         lt, df = outcome_tables(s, n_boot, suffix=f"_{v}")
         g = s["series"].to_numpy()
@@ -556,7 +609,7 @@ def report(fold_list, variant=VARIANT, name="base", also=(), out=OUT, n_boot=100
         if len(vd):
             print(vd.round(4).to_string(index=False))
     keep = ["match_id", "date", "fold", "A", "B", "team1", "team2", "country", "venue", "home", "first", "res", "y", "reduced",
-            "unrated", "p_A", "p_B", "p_tie", "q_A", "q_B", "q_tie", "f_pre", "f_toss", "elo_A", "elo_cut_A", "x_t1", "t1", "t1_full"]
+            "unrated", "p_A", "p_B", "p_tie", "q_A", "q_B", "q_tie", "f_pre", "f_toss", "elo_A", "elo_cut_A", "elo0_A", "x_t1", "t1", "t1_full"]
     keep += [c for c in d.columns if c.startswith(("mkt_", "n_", "f_pre_", "f_toss_"))]
     d[keep].round(5).to_csv(out / "forecasts.csv", index=False)
     (out / "results.json").write_text(json.dumps(res, indent=1, default=float) + "\n")
@@ -579,6 +632,7 @@ def main(argv=None):
     ap.add_argument("--also", default="")
     ap.add_argument("--prices", default="", help="more price tables, separated by commas")
     ap.add_argument("--out", default=str(OUT))
+    ap.add_argument("--plans", choices=["real", "projected"], default="real")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     args = list(a.args)
@@ -587,7 +641,8 @@ def main(argv=None):
     if a.cmd == "elo":
         e = build_elo(fl)
         r = e.iloc[0]
-        print(f"ODI Elo tuned on {int(r.tune_n)} decided ODIs, {ELO_START} to {r.tuned_to}: K={r.K} H={r.H} decay={r.decay} log loss {r.tune_ll:.4f}")
+        print(f"ODI Elo tuned on {int(r.tune_n)} decided ODIs, {ELO_START} to {r.tuned_to}: K={r.K} H={r.H} decay={r.decay} "
+              f"associates start at {r.assoc:.0f}, log loss {r.tune_ll:.4f} (as first declared: K={r.K0} H={r.H0} decay={r.decay0}, {r.tune_ll0:.4f})")
         return
     if a.cmd == "report":
         report(fl, variant, a.name, [v for v in a.also.split(",") if v], a.out, extra_prices=[p for p in a.prices.split(",") if p])
@@ -598,7 +653,7 @@ def main(argv=None):
         elif a.cmd == "rate":
             rate_fold(variant, f, a.fit_from, json.loads(a.fmt) if a.fmt else None, force=a.force)
         else:
-            simulate_fold(f, variant, a.name, a.n, force=a.force)
+            simulate_fold(f, variant, a.name, a.n, force=a.force, plans=a.plans)
 
 
 if __name__ == "__main__":

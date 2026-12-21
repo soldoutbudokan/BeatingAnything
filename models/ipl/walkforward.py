@@ -167,7 +167,8 @@ def write_params(year, f=None, styles=None):
 # %% forecasts
 def forecast_season(year, n=None, verbose=True):
     """Both information states for every full-length IPL match of `year` with a result, from the fold's
-    parameters. Same loop and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates."""
+    parameters. Same loop and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates, and a
+    side that used no Impact Player gets its twelfth man from the projection."""
     from models.ipl import process
     from models.ipl.sim import Params
     H = process.History()
@@ -177,7 +178,7 @@ def forecast_season(year, n=None, verbose=True):
     rows = []
     for k, r in enumerate(ms.itertuples()):
         for state in STATES:
-            fc = process.forecast(P, H, r, state, n=n or process.N_SIMS, seed=10 * k + (state == "post_toss"))
+            fc = process.forecast(P, H, r, state, n=n or process.N_SIMS, seed=10 * k + (state == "post_toss"), fill=True)
             if fc is None:
                 continue
             rows.append(dict(match_id=r.match_id, date=r.date, year=year, team1=r.team1, team2=r.team2, venue=r.venue,

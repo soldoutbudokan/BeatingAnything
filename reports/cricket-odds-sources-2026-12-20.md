@@ -39,11 +39,18 @@ captured, and what was wrong with prices already in hand. Model results are in
 | The Odds API | Cricket snapshots from 2020 | History on paid plans only | Not used |
 | Wayback Machine | Old pages of odds sites | Allowed, but every connection resets after about 12 seconds | Unreachable (tried on two days) |
 | AusSportsBetting | Big Bash only | Its `www` host is not allowed | No Tests, ODIs or IPL |
+| Bet Better, "Closing odds vs results across 14 sports leagues, 2021-2026" ([Mendeley Data](https://data.mendeley.com/datasets/5mygfmbjsj/1), 1 November 2026; also on GitHub) | Margin-free closing win chance per game, three or more bookmakers averaged, beside the result. Cricket is one of the 14. The publisher's cricket feed covers IPL, Big Bash, T20Is and ODIs; Tests are not mentioned | CC BY 4.0, says its GitHub page. Neither copy can be opened from here | Found 21 December, not read. Worth reading for ODIs and IPL; no help for Tests as far as I can see |
 | Other GitHub repositories | About 25 read after searching names, descriptions and READMEs. Two hold odds: a log of The Odds API for ODIs, T20Is and the Big Bash from 11 November 2026, and four one-day snapshots from April 2026 | Public files | Too short to use |
 
 GitHub search terms: cricket odds, cricket betting odds dataset, oddsportal cricket, betfair cricket, ipl odds,
 test cricket betting, cricket bookmaker, t20 betting odds, and the same in READMEs with closing odds, historical
 odds, Betfair historical data, the-odds-api, Pinnacle.
+
+Web searches on 21 December for cricket odds on Kaggle, Hugging Face, Zenodo, figshare, OSF, Dataverse and Mendeley
+Data, in academic papers, and among odds APIs turned up the Bet Better set above and nothing else free: Kaggle's
+cricket sets hold no odds, a second Bet Better set ([line movement](https://data.mendeley.com/datasets/pdsxx5dgbw/1))
+is averages from summer 2026 with no games in it, and I saw no download offered with the papers found (one-day cricket
+on Betfair, Tests against bookmakers).
 
 ## What others report from Betfair's archive
 

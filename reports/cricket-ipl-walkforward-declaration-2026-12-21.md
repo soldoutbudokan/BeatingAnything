@@ -104,3 +104,20 @@ is suggested by the results it is a new declaration.
   is the same as before; its shape changes.
 * **Seen when this was written:** the shock sizes and directions of the 2023 fold. No match had been forecast from any
   fold, and the 2024 to 2026 folds had not been fitted.
+
+## Third amendment (December 21, 2026, 21:17 UTC, before any match was forecast)
+
+An independent reviewer read the code and the data. What changed:
+
+* **Short lists.** A side that used no Impact Player is listed with eleven names, and the list gives the result away: in
+  24 of the 279 matches one side is short, and it won 23 of them. The simulator would also have played it a man short.
+  `post_toss` now completes such a list to twelve with the side's next most-used available player, at most four of them
+  from overseas, as `pre_news` does. `models/ipl/process.py` keeps its old behaviour unless asked.
+* **What T1 covers.** The closing odds are usable for 55 of the 71 matches of 2023, 69 of 70 in 2024, 63 of 68 in 2025
+  and 10 of 70 in 2026: 197 of 279. T1 and T2 are in effect tests on 2023 to 2025.
+* **Captured prices.** Every `post_toss` quote of 2026 is under 20 minutes old at ten minutes to the start, so each was
+  made after the toss.
+* **Hindsight missing from the list above.** The classifier that gives unlabelled bowlers a type was trained on
+  deliveries to December 2026. It labels 5 of the 236 men who bowled in IPL 2023 to 2026, for 0.9% of the balls.
+* **Seen when this was written:** the counts above. The 2023 and 2024 folds are fitted (the 2023 fit resumed from a
+  checkpoint after a restart; both converged), 2025 is fitting, and no match has been forecast from any fold.

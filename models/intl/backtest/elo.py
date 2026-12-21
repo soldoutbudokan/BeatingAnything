@@ -36,17 +36,19 @@ def matches(path=None):
 
 
 # %% elo
-def run(m, K=28.0, H=90.0, decay=0.0, strict=True, freeze=None):
+def run(m, K=28.0, H=90.0, decay=0.0, strict=True, freeze=None, start=None):
     """Pre-match expected score of side A for every row of m (sorted by date). freeze: a date; matches on or after
-    it are forecast from the ratings as they stood at that date. Returns (expected scores, final ratings)."""
+    it are forecast from the ratings as they stood at that date. start: {side: first rating} in place of START, 1500
+    for a side not in it. Returns (expected scores, final ratings)."""
     R, e = {}, np.zeros(len(m))
+    first = START if start is None else start
     year = [None]
     dates, last = m["date"].to_numpy(), m["last_date"].to_numpy()
     pending = []   # (known from, row) of results not yet applied
     freeze = None if freeze is None else np.datetime64(pd.Timestamp(freeze))
 
     def rating(t):
-        return R.setdefault(t, START.get(t, 1500.0))
+        return R.setdefault(t, first.get(t, 1500.0))
 
     def apply(i):
         r = m.iloc[i]
