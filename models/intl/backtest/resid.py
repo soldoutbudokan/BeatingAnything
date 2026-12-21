@@ -45,17 +45,17 @@ def ball_table(P, d, y):
     return d
 
 
-def predict(variant, fold, months=folds.MONTHS, base=None, frame=None):
-    """Per-ball held-out table for one fold; the fit only ever saw deliveries before the cut-off."""
+def predict(variant, fold, months=folds.MONTHS, base=None, frame=None, key="test"):
+    """Per-ball held-out table for one fold; the fit only ever saw deliveries before the cut-off. key: the format."""
     with open(folds.fold_dir(variant, fold, base) / "model.pkl", "rb") as fh:
         m = pickle.load(fh)
     lo, hi = folds.window(fold, months)
-    f = load("test") if frame is None else frame
+    f = load(key) if frame is None else frame
     train = f[f["date"] < lo]
     if pd.Timestamp(m["ref_date"]) >= lo:
         raise RuntimeError(f"{variant}/{fold}: model reference date {m['ref_date']} is not before the window")
     test = map_env(train, f[(f["date"] >= lo) & (f["date"] < hi)].reset_index(drop=True))
-    _, X = build_design(test, m["idx"], FORMATS["test"], m["lam"])
+    _, X = build_design(test, m["idx"], FORMATS[key], m["lam"])
     eta = np.asarray(X @ np.insert(m["W"], REF, 0.0, axis=1))
     e = np.exp(eta - eta.max(1, keepdims=True))
     d = ball_table(e / e.sum(1, keepdims=True), test[COLS], test["y"].to_numpy())
@@ -63,11 +63,11 @@ def predict(variant, fold, months=folds.MONTHS, base=None, frame=None):
     return d
 
 
-def resid_fold(variant, fold, base=None, frame=None, force=False):
+def resid_fold(variant, fold, base=None, frame=None, force=False, key="test"):
     out = folds.fold_dir(variant, fold, base) / "resid.parquet"
     if out.exists() and not force:
         return pd.read_parquet(out)
-    d = predict(variant, fold, base=base, frame=frame)
+    d = predict(variant, fold, base=base, frame=frame, key=key)
     d.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(d)} balls, {d['match_id'].nunique()} matches; log loss {d['ll'].mean():.5f}; "
           f"runs exp/act {d.xr.sum() / d.runs_total.sum():.4f}; wkts exp/act {d.xw.sum() / d.w.sum():.4f}", flush=True)

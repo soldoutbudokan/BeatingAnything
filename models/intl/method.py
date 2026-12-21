@@ -330,7 +330,7 @@ def odi_sections(path=ODI_BACKTEST):
     loss = "\n".join(f"| {r['forecaster']} | {r['log_loss']:.3f} | "
                      + ("" if r.get("fav_said") is None or r["fav_said"] != r["fav_said"] else f"{pct(r['fav_said'])} / {pct(r['fav_won'])}")
                      + f" | {next(x['log_loss'] for x in F['loss'] if x['forecaster'] == r['forecaster']):.3f} |"
-                     for r in A["loss"] if "frozen" not in r["forecaster"])
+                     for r in A["loss"] if r["forecaster"] not in ("Elo frozen at cut-off", "Elo as first declared"))
     pairs = [("model minus Elo", "model minus Elo"), ("model minus coin", "model minus a coin"), ("Elo minus coin", "Elo minus a coin"),
              ("blend minus model", "even blend of model and Elo, minus the model"), ("blend minus Elo", "the blend minus Elo")]
     diffs = "\n".join(f"| {label} | {ci(diff[k])} | {ci(dfm[k])} |" for k, label in pairs if k in diff and k in dfm)
@@ -358,6 +358,9 @@ matches, 95% interval; negative would favour the forecaster:
         if close:
             mk_weak = (f"* **Not shown to beat the market.** On {close['n']} priced ODIs the model minus the market is {ci(close)} ten minutes before the "
                        f"start ({verdict(close)}).\n")
+    pj = (R.get("also_proj") or {}).get("vs_base")
+    plans = (f"* With each side's bowling plan taken from its earlier matches, as a live forecast has it, the log loss moves by {ci(pj)}.\n"
+             if pj else "")
     sec = f"""
 ## 10. Walk-forward backtest
 
@@ -380,7 +383,7 @@ Favourites by quoted chance:
 {cal}
 
 * Home sides were quoted {pct(H['said'])} and won {pct(H['won'])} of {H['n']}.
-* Full first innings: {pct(T['in_90'])} of totals fell inside the simulated 5-95% range and {pct(T['in_50'])} inside the 25-75% range
+{plans}* Full first innings: {pct(T['in_90'])} of totals fell inside the simulated 5-95% range and {pct(T['in_50'])} inside the 25-75% range
   ({T['n']} innings); mean forecast minus actual {T['bias']:+.1f} runs.
 {mk}"""
     e, c = diff["model minus Elo"], diff["model minus coin"]

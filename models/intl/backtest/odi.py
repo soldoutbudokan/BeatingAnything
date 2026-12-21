@@ -4,8 +4,9 @@ ODI fit, ratings, simulation jobs and price table.
     python -m models.intl.backtest.odi fit [FOLD ...] [--variant odi_base] [--warm prev|none|VARIANT:FOLD] [--maxiter 600]
     python -m models.intl.backtest.odi rate VARIANT [FOLD ...] --from odi_base --fmt '{"sub_unrated": true}'
     python -m models.intl.backtest.odi sim [FOLD ...] [--variant odi_base] [--name base] [--n 10000] [--plans projected]
+                                                      [--shocks heldout]
     python -m models.intl.backtest.odi elo [FOLD ...]
-    python -m models.intl.backtest.odi report [FOLD ...] [--variant odi_base] [--also odi_sub,odi_base:proj] [--out DIR]
+    python -m models.intl.backtest.odi report [FOLD ...] [--variant odi_base] [--also odi_sub,odi_base:shock] [--out DIR]
 
 A fold is fitted on deliveries before its cut-off (folds.CUTS) and scores the ODIs of the six months after it. Its
 files live beside the Test folds: data/processed/intl/backtest/<variant>/<fold>/ (links to the fold's sliced ODI
@@ -13,7 +14,8 @@ data, model.pkl, ratings.pkl, sim_params.json, meta.json, sim_<name>.parquet) an
 
 Each held-out ODI is simulated with the XIs that played, in the order they batted, and each bowler's overs by phase
 in that match scaled to 50 (a live forecast has none of these); pre-toss, and with the real side batting first.
---plans projected gives each side the live build's plan instead, from its overs before the cut-off.
+--plans projected gives each side the live build's plan instead, from its overs before the cut-off. --shocks heldout
+sizes the simulator's shocks on the other folds' held-out innings (all eight folds have to be fitted).
 The forecast scored is P(A) + P(tie) / 2 against 1, 0 or 0.5. Side A is the home side, else Cricsheet's first.
 Declared in reports/cricket-odi-walkforward-declaration-2026-12-21.md.
 """
@@ -307,21 +309,46 @@ def collect(rows, res):
     return rows
 
 
-def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="real"):
+def held_out_shocks(fold, variant=VARIANT, base=None, fold_list=None):
+    """The simulator's shock sizes from the held-out innings of every fold but this one ({L_match, L_side, L_inn}), and
+    what they rest on. A side bats once, so the batting-side part is zero and the innings part holds it."""
+    from models.intl.uncertainty import sizing
+    fl = list(fold_list or folds.STANDARD)
+    for f in fl:
+        if not (folds.fold_dir(variant, f, base) / "resid.parquet").exists():
+            from models.intl.backtest import resid
+            resid.resid_fold(variant, f, base, key="odi")
+    s = sizing.fold_sizes(variant, fold, "lofo", base, fl)
+    if fold in s["folds"]:
+        raise RuntimeError(f"{fold} would size its own shocks")
+    return {sizing.KEYS[a]: sizing.chol(s["S"][a]) for a in sizing.AXES}, s
+
+
+def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="real",
+                  shocks="insample"):
     """Simulate a fold's held-out ODIs with ratings frozen at the cut-off. Writes <variant>/<fold>/sim_<name>.parquet.
-    plans: "real" overs of the match, or "projected" from before the cut-off."""
+    plans: "real" overs of the match, or "projected" from before the cut-off. shocks: the fold's own "insample" sizes, or
+    "heldout" from the other folds' held-out innings."""
     d = folds.fold_dir(variant, fold, base)
     out = d / f"sim_{name}.parquet"
     if out.exists() and not force:
         return pd.read_parquet(out)
-    sp = json.loads((d / "sim_params.json").read_text())
+    sp_path = d / "sim_params.json"
+    sp = json.loads(sp_path.read_text())
+    if shocks == "heldout":
+        L, s = held_out_shocks(fold, variant, base)
+        sp["shock"].update(L)
+        sp_path = d / f"sim_params_{name}.json"
+        sp_path.write_text(json.dumps(sp, separators=(",", ":")))
+        print(f"[{variant}/{fold}] shocks from {s['matches']} held-out ODIs of {len(s['folds'])} folds: "
+              + ", ".join(f"{a} {np.sqrt(np.diag(s['S'][a])).round(3).tolist()}" for a in ("match", "inn")), flush=True)
     lo, hi = folds.window(fold)
     m, f, styles = held_out(lo, hi)
     before = pd.read_parquet(folds.data_dir(fold, "odi", base) / "frame.parquet", columns=["match_id", "date", "bowler", "phase", "legal"])
     assert before["date"].max() < lo
     usage = fold_usage(fold, variant, base) if plans == "projected" else None
     jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage)
-    rows = collect(rows, simulate.run_jobs(d / "sim_params.json", jobs, Path(cli), procs))
+    rows = collect(rows, simulate.run_jobs(sp_path, jobs, Path(cli), procs))
     rows["variant"], rows["sim"] = variant, name
     rows.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(rows)} of {len(m)} ODIs simulated ({name}); unrated player slots {int(rows['unrated'].sum())}"
@@ -416,13 +443,20 @@ def to_side_a(p_team1, a, team1):
     return np.where(np.asarray(a) == np.asarray(team1), p, 1 - p)
 
 
+LEVELS = {"": 95.0, "_975": 97.5, "_983": 100 - 5 / 3}     # one test, two rules, three rules
+
+
 def diff_row(name, la, lb, groups=None, n_boot=10000):
-    """Mean of loss a minus loss b with 95% and 97.5% paired bootstrap intervals over matches (and over series if given)."""
-    b, w = (scoring.paired_bootstrap(la, lb, n=n_boot, level=x) for x in (95.0, 97.5))
-    r = dict(comparison=name, n=int(len(la)), diff=b["diff"], lo=b["lo"], hi=b["hi"], lo_975=w["lo"], hi_975=w["hi"])
-    if groups is not None and len(pd.unique(groups)) >= 5:
-        g, w = (scoring.paired_bootstrap(la, lb, n=n_boot, groups=groups, level=x) for x in (95.0, 97.5))
-        r.update(lo_series=g["lo"], hi_series=g["hi"], lo_975_series=w["lo"], hi_975_series=w["hi"])
+    """Mean of loss a minus loss b with a paired bootstrap interval at each of LEVELS, over matches and, if groups are
+    given, over whole series (lo_series, ...)."""
+    r = dict(comparison=name, n=int(len(la)))
+    series = groups is not None and len(pd.unique(groups)) >= 5
+    for tag, level in LEVELS.items():
+        b = scoring.paired_bootstrap(la, lb, n=n_boot, level=level)
+        r.update({"diff": b["diff"], f"lo{tag}": b["lo"], f"hi{tag}": b["hi"]})
+        if series:
+            b = scoring.paired_bootstrap(la, lb, n=n_boot, groups=groups, level=level)
+            r.update({f"lo{tag}_series": b["lo"], f"hi{tag}_series": b["hi"]})
     return r
 
 
@@ -633,6 +667,7 @@ def main(argv=None):
     ap.add_argument("--prices", default="", help="more price tables, separated by commas")
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--plans", choices=["real", "projected"], default="real")
+    ap.add_argument("--shocks", choices=["insample", "heldout"], default="insample")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     args = list(a.args)
@@ -653,7 +688,7 @@ def main(argv=None):
         elif a.cmd == "rate":
             rate_fold(variant, f, a.fit_from, json.loads(a.fmt) if a.fmt else None, force=a.force)
         else:
-            simulate_fold(f, variant, a.name, a.n, force=a.force, plans=a.plans)
+            simulate_fold(f, variant, a.name, a.n, force=a.force, plans=a.plans, shocks=a.shocks)
 
 
 if __name__ == "__main__":

@@ -241,6 +241,7 @@ class Scoring(unittest.TestCase):
         self.assertLess(r.lo_975, r.lo)                                # the 97.5% interval holds the 95% one
         self.assertGreater(r.hi_975, r.hi)
         self.assertLess(r.lo_975_series, r.lo_series)
+        self.assertLess(r.lo_983, r.lo_975)
         ml, md = odi.market_tables(d, n_boot=500)
         self.assertEqual(set(ml["state"]), {"pre_news"})              # a state with no price is left out
         self.assertEqual(set(ml["n"]), {100})                         # only the priced matches
@@ -264,6 +265,7 @@ class Scoring(unittest.TestCase):
             res[k] = {"n": len(x), "loss": lt.to_dict(orient="records"), "diff": df.to_dict(orient="records")}
         res["market"] = dict(zip(("loss", "diff"), (t.to_dict(orient="records") for t in odi.market_tables(d, n_boot=300))))
         res["calibration"] = scoring.calibration_table(noisy, y).merge(scoring.calibration_table(good, y), on="bin", suffixes=("", "_elo")).to_dict(orient="records")
+        res["also_proj"] = {"vs_base": odi.diff_row("proj minus odi_base", np.full(n, 0.601), np.full(n, 0.6), n_boot=50)}
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "results.json"
             self.assertEqual(method.odi_sections(f), ("", ""))
@@ -271,6 +273,7 @@ class Scoring(unittest.TestCase):
             sec, weak = method.odi_sections(f)
         self.assertIn("## 10. Walk-forward backtest", sec)
         self.assertIn("priced 100 of these ODIs", sec)
+        self.assertIn("as a live forecast has it, the log loss moves by +0.001", sec)
         self.assertNotIn("nan", sec)
         self.assertIn("(worse)", weak)                                                  # the noisy model against Elo
         self.assertIn("ten minutes before the start (not separated: the interval includes zero)", weak)   # against a copy of itself
@@ -384,7 +387,7 @@ class NothingAfterTheCut(unittest.TestCase):
         with self.assertRaises(Started):                                      # the day before is allowed: the fit starts
             fit("2025-06-30")
 
-    def simulate(self, before, plans="real", usage=None):
+    def simulate(self, before, plans="real", usage=None, shocks="insample"):
         """simulate_fold on one held-out match in which India used four bowlers; returns the jobs it would run."""
         m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India")])
         f = pd.DataFrame(balls(1, "2026-08-01", "India", "Kenya", 1, range(5)) + balls(1, "2026-08-01", "Kenya", "India", 2, range(4)))
@@ -392,15 +395,16 @@ class NothingAfterTheCut(unittest.TestCase):
         seen = {}
 
         def run(params_path, jobs, cli, procs):
+            self.params_used = json.loads(Path(params_path).read_text())
             seen["jobs"] = {j["id"]: j for j in jobs}
             return {j["id"]: {"summary": {"p_A": 0.6, "p_B": 0.38, "p_tie": 0.02, "A": side, "B": side}} for j in jobs}
 
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "sim_params.json").write_text(json.dumps(params()))
+            Path(tmp, "sim_params.json").write_text(json.dumps(dict(params(), shock={"dir_r": [1.0]})))
             with mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), mock.patch.object(odi, "held_out", return_value=(m, f, pd.DataFrame({"bowl_group": []}))), \
                     mock.patch.object(pd, "read_parquet", return_value=before), mock.patch.object(pd.DataFrame, "to_parquet"), \
                     mock.patch.object(odi, "fold_usage", return_value=usage), mock.patch.object(odi.simulate, "run_jobs", side_effect=run):
-                rows = odi.simulate_fold("h2026b", plans=plans)
+                rows = odi.simulate_fold("h2026b", plans=plans, shocks=shocks)
         return seen["jobs"], rows
 
     def usual(self, spare, date="2026-06-01"):
@@ -412,6 +416,40 @@ class NothingAfterTheCut(unittest.TestCase):
             self.assertEqual({x["id"] for x in jobs["1"]["A"]["plan"]}, {"In0", "In1", "In2", "In3", spare})
         with self.assertRaises(AssertionError):
             self.simulate(self.usual("In7", "2026-07-01"))                    # a delivery on the cut-off date
+
+    def innings(self, fold, big=1.0):
+        """Held-out innings of 40 made-up ODIs with a match shock of 0.15 and an innings shock of 0.20 on the scoring axis."""
+        rng = np.random.default_rng(folds.STANDARD.index(fold))
+        g = pd.DataFrame({"match_id": np.repeat([f"{fold}{k}" for k in range(40)], 2), "inn": np.tile([1, 2], 40), "t": np.tile(["India", "England"], 40), "n": 300.0})
+        z = np.repeat(rng.normal(0, 0.15, 40), 2) + rng.normal(0, 0.20, 80)
+        g["g_rr"], g["g_ww"], g["g_rw"], g["g_wr"] = 150.0, 8.0, 0.0, 0.0
+        g["vr"], g["vw"], g["vrw"] = 400.0, 8.0, 0.0
+        g["rr"], g["rw"] = big * (150 * z + rng.normal(0, 20, 80)), rng.normal(0, 8 ** 0.5, 80)
+        return g
+
+    def test_a_folds_shocks_come_from_the_other_folds(self):
+        from models.intl.uncertainty import sizing
+        own = {}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), \
+                mock.patch.object(sizing, "fold_innings", side_effect=lambda v, f, base=None: self.innings(f, own.get(f, 1.0))):
+            Path(tmp, "resid.parquet").touch()
+            L, s = odi.held_out_shocks("f2025")
+            own["f2025"] = 10.0                                               # its own innings go wild: nothing changes
+            self.assertEqual(odi.held_out_shocks("f2025")[0], L)
+            self.assertNotEqual(odi.held_out_shocks("h2026a")[0]["L_inn"], L["L_inn"])
+        self.assertEqual((len(s["folds"]), s["matches"], "f2025" in s["folds"]), (7, 280, False))
+        self.assertAlmostEqual(L["L_match"][0][0], 0.15, delta=0.04)
+        self.assertAlmostEqual(L["L_inn"][0][0], 0.20, delta=0.04)
+        self.assertEqual(L["L_side"], [[0.0, 0.0], [0.0, 0.0]])               # one innings a side: no third shock
+
+    def test_the_shock_run_simulates_with_the_new_sizes_and_leaves_the_folds_file_alone(self):
+        sizes = {"L_match": [[0.2, 0], [0, 0.1]], "L_side": [[0, 0], [0, 0]], "L_inn": [[0.1, 0], [0, 0.3]]}
+        info = {"S": {"match": np.eye(2), "inn": np.eye(2)}, "folds": ["f2025"], "matches": 9}
+        with mock.patch.object(odi, "held_out_shocks", return_value=(sizes, info)):
+            self.simulate(self.usual("In7"), shocks="heldout")
+        self.assertEqual(self.params_used["shock"], dict(sizes, dir_r=[1.0]))
+        self.simulate(self.usual("In7"))
+        self.assertEqual(self.params_used["shock"], {"dir_r": [1.0]})
 
     def test_projected_plans_use_the_sides_usage_and_not_the_matchs(self):
         usage = {"India": {f"In{k}": [2, 6, 2] for k in range(4, 9)}}

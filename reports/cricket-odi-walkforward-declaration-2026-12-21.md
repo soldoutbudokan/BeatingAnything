@@ -133,3 +133,21 @@ did see the held-out log loss of Elo alone and of the prices alone. What changed
   instead, the classifier changes one to four labels a fold; in `h2026a` that moves 16 matches by 1.6 points on average,
   of which about 1 is simulation noise.
 * **Intervals.** The 97.5% intervals promised for the two rules are now in the output.
+
+## Fourth amendment (21 December, 21:42 UTC, still before any fold was scored)
+
+One more build is added, `shock`, because the published ODI simulator has the fault that was the costliest in the Test
+one: its match and innings shocks are sized on matches the model was fitted to.
+
+* **What it is.** The fits and ratings of the base run. Only the shock sizes in each fold's simulator parameters change:
+  they come from the residuals of the other seven folds' held-out innings, by the estimator the Test build uses
+  (`models/intl/uncertainty/sizing.py`, leave one fold out). A side bats once in an ODI, so a batting-side shock cannot
+  be told from an innings shock; there are two shocks, match and innings. As in the published build, innings between two
+  full members size the shocks and every match uses them.
+* **Rule.** If `shock` beats the base on all held-out ODIs (pre-toss, 95% interval below zero), the published ODI build can
+  take its sizes from a tracked file made from all eight folds, as the Test build does. It is switched on only with the
+  owner's word. Otherwise it is reported and left out.
+* **Three rules now.** The 98.3% intervals are given beside the 95% ones for the blend, `odi_sub` and `shock`.
+* **Seen when this was written.** The published ODI diagnostics: in-sample shocks of 0.127 / 0.055 (match, scoring and
+  wicket axes) and 0.065 / 0.099 (innings), against 0.173 / 0.065 and 0.061 / 0.266 on 254 held-out innings. The
+  in-sample sizes of five folds. No held-out residual of any fold, and no forecast beside a result.
