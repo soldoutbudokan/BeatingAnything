@@ -74,3 +74,41 @@ Held-out shock sizes for a season use later seasons' scores too.
   `reports/cricket-odds-sources-2026-12-20.md`.
 * The number of priced matches by season.
 * No forecast of a season before 2023 has been made with this model.
+
+## Amendment, December 21, 23:33 UTC
+
+Written after an independent review of the code and of this declaration. The seasons to 2020 were fitted; no season
+before 2023 had been forecast. The text above is as first written; where the two differ, this section holds.
+
+**Forecasts**
+
+* **20,000 simulations a match** for 2015 to 2022, in place of 4,000. X4 compares two simulations of the same match, and
+  at 4,000 the noise between them is as large as the change it looks for. For X4 the seasons 2023 to 2026 get a second
+  base of 20,000 too; their scored forecasts stay as they are.
+* **Held-out shock sizes.** Matches without a result are left out: rain ended two chases after one over (829813,
+  1473481). The sizes are turned into the fold's units with the figure measured before its cut-off, not on the season
+  itself. All twelve seasons must be there before any size is computed. What is taken out is the mean miss of the
+  first innings and of the second innings, each on its own.
+
+**Counts**
+
+* Five matches have a side with no earlier match and are left out: 980901, 980905, 1136561, 1136564 and 1304050. That
+  leaves 463 matches, and **377 with a closing price** for X1, not 381.
+
+**Reading X3 and X4**
+
+* The shrink constant is **0.203**, with a 95% interval of -0.33 to 0.75. It turns a 70% chance into 54%. X3 therefore
+  asks whether something close to a coin beats the model. A pass would say the model is too sure, not that it knows
+  anything, so the shrunk forecast is also set against a coin.
+* Two fixes are tried, so **the 97.5% interval decides** for X3 and X4. The 95% interval is shown beside it.
+* X2, X3 and X4 put nearly the same question. If X2 finds the chances too far from a half, passes for X3 and X4 are not
+  further evidence.
+* X4's recipe reads innings that stop early as spread: on made-up matches with no shock at all it still finds an innings
+  variance of about 0.002, against 0.003 to 0.008 in the folds. A pass would show that wider shocks help, not that these
+  sizes are right.
+* Seasons with the Impact Player rule carry about 40% of the weight behind the sizes for 2015 to 2022.
+
+**Conduct**
+
+* The forecast step used to print each season's log loss against a coin. It now prints counts only, so nothing about
+  results is seen before the shock sizes are fixed.

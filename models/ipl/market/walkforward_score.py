@@ -218,10 +218,12 @@ def fit_shrink(d):
 
 def extension(new, first, shock, odds, matches):
     """The declared tests of the second run. new: forecasts of 2015 to 2022; first: the first run's; shock: both blocks'
-    chances with shocks sized on held-out innings."""
+    chances with shocks sized on held-out innings (p_*) and with the folds' own (base_*), simulated equally often."""
     d = with_closing(pd.concat([new, first], ignore_index=True), odds, matches)
-    s = shock.assign(match_id=shock["match_id"].astype(str))[["match_id", "p_pre_news", "p_post_toss"]]
-    d = d.merge(s.rename(columns={"p_pre_news": "shock_pre_news", "p_post_toss": "shock_post_toss"}), on="match_id", how="left")
+    s = shock.assign(match_id=shock["match_id"].astype(str)).rename(columns={"p_pre_news": "shock_pre_news", "p_post_toss": "shock_post_toss"})
+    d = d.merge(s[["match_id"] + [a + b for a in ("shock_", "base_") for b in STATES]], on="match_id", how="left")
+    if d[["shock_post_toss", "base_post_toss"]].isna().any(axis=None) or len(s) != len(d):
+        raise ValueError("the shock comparison and the forecast tables do not hold the same matches")
     y = d["team1_won"].to_numpy(float)
     is_new = d["match_id"].isin(set(new["match_id"].astype(str))).to_numpy()
     c = {"fitted on the first run": fit_shrink(d[~is_new]), "fitted on the new seasons": fit_shrink(d[is_new]),
@@ -229,7 +231,7 @@ def extension(new, first, shock, odds, matches):
     for st in STATES:                      # each block is shrunk by the constant the other block gives
         d["shrink_" + st] = np.where(is_new, shrink(d["p_" + st], c["fitted on the first run"]),
                                      shrink(d["p_" + st], c["fitted on the new seasons"]))
-    ll = {k: log_loss(d[k].fillna(0.5), y) for k in d.columns if k.startswith(("p_", "shrink_", "shock_"))}
+    ll = {k: np.where(d[k].notna(), log_loss(d[k].fillna(0.5), y), np.nan) for k in d.columns if k.startswith(("p_", "shrink_", "shock_", "base_"))}
     ll["coin"] = np.full(len(d), COIN)
     has = d["p_close"].notna().to_numpy()
     parts = {"new": is_new, "first_run": ~is_new, "pooled": np.ones(len(d), bool),
@@ -238,14 +240,13 @@ def extension(new, first, shock, odds, matches):
     def diff(a, b, where=None, also=None):
         k0 = np.ones(len(d), bool) if where is None else where
         return {n: paired(ll[a][k & k0], ll[b][k & k0], also=also) for n, k in parts.items() if (k & k0).any()}
-    shocked = d[["shock_pre_news", "shock_post_toss"]].notna().all(axis=1).to_numpy()
     out = {"matches": {n: dict(matches=int(k.sum()), with_closing=int((k & has).sum())) for n, k in parts.items()},
            "shrink": c,
-           "log_loss": {n: {a: float(v[k & (has if a == "p_close" else True)].mean()) for a, v in ll.items() if a != "coin"
-                            and not (a == "p_close" and not (k & has).any())} for n, k in parts.items()},
+           "log_loss": {n: {a: float(np.nanmean(v[k])) for a, v in ll.items() if a != "coin" and np.isfinite(v[k]).any()} for n, k in parts.items()},
            "X1_post_toss_minus_closing": diff("p_post_toss", "p_close", has),
            "X3_shrink_minus_model": {st: diff("shrink_" + st, "p_" + st, also=97.5) for st in STATES},
-           "X4_shock_minus_model": {st: diff("shock_" + st, "p_" + st, shocked, also=97.5) for st in STATES},
+           "X3_shrink_minus_coin": {st: diff("shrink_" + st, "coin") for st in STATES},
+           "X4_shock_minus_model": {st: diff("shock_" + st, "base_" + st, also=97.5) for st in STATES},
            "X5": {"pre_news_minus_closing": diff("p_pre_news", "p_close", has), "pre_news_minus_elo": diff("p_pre_news", "p_elo"),
                   "post_toss_minus_elo": diff("p_post_toss", "p_elo"), "closing_minus_elo": diff("p_close", "p_elo", has),
                   "pre_news_minus_coin": diff("p_pre_news", "coin"), "post_toss_minus_coin": diff("p_post_toss", "coin"),
