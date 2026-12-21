@@ -1,0 +1,1891 @@
+{
+ "matches": 297,
+ "decided": 258,
+ "first": "2019-01-03",
+ "last": "2026-12-09",
+ "diagnosis": {
+  "model": {
+   "top": {
+    "n": 29,
+    "said": 0.9456,
+    "won": 0.7931,
+    "lost": 6,
+    "expected_lost": 1.5775,
+    "z": -3.6491
+   },
+   "cluster": {
+    "groups": 18,
+    "z": -1.696
+   },
+   "bin_80_90": {
+    "n": 53,
+    "said": 0.8501,
+    "won": 0.7925,
+    "lost": 11,
+    "expected_lost": 7.9425,
+    "z": -1.1796
+   },
+   "top_by_place": {
+    "home": {
+     "n": 27,
+     "said": 0.9485,
+     "won": 0.7778
+    },
+    "away": {
+     "n": 2,
+     "said": 0.9069,
+     "won": 1.0
+    }
+   },
+   "p80_by_place": {
+    "home": {
+     "n": 69,
+     "said": 0.8872,
+     "won": 0.7971
+    },
+    "away": {
+     "n": 13,
+     "said": 0.8666,
+     "won": 0.7692
+    }
+   },
+   "p80_by_underdog": {
+    "Bangladesh": {
+     "n": 26,
+     "lost": 8,
+     "expected_lost": 2.2222
+    },
+    "England": {
+     "n": 3,
+     "lost": 0,
+     "expected_lost": 0.5256
+    },
+    "India": {
+     "n": 1,
+     "lost": 1,
+     "expected_lost": 0.1307
+    },
+    "Ireland": {
+     "n": 2,
+     "lost": 0,
+     "expected_lost": 0.2868
+    },
+    "New Zealand": {
+     "n": 4,
+     "lost": 3,
+     "expected_lost": 0.6403
+    },
+    "Pakistan": {
+     "n": 5,
+     "lost": 0,
+     "expected_lost": 0.7253
+    },
+    "South Africa": {
+     "n": 2,
+     "lost": 0,
+     "expected_lost": 0.2366
+    },
+    "Sri Lanka": {
+     "n": 13,
+     "lost": 2,
+     "expected_lost": 1.5598
+    },
+    "West Indies": {
+     "n": 18,
+     "lost": 3,
+     "expected_lost": 2.2935
+    },
+    "Zimbabwe": {
+     "n": 8,
+     "lost": 0,
+     "expected_lost": 0.8991
+    }
+   },
+   "top_without_bangladesh": {
+    "n": 13,
+    "said": 0.9306,
+    "won": 0.8462,
+    "lost": 2,
+    "expected_lost": 0.9024
+   },
+   "lost": [
+    {
+     "date": "2019-02-21",
+     "fav": "South Africa",
+     "dog": "Sri Lanka",
+     "said": 0.9087
+    },
+    {
+     "date": "2022-01-01",
+     "fav": "New Zealand",
+     "dog": "Bangladesh",
+     "said": 0.9794
+    },
+    {
+     "date": "2024-01-25",
+     "fav": "Australia",
+     "dog": "West Indies",
+     "said": 0.9263
+    },
+    {
+     "date": "2024-08-21",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.9055
+    },
+    {
+     "date": "2024-08-30",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.908
+    },
+    {
+     "date": "2026-08-13",
+     "fav": "Australia",
+     "dog": "Bangladesh",
+     "said": 0.9757
+    }
+   ]
+  },
+  "blend": {
+   "top": {
+    "n": 26,
+    "said": 0.9389,
+    "won": 0.8077,
+    "lost": 5,
+    "expected_lost": 1.5876,
+    "z": -2.8097
+   },
+   "cluster": {
+    "groups": 16,
+    "z": -1.4069
+   },
+   "bin_80_90": {
+    "n": 57,
+    "said": 0.8392,
+    "won": 0.8246,
+    "lost": 10,
+    "expected_lost": 9.1676,
+    "z": -0.3008
+   },
+   "top_by_place": {
+    "home": {
+     "n": 25,
+     "said": 0.9405,
+     "won": 0.8
+    },
+    "away": {
+     "n": 1,
+     "said": 0.9006,
+     "won": 1.0
+    }
+   },
+   "p80_by_place": {
+    "home": {
+     "n": 73,
+     "said": 0.8728,
+     "won": 0.7945
+    },
+    "away": {
+     "n": 10,
+     "said": 0.8529,
+     "won": 1.0
+    }
+   },
+   "p80_by_underdog": {
+    "Bangladesh": {
+     "n": 24,
+     "lost": 5,
+     "expected_lost": 2.0826
+    },
+    "England": {
+     "n": 1,
+     "lost": 0,
+     "expected_lost": 0.1938
+    },
+    "Ireland": {
+     "n": 5,
+     "lost": 0,
+     "expected_lost": 0.7882
+    },
+    "New Zealand": {
+     "n": 4,
+     "lost": 3,
+     "expected_lost": 0.7283
+    },
+    "Pakistan": {
+     "n": 5,
+     "lost": 0,
+     "expected_lost": 0.7763
+    },
+    "South Africa": {
+     "n": 2,
+     "lost": 0,
+     "expected_lost": 0.3483
+    },
+    "Sri Lanka": {
+     "n": 13,
+     "lost": 3,
+     "expected_lost": 2.0237
+    },
+    "West Indies": {
+     "n": 20,
+     "lost": 3,
+     "expected_lost": 2.662
+    },
+    "Zimbabwe": {
+     "n": 9,
+     "lost": 1,
+     "expected_lost": 1.152
+    }
+   },
+   "top_without_bangladesh": {
+    "n": 10,
+    "said": 0.9259,
+    "won": 0.9,
+    "lost": 1,
+    "expected_lost": 0.7409
+   },
+   "lost": [
+    {
+     "date": "2022-01-01",
+     "fav": "New Zealand",
+     "dog": "Bangladesh",
+     "said": 0.9681
+    },
+    {
+     "date": "2024-01-25",
+     "fav": "Australia",
+     "dog": "West Indies",
+     "said": 0.9264
+    },
+    {
+     "date": "2024-08-21",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.9034
+    },
+    {
+     "date": "2024-08-30",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.9046
+    },
+    {
+     "date": "2026-08-13",
+     "fav": "Australia",
+     "dog": "Bangladesh",
+     "said": 0.9668
+    }
+   ]
+  },
+  "elo_frozen": {
+   "top": {
+    "n": 22,
+    "said": 0.9325,
+    "won": 0.7727,
+    "lost": 5,
+    "expected_lost": 1.4853,
+    "z": -2.9992
+   },
+   "cluster": {
+    "groups": 13,
+    "z": -1.4667
+   },
+   "bin_80_90": {
+    "n": 49,
+    "said": 0.8538,
+    "won": 0.7959,
+    "lost": 10,
+    "expected_lost": 7.1653,
+    "z": -1.15
+   },
+   "top_by_place": {
+    "home": {
+     "n": 21,
+     "said": 0.9339,
+     "won": 0.7619
+    },
+    "away": {
+     "n": 1,
+     "said": 0.9037,
+     "won": 1.0
+    }
+   },
+   "p80_by_place": {
+    "home": {
+     "n": 65,
+     "said": 0.8785,
+     "won": 0.7692
+    },
+    "away": {
+     "n": 6,
+     "said": 0.8747,
+     "won": 1.0
+    }
+   },
+   "p80_by_underdog": {
+    "Bangladesh": {
+     "n": 23,
+     "lost": 5,
+     "expected_lost": 2.0762
+    },
+    "Ireland": {
+     "n": 4,
+     "lost": 0,
+     "expected_lost": 0.4011
+    },
+    "New Zealand": {
+     "n": 3,
+     "lost": 3,
+     "expected_lost": 0.5876
+    },
+    "Pakistan": {
+     "n": 7,
+     "lost": 0,
+     "expected_lost": 1.1077
+    },
+    "South Africa": {
+     "n": 2,
+     "lost": 1,
+     "expected_lost": 0.3932
+    },
+    "Sri Lanka": {
+     "n": 7,
+     "lost": 3,
+     "expected_lost": 1.1077
+    },
+    "West Indies": {
+     "n": 18,
+     "lost": 2,
+     "expected_lost": 2.177
+    },
+    "Zimbabwe": {
+     "n": 7,
+     "lost": 1,
+     "expected_lost": 0.8
+    }
+   },
+   "top_without_bangladesh": {
+    "n": 6,
+    "said": 0.9324,
+    "won": 0.8333,
+    "lost": 1,
+    "expected_lost": 0.4058
+   },
+   "lost": [
+    {
+     "date": "2022-01-01",
+     "fav": "New Zealand",
+     "dog": "Bangladesh",
+     "said": 0.9508
+    },
+    {
+     "date": "2024-01-25",
+     "fav": "Australia",
+     "dog": "West Indies",
+     "said": 0.9265
+    },
+    {
+     "date": "2024-08-21",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.9012
+    },
+    {
+     "date": "2024-08-30",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.9012
+    },
+    {
+     "date": "2026-08-13",
+     "fav": "Australia",
+     "dog": "Bangladesh",
+     "said": 0.9547
+    }
+   ]
+  },
+  "elo_live": {
+   "top": {
+    "n": 24,
+    "said": 0.9307,
+    "won": 0.8333,
+    "lost": 4,
+    "expected_lost": 1.6632,
+    "z": -1.8842
+   },
+   "cluster": {
+    "groups": 15,
+    "z": -1.2903
+   },
+   "bin_80_90": {
+    "n": 49,
+    "said": 0.8494,
+    "won": 0.8571,
+    "lost": 7,
+    "expected_lost": 7.3793,
+    "z": 0.1519
+   },
+   "top_by_place": {
+    "home": {
+     "n": 22,
+     "said": 0.933,
+     "won": 0.8182
+    },
+    "away": {
+     "n": 2,
+     "said": 0.9052,
+     "won": 1.0
+    }
+   },
+   "p80_by_place": {
+    "home": {
+     "n": 65,
+     "said": 0.878,
+     "won": 0.8308
+    },
+    "away": {
+     "n": 8,
+     "said": 0.8613,
+     "won": 1.0
+    }
+   },
+   "p80_by_underdog": {
+    "Bangladesh": {
+     "n": 22,
+     "lost": 4,
+     "expected_lost": 2.0444
+    },
+    "England": {
+     "n": 4,
+     "lost": 1,
+     "expected_lost": 0.6818
+    },
+    "Ireland": {
+     "n": 4,
+     "lost": 0,
+     "expected_lost": 0.3917
+    },
+    "New Zealand": {
+     "n": 1,
+     "lost": 1,
+     "expected_lost": 0.1697
+    },
+    "Pakistan": {
+     "n": 8,
+     "lost": 0,
+     "expected_lost": 1.3566
+    },
+    "South Africa": {
+     "n": 1,
+     "lost": 0,
+     "expected_lost": 0.197
+    },
+    "Sri Lanka": {
+     "n": 6,
+     "lost": 2,
+     "expected_lost": 0.8759
+    },
+    "West Indies": {
+     "n": 18,
+     "lost": 2,
+     "expected_lost": 2.1626
+    },
+    "Zimbabwe": {
+     "n": 9,
+     "lost": 1,
+     "expected_lost": 1.163
+    }
+   },
+   "top_without_bangladesh": {
+    "n": 9,
+    "said": 0.9257,
+    "won": 0.8889,
+    "lost": 1,
+    "expected_lost": 0.6683
+   },
+   "lost": [
+    {
+     "date": "2022-01-01",
+     "fav": "New Zealand",
+     "dog": "Bangladesh",
+     "said": 0.9508
+    },
+    {
+     "date": "2024-01-25",
+     "fav": "Australia",
+     "dog": "West Indies",
+     "said": 0.9301
+    },
+    {
+     "date": "2024-08-21",
+     "fav": "Pakistan",
+     "dog": "Bangladesh",
+     "said": 0.9012
+    },
+    {
+     "date": "2026-08-13",
+     "fav": "Australia",
+     "dog": "Bangladesh",
+     "said": 0.9547
+    }
+   ]
+  },
+  "away_sides": {
+   "Australia": {
+    "n": 24,
+    "wins": 15,
+    "model": 14.493,
+    "elo": 11.3572,
+    "z_model": 0.2173
+   },
+   "Bangladesh": {
+    "n": 25,
+    "wins": 6,
+    "model": 2.8482,
+    "elo": 3.3048,
+    "z_model": 2.2205
+   },
+   "England": {
+    "n": 40,
+    "wins": 16,
+    "model": 15.4793,
+    "elo": 14.5898,
+    "z_model": 0.1753
+   },
+   "India": {
+    "n": 28,
+    "wins": 15,
+    "model": 12.9833,
+    "elo": 13.4018,
+    "z_model": 0.8269
+   },
+   "Ireland": {
+    "n": 8,
+    "wins": 1,
+    "model": 2.3114,
+    "elo": 1.9171,
+    "z_model": -1.0622
+   },
+   "New Zealand": {
+    "n": 23,
+    "wins": 11,
+    "model": 11.5633,
+    "elo": 10.195,
+    "z_model": -0.2662
+   },
+   "Pakistan": {
+    "n": 29,
+    "wins": 9,
+    "model": 11.9814,
+    "elo": 10.6942,
+    "z_model": -1.2809
+   },
+   "South Africa": {
+    "n": 25,
+    "wins": 12,
+    "model": 10.0039,
+    "elo": 10.9692,
+    "z_model": 0.9055
+   },
+   "Sri Lanka": {
+    "n": 22,
+    "wins": 7,
+    "model": 5.8636,
+    "elo": 6.8133,
+    "z_model": 0.6149
+   },
+   "West Indies": {
+    "n": 26,
+    "wins": 7,
+    "model": 5.6179,
+    "elo": 5.1418,
+    "z_model": 0.7137
+   },
+   "Zimbabwe": {
+    "n": 5,
+    "wins": 1,
+    "model": 1.1082,
+    "elo": 0.7376,
+    "z_model": -0.122
+   }
+  },
+  "first_innings": {
+   "fav_80": {
+    "n": 82,
+    "underdog_actual": 227.7805,
+    "underdog_expected": 239.8521,
+    "underdog_z_mean": -0.094,
+    "underdog_z_sd": 0.8642,
+    "favourite_actual": 393.6951,
+    "favourite_expected": 404.0401,
+    "favourite_z_mean": -0.0612,
+    "favourite_z_sd": 0.9662,
+    "gap_actual": 165.9146,
+    "gap_expected": 164.188,
+    "gap_resid_sd": 165.8317,
+    "gap_sd_if_independent": 184.2988
+   },
+   "fav_90": {
+    "n": 29,
+    "underdog_actual": 231.2759,
+    "underdog_expected": 225.343,
+    "underdog_z_mean": 0.0616,
+    "underdog_z_sd": 1.0571,
+    "favourite_actual": 416.931,
+    "favourite_expected": 441.2429,
+    "favourite_z_mean": -0.1611,
+    "favourite_z_sd": 0.9757,
+    "gap_actual": 185.6552,
+    "gap_expected": 215.8999,
+    "gap_resid_sd": 173.0101,
+    "gap_sd_if_independent": 181.3956
+   }
+  },
+  "elo": {
+   "K": 32.0,
+   "H": 120.0,
+   "bins": {
+    "2002-18": {
+     "80-90": {
+      "n": 76,
+      "said": 0.8447,
+      "won": 0.8553
+     },
+     "90-100": {
+      "n": 27,
+      "said": 0.9254,
+      "won": 1.0
+     }
+    },
+    "2019-26": {
+     "80-90": {
+      "n": 49,
+      "said": 0.8494,
+      "won": 0.8571
+     },
+     "90-100": {
+      "n": 24,
+      "said": 0.9307,
+      "won": 0.8333
+     }
+    }
+   },
+   "home_bonus": {
+    "0": {
+     "ll_2008_18": 0.6084,
+     "ll_2019_26": 0.5955,
+     "home_said_2019_26": 0.5154,
+     "home_won_2019_26": 0.6078
+    },
+    "40": {
+     "ll_2008_18": 0.582,
+     "ll_2019_26": 0.5794,
+     "home_said_2019_26": 0.5627,
+     "home_won_2019_26": 0.6078
+    },
+    "80": {
+     "ll_2008_18": 0.5655,
+     "ll_2019_26": 0.5741,
+     "home_said_2019_26": 0.6085,
+     "home_won_2019_26": 0.6078
+    },
+    "120": {
+     "ll_2008_18": 0.5588,
+     "ll_2019_26": 0.5791,
+     "home_said_2019_26": 0.6514,
+     "home_won_2019_26": 0.6078
+    },
+    "160": {
+     "ll_2008_18": 0.561,
+     "ll_2019_26": 0.5937,
+     "home_said_2019_26": 0.6906,
+     "home_won_2019_26": 0.6078
+    }
+   },
+   "home_bonus_vs_120": {
+    "0": {
+     "d_2008_18": {
+      "diff": 0.0496,
+      "lo": 0.021,
+      "hi": 0.077,
+      "n": 373
+     },
+     "d_2019_26": {
+      "diff": 0.0165,
+      "lo": -0.0227,
+      "hi": 0.0542,
+      "n": 258
+     }
+    },
+    "40": {
+     "d_2008_18": {
+      "diff": 0.0232,
+      "lo": 0.0042,
+      "hi": 0.0414,
+      "n": 373
+     },
+     "d_2019_26": {
+      "diff": 0.0003,
+      "lo": -0.0259,
+      "hi": 0.0253,
+      "n": 258
+     }
+    },
+    "80": {
+     "d_2008_18": {
+      "diff": 0.0068,
+      "lo": -0.0028,
+      "hi": 0.0159,
+      "n": 373
+     },
+     "d_2019_26": {
+      "diff": -0.005,
+      "lo": -0.0182,
+      "hi": 0.0075,
+      "n": 258
+     }
+    },
+    "160": {
+     "d_2008_18": {
+      "diff": 0.0022,
+      "lo": -0.0069,
+      "hi": 0.0118,
+      "n": 373
+     },
+     "d_2019_26": {
+      "diff": 0.0146,
+      "lo": 0.0022,
+      "hi": 0.028,
+      "n": 258
+     }
+    }
+   },
+   "home_win_share": {
+    "2002-12": {
+     "n": 247,
+     "won": 0.6194
+    },
+    "2013-18": {
+     "n": 203,
+     "won": 0.6946
+    },
+    "2019-22": {
+     "n": 121,
+     "won": 0.6364
+    },
+    "2023-26": {
+     "n": 134,
+     "won": 0.5821
+    }
+   }
+  },
+  "market": {
+   "priced_decided": 36,
+   "model": {
+    "n": 11,
+    "said": 0.9024,
+    "won": 0.7273,
+    "lost": 3,
+    "expected_lost": 1.0734,
+    "z": -1.992
+   },
+   "blend": {
+    "n": 8,
+    "said": 0.9049,
+    "won": 0.875,
+    "lost": 1,
+    "expected_lost": 0.7609,
+    "z": -0.2938
+   },
+   "elo_frozen": {
+    "n": 9,
+    "said": 0.8863,
+    "won": 0.8889,
+    "lost": 1,
+    "expected_lost": 1.0236,
+    "z": 0.0252
+   },
+   "market": {
+    "n": 9,
+    "said": 0.893,
+    "won": 0.8889,
+    "lost": 1,
+    "expected_lost": 0.9628,
+    "z": -0.0403
+   },
+   "tests": [
+    {
+     "date": "2025-12-10",
+     "A": "New Zealand",
+     "B": "West Indies",
+     "res": "A",
+     "model": 0.8427,
+     "blend": 0.8518,
+     "elo_frozen": 0.8604,
+     "market": 0.891
+    },
+    {
+     "date": "2025-12-18",
+     "A": "New Zealand",
+     "B": "West Indies",
+     "res": "A",
+     "model": 0.8604,
+     "blend": 0.8604,
+     "elo_frozen": 0.8604,
+     "market": 0.8778
+    },
+    {
+     "date": "2026-05-27",
+     "A": "Ireland",
+     "B": "New Zealand",
+     "res": "B",
+     "model": 0.1469,
+     "blend": 0.1855,
+     "elo_frozen": 0.2315,
+     "market": 0.0832
+    },
+    {
+     "date": "2026-08-13",
+     "A": "Australia",
+     "B": "Bangladesh",
+     "res": "B",
+     "model": 0.9757,
+     "blend": 0.9668,
+     "elo_frozen": 0.9547,
+     "market": 0.9574
+    },
+    {
+     "date": "2026-08-22",
+     "A": "Australia",
+     "B": "Bangladesh",
+     "res": "A",
+     "model": 0.9743,
+     "blend": 0.9658,
+     "elo_frozen": 0.9547,
+     "market": 0.8896
+    },
+    {
+     "date": "2026-09-09",
+     "A": "England",
+     "B": "Pakistan",
+     "res": "A",
+     "model": 0.9129,
+     "blend": 0.874,
+     "elo_frozen": 0.821,
+     "market": 0.8696
+    },
+    {
+     "date": "2026-11-15",
+     "A": "South Africa",
+     "B": "Bangladesh",
+     "res": "A",
+     "model": 0.9595,
+     "blend": 0.9512,
+     "elo_frozen": 0.9415,
+     "market": 0.9053
+    },
+    {
+     "date": "2026-11-23",
+     "A": "South Africa",
+     "B": "Bangladesh",
+     "res": "A",
+     "model": 0.9649,
+     "blend": 0.9546,
+     "elo_frozen": 0.9415,
+     "market": 0.9105
+    }
+   ]
+  }
+ },
+ "cap": {
+  "blend": {
+   "two_way": {
+    "diff": -0.0024,
+    "lo": -0.0155,
+    "hi": 0.0059,
+    "n": 258
+   },
+   "three_way": {
+    "diff": -0.0021,
+    "lo": -0.0134,
+    "hi": 0.0052,
+    "n": 297
+   },
+   "two_way_series": {
+    "diff": -0.0024,
+    "lo": -0.0154,
+    "hi": 0.0063,
+    "n": 258
+   },
+   "two_way_fitted_folds": {
+    "diff": -0.0028,
+    "lo": -0.019,
+    "hi": 0.0069,
+    "n": 217
+   },
+   "two_way_2019_22": {
+    "diff": 0.0004,
+    "lo": 0.0,
+    "hi": 0.0013,
+    "n": 122
+   },
+   "two_way_2023_26": {
+    "diff": -0.0049,
+    "lo": -0.0299,
+    "hi": 0.011,
+    "n": 136
+   },
+   "ll2": 0.58,
+   "ll2_base": 0.5824,
+   "ll3": 0.8693,
+   "ll3_base": 0.8713,
+   "changed": 27,
+   "top": {
+    "n": 15,
+    "said": 0.9326,
+    "won": 0.8667,
+    "lost": 2,
+    "expected_lost": 1.0107,
+    "z": -1.0234
+   },
+   "top_base": {
+    "n": 26,
+    "said": 0.9389,
+    "won": 0.8077,
+    "lost": 5,
+    "expected_lost": 1.5876,
+    "z": -2.8097
+   },
+   "p80": {
+    "n": 83,
+    "said": 0.854,
+    "won": 0.8193,
+    "lost": 15,
+    "expected_lost": 12.1147,
+    "z": -0.9041
+   },
+   "p80_base": {
+    "n": 83,
+    "said": 0.8704,
+    "won": 0.8193,
+    "lost": 15,
+    "expected_lost": 10.7552,
+    "z": -1.4046
+   },
+   "parameter": {
+    "h2019a": 1.0,
+    "f2019": 1.0,
+    "h2020a": 1.0,
+    "f2020": 1.0,
+    "h2021a": 1.0,
+    "f2021": 1.0,
+    "h2022a": 1.0,
+    "f2022": 0.9,
+    "h2023a": 0.9,
+    "f2023": 0.92,
+    "h2024a": 0.92,
+    "f2024": 0.88,
+    "h2025a": 0.82,
+    "f2025": 0.82,
+    "h2026a": 0.86,
+    "h2026b": 0.86
+   },
+   "pass": false,
+   "in_sample": {
+    "best": 0.86,
+    "ll2": 0.5735
+   },
+   "as_first_run": {
+    "two_way": {
+     "diff": -0.0024,
+     "lo": -0.0155,
+     "hi": 0.0059,
+     "n": 258
+    },
+    "three_way": {
+     "diff": -0.0021,
+     "lo": -0.0134,
+     "hi": 0.0052,
+     "n": 297
+    },
+    "two_way_series": {
+     "diff": -0.0024,
+     "lo": -0.0154,
+     "hi": 0.0063,
+     "n": 258
+    },
+    "ll2": 0.58,
+    "ll3": 0.8693,
+    "parameter": {
+     "h2019a": 1.0,
+     "f2019": 1.0,
+     "h2020a": 1.0,
+     "f2020": 1.0,
+     "h2021a": 1.0,
+     "f2021": 1.0,
+     "h2022a": 1.0,
+     "f2022": 0.9,
+     "h2023a": 0.9,
+     "f2023": 0.92,
+     "h2024a": 0.92,
+     "f2024": 0.88,
+     "h2025a": 0.82,
+     "f2025": 0.82,
+     "h2026a": 0.86,
+     "h2026b": 0.86
+    },
+    "pass": false
+   }
+  },
+  "model": {
+   "two_way": {
+    "diff": -0.0068,
+    "lo": -0.0277,
+    "hi": 0.008,
+    "n": 258
+   },
+   "three_way": {
+    "diff": -0.0059,
+    "lo": -0.0242,
+    "hi": 0.007,
+    "n": 297
+   },
+   "two_way_series": {
+    "diff": -0.0068,
+    "lo": -0.028,
+    "hi": 0.0087,
+    "n": 258
+   },
+   "two_way_fitted_folds": {
+    "diff": -0.0081,
+    "lo": -0.0336,
+    "hi": 0.0095,
+    "n": 217
+   },
+   "two_way_2019_22": {
+    "diff": 0.0029,
+    "lo": 0.0005,
+    "hi": 0.0063,
+    "n": 122
+   },
+   "two_way_2023_26": {
+    "diff": -0.0156,
+    "lo": -0.0552,
+    "hi": 0.0129,
+    "n": 136
+   },
+   "ll2": 0.5916,
+   "ll2_base": 0.5985,
+   "ll3": 0.8793,
+   "ll3_base": 0.8853,
+   "changed": 41,
+   "top": {
+    "n": 12,
+    "said": 0.954,
+    "won": 0.8333,
+    "lost": 2,
+    "expected_lost": 0.5514,
+    "z": -2.0111
+   },
+   "top_base": {
+    "n": 29,
+    "said": 0.9456,
+    "won": 0.7931,
+    "lost": 6,
+    "expected_lost": 1.5775,
+    "z": -3.6491
+   },
+   "p80": {
+    "n": 82,
+    "said": 0.8483,
+    "won": 0.7927,
+    "lost": 17,
+    "expected_lost": 12.4394,
+    "z": -1.4184
+   },
+   "p80_base": {
+    "n": 82,
+    "said": 0.8839,
+    "won": 0.7927,
+    "lost": 17,
+    "expected_lost": 9.52,
+    "z": -2.6143
+   },
+   "parameter": {
+    "h2019a": 1.0,
+    "f2019": 1.0,
+    "h2020a": 1.0,
+    "f2020": 1.0,
+    "h2021a": 1.0,
+    "f2021": 1.0,
+    "h2022a": 1.0,
+    "f2022": 0.84,
+    "h2023a": 0.86,
+    "f2023": 0.86,
+    "h2024a": 0.86,
+    "f2024": 0.84,
+    "h2025a": 0.8,
+    "f2025": 0.8,
+    "h2026a": 0.82,
+    "h2026b": 0.8
+   },
+   "pass": false,
+   "in_sample": {
+    "best": 0.8,
+    "ll2": 0.5837
+   },
+   "as_first_run": {
+    "two_way": {
+     "diff": -0.0068,
+     "lo": -0.0277,
+     "hi": 0.008,
+     "n": 258
+    },
+    "three_way": {
+     "diff": -0.0059,
+     "lo": -0.0242,
+     "hi": 0.007,
+     "n": 297
+    },
+    "two_way_series": {
+     "diff": -0.0068,
+     "lo": -0.028,
+     "hi": 0.0087,
+     "n": 258
+    },
+    "ll2": 0.5916,
+    "ll3": 0.8793,
+    "parameter": {
+     "h2019a": 1.0,
+     "f2019": 1.0,
+     "h2020a": 1.0,
+     "f2020": 1.0,
+     "h2021a": 1.0,
+     "f2021": 1.0,
+     "h2022a": 1.0,
+     "f2022": 0.84,
+     "h2023a": 0.86,
+     "f2023": 0.86,
+     "h2024a": 0.86,
+     "f2024": 0.84,
+     "h2025a": 0.8,
+     "f2025": 0.8,
+     "h2026a": 0.82,
+     "h2026b": 0.8
+    },
+    "pass": false
+   }
+  }
+ },
+ "shrink": {
+  "blend": {
+   "two_way": {
+    "diff": -0.0043,
+    "lo": -0.0181,
+    "hi": 0.006,
+    "n": 258
+   },
+   "three_way": {
+    "diff": -0.0037,
+    "lo": -0.0156,
+    "hi": 0.0055,
+    "n": 297
+   },
+   "two_way_series": {
+    "diff": -0.0043,
+    "lo": -0.0195,
+    "hi": 0.0071,
+    "n": 258
+   },
+   "two_way_fitted_folds": {
+    "diff": -0.0051,
+    "lo": -0.0221,
+    "hi": 0.0072,
+    "n": 217
+   },
+   "two_way_2019_22": {
+    "diff": 0.0025,
+    "lo": 0.0004,
+    "hi": 0.0052,
+    "n": 122
+   },
+   "two_way_2023_26": {
+    "diff": -0.0105,
+    "lo": -0.0368,
+    "hi": 0.0093,
+    "n": 136
+   },
+   "ll2": 0.5781,
+   "ll2_base": 0.5824,
+   "ll3": 0.8676,
+   "ll3_base": 0.8713,
+   "changed": 63,
+   "top": {
+    "n": 10,
+    "said": 0.9449,
+    "won": 0.9,
+    "lost": 1,
+    "expected_lost": 0.5507,
+    "z": -0.6247
+   },
+   "top_base": {
+    "n": 26,
+    "said": 0.9389,
+    "won": 0.8077,
+    "lost": 5,
+    "expected_lost": 1.5876,
+    "z": -2.8097
+   },
+   "p80": {
+    "n": 83,
+    "said": 0.8425,
+    "won": 0.8193,
+    "lost": 15,
+    "expected_lost": 13.0695,
+    "z": -0.5864
+   },
+   "p80_base": {
+    "n": 83,
+    "said": 0.8704,
+    "won": 0.8193,
+    "lost": 15,
+    "expected_lost": 10.7552,
+    "z": -1.4046
+   },
+   "parameter": {
+    "h2019a": 1.0,
+    "f2019": 1.0,
+    "h2020a": 1.0,
+    "f2020": 0.85,
+    "h2021a": 0.75,
+    "f2021": 1.0,
+    "h2022a": 1.0,
+    "f2022": 0.3,
+    "h2023a": 0.45,
+    "f2023": 0.5,
+    "h2024a": 0.55,
+    "f2024": 0.3,
+    "h2025a": 0.1,
+    "f2025": 0.15,
+    "h2026a": 0.3,
+    "h2026b": 0.3
+   },
+   "pass": false,
+   "in_sample": {
+    "best": 0.2,
+    "ll2": 0.574
+   },
+   "as_first_run": {
+    "two_way": {
+     "diff": -0.0045,
+     "lo": -0.0183,
+     "hi": 0.0058,
+     "n": 258
+    },
+    "three_way": {
+     "diff": -0.0039,
+     "lo": -0.0157,
+     "hi": 0.0053,
+     "n": 297
+    },
+    "two_way_series": {
+     "diff": -0.0045,
+     "lo": -0.0196,
+     "hi": 0.0069,
+     "n": 258
+    },
+    "ll2": 0.5779,
+    "ll3": 0.8674,
+    "parameter": {
+     "h2019a": 1.0,
+     "f2019": 1.0,
+     "h2020a": 1.0,
+     "f2020": 0.85,
+     "h2021a": 0.75,
+     "f2021": 1.0,
+     "h2022a": 1.0,
+     "f2022": 0.3,
+     "h2023a": 0.45,
+     "f2023": 0.5,
+     "h2024a": 0.55,
+     "f2024": 0.3,
+     "h2025a": 0.1,
+     "f2025": 0.2,
+     "h2026a": 0.3,
+     "h2026b": 0.3
+    },
+    "pass": false
+   }
+  },
+  "model": {
+   "two_way": {
+    "diff": -0.0123,
+    "lo": -0.0336,
+    "hi": 0.0045,
+    "n": 258
+   },
+   "three_way": {
+    "diff": -0.0107,
+    "lo": -0.0292,
+    "hi": 0.004,
+    "n": 297
+   },
+   "two_way_series": {
+    "diff": -0.0123,
+    "lo": -0.0344,
+    "hi": 0.0055,
+    "n": 258
+   },
+   "two_way_fitted_folds": {
+    "diff": -0.0146,
+    "lo": -0.04,
+    "hi": 0.0055,
+    "n": 217
+   },
+   "two_way_2019_22": {
+    "diff": -0.0037,
+    "lo": -0.0265,
+    "hi": 0.01,
+    "n": 122
+   },
+   "two_way_2023_26": {
+    "diff": -0.02,
+    "lo": -0.0564,
+    "hi": 0.0073,
+    "n": 136
+   },
+   "ll2": 0.5862,
+   "ll2_base": 0.5985,
+   "ll3": 0.8746,
+   "ll3_base": 0.8853,
+   "changed": 69,
+   "top": {
+    "n": 10,
+    "said": 0.9422,
+    "won": 0.8,
+    "lost": 2,
+    "expected_lost": 0.5781,
+    "z": -1.9367
+   },
+   "top_base": {
+    "n": 29,
+    "said": 0.9456,
+    "won": 0.7931,
+    "lost": 6,
+    "expected_lost": 1.5775,
+    "z": -3.6491
+   },
+   "p80": {
+    "n": 82,
+    "said": 0.8402,
+    "won": 0.7927,
+    "lost": 17,
+    "expected_lost": 13.1063,
+    "z": -1.1821
+   },
+   "p80_base": {
+    "n": 82,
+    "said": 0.8839,
+    "won": 0.7927,
+    "lost": 17,
+    "expected_lost": 9.52,
+    "z": -2.6143
+   },
+   "parameter": {
+    "h2019a": 1.0,
+    "f2019": 1.0,
+    "h2020a": 1.0,
+    "f2020": 0.45,
+    "h2021a": 0.55,
+    "f2021": 0.5,
+    "h2022a": 0.5,
+    "f2022": 0.2,
+    "h2023a": 0.3,
+    "f2023": 0.35,
+    "h2024a": 0.35,
+    "f2024": 0.2,
+    "h2025a": 0.1,
+    "f2025": 0.1,
+    "h2026a": 0.2,
+    "h2026b": 0.15
+   },
+   "pass": false,
+   "in_sample": {
+    "best": 0.1,
+    "ll2": 0.5834
+   },
+   "as_first_run": {
+    "two_way": {
+     "diff": -0.0123,
+     "lo": -0.0336,
+     "hi": 0.0045,
+     "n": 258
+    },
+    "three_way": {
+     "diff": -0.0107,
+     "lo": -0.0292,
+     "hi": 0.004,
+     "n": 297
+    },
+    "two_way_series": {
+     "diff": -0.0123,
+     "lo": -0.0344,
+     "hi": 0.0055,
+     "n": 258
+    },
+    "ll2": 0.5862,
+    "ll3": 0.8746,
+    "parameter": {
+     "h2019a": 1.0,
+     "f2019": 1.0,
+     "h2020a": 1.0,
+     "f2020": 0.45,
+     "h2021a": 0.55,
+     "f2021": 0.5,
+     "h2022a": 0.5,
+     "f2022": 0.2,
+     "h2023a": 0.3,
+     "f2023": 0.35,
+     "h2024a": 0.35,
+     "f2024": 0.2,
+     "h2025a": 0.1,
+     "f2025": 0.1,
+     "h2026a": 0.2,
+     "h2026b": 0.15
+    },
+    "pass": false
+   }
+  }
+ },
+ "gap_days": 5,
+ "dropped_by_gap": [
+  {
+   "date": "2022-06-29",
+   "A": "Sri Lanka",
+   "B": "Australia",
+   "fold": "h2022a"
+  },
+  {
+   "date": "2023-06-28",
+   "A": "England",
+   "B": "Australia",
+   "fold": "h2023a"
+  },
+  {
+   "date": "2025-06-28",
+   "A": "Zimbabwe",
+   "B": "South Africa",
+   "fold": "h2025a"
+  },
+  {
+   "date": "2026-06-28",
+   "A": "Zimbabwe",
+   "B": "Bangladesh",
+   "fold": "h2026a"
+  }
+ ],
+ "shock": {
+  "grid": [
+   1.0,
+   2.0,
+   4.0
+  ],
+  "blend": {
+   "two_way": {
+    "diff": -0.0016,
+    "lo": -0.0056,
+    "hi": 0.002,
+    "n": 258
+   },
+   "three_way": {
+    "diff": 0.0019,
+    "lo": -0.0092,
+    "hi": 0.0115,
+    "n": 297
+   },
+   "two_way_series": {
+    "diff": -0.0016,
+    "lo": -0.0058,
+    "hi": 0.0021,
+    "n": 258
+   },
+   "two_way_fitted_folds": {
+    "diff": -0.0019,
+    "lo": -0.0066,
+    "hi": 0.0023,
+    "n": 217
+   },
+   "two_way_2019_22": {
+    "diff": 0.0008,
+    "lo": -0.001,
+    "hi": 0.0026,
+    "n": 122
+   },
+   "two_way_2023_26": {
+    "diff": -0.0037,
+    "lo": -0.0112,
+    "hi": 0.0028,
+    "n": 136
+   },
+   "ll2": 0.5808,
+   "ll2_base": 0.5824,
+   "ll3": 0.8732,
+   "ll3_base": 0.8713,
+   "changed": 258,
+   "top": {
+    "n": 22,
+    "said": 0.9405,
+    "won": 0.8182,
+    "lost": 4,
+    "expected_lost": 1.3095,
+    "z": -2.4332
+   },
+   "top_base": {
+    "n": 26,
+    "said": 0.9389,
+    "won": 0.8077,
+    "lost": 5,
+    "expected_lost": 1.5876,
+    "z": -2.8097
+   },
+   "p80": {
+    "n": 75,
+    "said": 0.8691,
+    "won": 0.8267,
+    "lost": 13,
+    "expected_lost": 9.8186,
+    "z": -1.1024
+   },
+   "p80_base": {
+    "n": 83,
+    "said": 0.8704,
+    "won": 0.8193,
+    "lost": 15,
+    "expected_lost": 10.7552,
+    "z": -1.4046
+   },
+   "parameter": {
+    "h2019a": 1.0,
+    "f2019": 1.0,
+    "h2020a": 1.0,
+    "f2020": 1.0,
+    "h2021a": 1.0,
+    "f2021": 1.0,
+    "h2022a": 1.0,
+    "f2022": 4.0,
+    "h2023a": 2.0,
+    "f2023": 1.0,
+    "h2024a": 1.0,
+    "f2024": 2.0,
+    "h2025a": 4.0,
+    "f2025": 4.0,
+    "h2026a": 4.0,
+    "h2026b": 4.0
+   },
+   "pass": false,
+   "as_first_run": {
+    "two_way": {
+     "diff": -0.0016,
+     "lo": -0.0056,
+     "hi": 0.002,
+     "n": 258
+    },
+    "three_way": {
+     "diff": 0.0019,
+     "lo": -0.0092,
+     "hi": 0.0115,
+     "n": 297
+    },
+    "two_way_series": {
+     "diff": -0.0016,
+     "lo": -0.0058,
+     "hi": 0.0021,
+     "n": 258
+    },
+    "ll2": 0.5808,
+    "ll3": 0.8732,
+    "parameter": {
+     "h2019a": 1.0,
+     "f2019": 1.0,
+     "h2020a": 1.0,
+     "f2020": 1.0,
+     "h2021a": 1.0,
+     "f2021": 1.0,
+     "h2022a": 1.0,
+     "f2022": 4.0,
+     "h2023a": 2.0,
+     "f2023": 1.0,
+     "h2024a": 1.0,
+     "f2024": 2.0,
+     "h2025a": 4.0,
+     "f2025": 4.0,
+     "h2026a": 4.0,
+     "h2026b": 4.0
+    },
+    "pass": false
+   }
+  },
+  "model": {
+   "two_way": {
+    "diff": -0.0039,
+    "lo": -0.0122,
+    "hi": 0.0033,
+    "n": 258
+   },
+   "three_way": {
+    "diff": -0.0002,
+    "lo": -0.0125,
+    "hi": 0.0111,
+    "n": 297
+   },
+   "two_way_series": {
+    "diff": -0.0039,
+    "lo": -0.0127,
+    "hi": 0.0035,
+    "n": 258
+   },
+   "two_way_fitted_folds": {
+    "diff": -0.0046,
+    "lo": -0.0143,
+    "hi": 0.0038,
+    "n": 217
+   },
+   "two_way_2019_22": {
+    "diff": 0.0012,
+    "lo": -0.0023,
+    "hi": 0.0046,
+    "n": 122
+   },
+   "two_way_2023_26": {
+    "diff": -0.0084,
+    "lo": -0.0241,
+    "hi": 0.005,
+    "n": 136
+   },
+   "ll2": 0.5946,
+   "ll2_base": 0.5985,
+   "ll3": 0.8851,
+   "ll3_base": 0.8853,
+   "changed": 242,
+   "top": {
+    "n": 23,
+    "said": 0.947,
+    "won": 0.7826,
+    "lost": 5,
+    "expected_lost": 1.2188,
+    "z": -3.5375
+   },
+   "top_base": {
+    "n": 29,
+    "said": 0.9456,
+    "won": 0.7931,
+    "lost": 6,
+    "expected_lost": 1.5775,
+    "z": -3.6491
+   },
+   "p80": {
+    "n": 76,
+    "said": 0.8738,
+    "won": 0.8026,
+    "lost": 15,
+    "expected_lost": 9.5939,
+    "z": -1.8931
+   },
+   "p80_base": {
+    "n": 82,
+    "said": 0.8839,
+    "won": 0.7927,
+    "lost": 17,
+    "expected_lost": 9.52,
+    "z": -2.6143
+   },
+   "parameter": {
+    "h2019a": 1.0,
+    "f2019": 1.0,
+    "h2020a": 1.0,
+    "f2020": 1.0,
+    "h2021a": 1.0,
+    "f2021": 1.0,
+    "h2022a": 1.0,
+    "f2022": 4.0,
+    "h2023a": 2.0,
+    "f2023": 1.0,
+    "h2024a": 1.0,
+    "f2024": 2.0,
+    "h2025a": 4.0,
+    "f2025": 4.0,
+    "h2026a": 4.0,
+    "h2026b": 4.0
+   },
+   "pass": false,
+   "as_first_run": {
+    "two_way": {
+     "diff": -0.0039,
+     "lo": -0.0122,
+     "hi": 0.0033,
+     "n": 258
+    },
+    "three_way": {
+     "diff": -0.0002,
+     "lo": -0.0125,
+     "hi": 0.0111,
+     "n": 297
+    },
+    "two_way_series": {
+     "diff": -0.0039,
+     "lo": -0.0127,
+     "hi": 0.0035,
+     "n": 258
+    },
+    "ll2": 0.5946,
+    "ll3": 0.8851,
+    "parameter": {
+     "h2019a": 1.0,
+     "f2019": 1.0,
+     "h2020a": 1.0,
+     "f2020": 1.0,
+     "h2021a": 1.0,
+     "f2021": 1.0,
+     "h2022a": 1.0,
+     "f2022": 4.0,
+     "h2023a": 2.0,
+     "f2023": 1.0,
+     "h2024a": 1.0,
+     "f2024": 2.0,
+     "h2025a": 4.0,
+     "f2025": 4.0,
+     "h2026a": 4.0,
+     "h2026b": 4.0
+    },
+    "pass": false
+   }
+  },
+  "fixed": {
+   "1.0": {
+    "model_ll2": 0.5985,
+    "blend_ll2": 0.5824,
+    "blend_ll3": 0.8713,
+    "model_top": {
+     "n": 29,
+     "said": 0.9456,
+     "won": 0.7931,
+     "lost": 6,
+     "expected_lost": 1.5775,
+     "z": -3.6491
+    },
+    "blend_top": {
+     "n": 26,
+     "said": 0.9389,
+     "won": 0.8077,
+     "lost": 5,
+     "expected_lost": 1.5875,
+     "z": -2.8098
+    },
+    "fav_said": 0.7211,
+    "draw_said": 0.1315,
+    "draw_was": 0.1313,
+    "t1_in90": 0.9057,
+    "t1_in50": 0.5522,
+    "t1_bias": 0.8898,
+    "overs_sim": 294.4606,
+    "overs_act": 295.6796
+   },
+   "2.0": {
+    "model_ll2": 0.593,
+    "blend_ll2": 0.5802,
+    "blend_ll3": 0.8722,
+    "model_top": {
+     "n": 23,
+     "said": 0.9426,
+     "won": 0.7826,
+     "lost": 5,
+     "expected_lost": 1.3191,
+     "z": -3.3184
+    },
+    "blend_top": {
+     "n": 23,
+     "said": 0.9361,
+     "won": 0.8261,
+     "lost": 4,
+     "expected_lost": 1.4706,
+     "z": -2.1647
+    },
+    "fav_said": 0.709,
+    "draw_said": 0.1518,
+    "draw_was": 0.1313,
+    "model_ll2_vs_k1": {
+     "diff": -0.0054,
+     "lo": -0.0133,
+     "hi": 0.0014,
+     "n": 258
+    },
+    "blend_ll2_vs_k1": {
+     "diff": -0.0022,
+     "lo": -0.006,
+     "hi": 0.0012,
+     "n": 258
+    },
+    "blend_ll3_vs_k1": {
+     "diff": 0.0009,
+     "lo": -0.0071,
+     "hi": 0.0084,
+     "n": 297
+    },
+    "t1_in90": 0.9226,
+    "t1_in50": 0.5741,
+    "t1_bias": 1.4154,
+    "overs_sim": 292.4151,
+    "overs_act": 295.6796
+   },
+   "4.0": {
+    "model_ll2": 0.5924,
+    "blend_ll2": 0.5801,
+    "blend_ll3": 0.8822,
+    "model_top": {
+     "n": 17,
+     "said": 0.9393,
+     "won": 0.8824,
+     "lost": 2,
+     "expected_lost": 1.0326,
+     "z": -0.9844
+    },
+    "blend_top": {
+     "n": 19,
+     "said": 0.9338,
+     "won": 0.8421,
+     "lost": 3,
+     "expected_lost": 1.2569,
+     "z": -1.6139
+    },
+    "fav_said": 0.6917,
+    "draw_said": 0.1823,
+    "draw_was": 0.1313,
+    "model_ll2_vs_k1": {
+     "diff": -0.006,
+     "lo": -0.0198,
+     "hi": 0.0063,
+     "n": 258
+    },
+    "blend_ll2_vs_k1": {
+     "diff": -0.0023,
+     "lo": -0.0091,
+     "hi": 0.0038,
+     "n": 258
+    },
+    "blend_ll3_vs_k1": {
+     "diff": 0.0109,
+     "lo": -0.0064,
+     "hi": 0.0273,
+     "n": 297
+    },
+    "t1_in90": 0.9461,
+    "t1_in50": 0.6178,
+    "t1_bias": 2.6157,
+    "overs_sim": 289.1109,
+    "overs_act": 295.6796
+   }
+  }
+ }
+}
