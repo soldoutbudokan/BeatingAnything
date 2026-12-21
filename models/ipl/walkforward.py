@@ -10,12 +10,20 @@ at its two information states (pre_news, post_toss). A results-only Elo is carri
     python -m models.ipl.walkforward forecast 2023 2024 2025 2026 (simulations; one process per season is fine)
     python -m models.ipl.walkforward table                        (data/backtest/ipl/forecasts.csv, with Elo)
 
-What is and is not walk-forward is set out in reports/cricket-ipl-walkforward-declaration-2026-12-21.md. Scoring
-against prices is models/ipl/market/walkforward_score.py.
+The same three commands with 2015 ... 2022 make the earlier block, eleven a side, in forecasts_2015_2022.csv. The shock
+build sizes the match and innings shocks on the other seasons' held-out innings:
+
+    python -m models.ipl.walkforward spread 2015 ... 2026         (how far each season's innings landed from its fold)
+    python -m models.ipl.walkforward shock 2015 ... 2026          (forecasts with those sizes: forecasts_shock.csv)
+
+What is and is not walk-forward is set out in reports/cricket-ipl-walkforward-declaration-2026-12-21.md and
+reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md. Scoring against prices is
+models/ipl/market/walkforward_score.py.
 """
 # %% imports
 import json
 import pickle
+import re
 import sys
 import time
 
@@ -27,6 +35,7 @@ from models.ipl.config import PROC, ROOT
 OUT = ROOT / "data" / "backtest" / "ipl"
 FORECASTS = OUT / "forecasts.csv"
 STATES = ("pre_news", "post_toss")
+MAIN_FROM = 2023            # the first block's seasons; an earlier block has its own table and its own Elo settings
 EXTRAS_SEASONS = 3          # extras tables: this many IPL seasons before the forecast season
 SHOCK_SEASONS = 4           # match shock: residuals of this many IPL seasons before it
 ELO_START, ELO_BASE = 2008, 1500.0
@@ -164,16 +173,58 @@ def write_params(year, f=None, styles=None):
     return info
 
 
+# %% shocks sized on held-out innings
+def held_out_spread(year, f=None, styles=None):
+    """How far season `year`'s innings landed from its fold's expectation given who batted and bowled, by the recipe
+    of ratings.estimate_match_shock: the covariance of a match's two innings and each innings' spread beyond that and
+    ball-by-ball noise, in squared runs a delivery. The season is played in the environment of the one before and its
+    mean miss is taken out. Reads the season's scores, not its results."""
+    from models.ipl.ratings import Model, estimate_match_shock, extras_dists, folded_players, last_played
+    from models.ipl.tune import map_env
+    M = Model(model_path(year))
+    if f is None:
+        f = pd.read_parquet(PROC / "frame.parquet")
+        f = f[~f["reduced"]].reset_index(drop=True)
+    if styles is None:
+        styles = pd.read_parquet(PROC / "styles.parquet")
+    cut = pd.Timestamp(M.m["cutoff"])
+    train = f[f["date"] < cut].reset_index(drop=True)
+    own = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == year)].reset_index(drop=True)
+    cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
+    BAT, BOWL, _, _ = folded_players(M, cov, styles, last_top=last_played(train), ref_date=cut, proj_date=f"{year}-04-15")
+    _, exs = extras_dists(train, since=f"{year - EXTRAS_SEASONS}-01-01")
+    way = json.loads(params_path(year).read_text())["match_shock"]["dir"]
+    s = estimate_match_shock(M, map_env(train, own), cov, BAT, BOWL, exs, since=f"{year}-01-01", direction=way)
+    out = dict(year=year, matches=s["n_matches"], cov=s["residual_cov"], excess=float(np.mean(s["innings_excess_var"])),
+               runs_per_unit=s["runs_per_ball_per_unit"])
+    (PROC / f"wf_spread_{year}.json").write_text(json.dumps(out, indent=1))
+    return out
+
+
+def held_out_shock(year, spreads):
+    """Match and innings shock sizes for fold `year` from the other seasons' held-out innings (spreads: rows of
+    held_out_spread), averaged by matches and put in the fold's own units. Its own season is left out."""
+    rest = [s for s in spreads if s["year"] != year]
+    own = next(s for s in spreads if s["year"] == year)
+    w = np.array([s["matches"] for s in rest], float)
+    cov, exc = (float(np.average([s[k] for s in rest], weights=w)) for k in ("cov", "excess"))
+    return dict(sd=float(np.sqrt(max(cov, 0.0)) / own["runs_per_unit"]),
+                innings_sd=float(np.sqrt(max(exc, 0.0)) / own["runs_per_unit"]), seasons=sorted(s["year"] for s in rest))
+
+
 # %% forecasts
-def forecast_season(year, n=None, verbose=True):
+def forecast_season(year, n=None, verbose=True, shock=None):
     """Both information states for every full-length IPL match of `year` with a result, from the fold's
     parameters. Same loop and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates, and a
-    side that used no Impact Player gets its twelfth man from the projection."""
+    side that used no Impact Player gets its twelfth man from the projection. shock: {sd, innings_sd} to play with in
+    place of the fold's own (the direction stays), saved as process_<year>_shock.parquet."""
     from models.ipl import process
     from models.ipl.sim import Params
     H = process.History()
     H.cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
     P = Params.load(params_path(year))
+    if shock is not None:
+        P.shock_sd, P.shock_inn_sd = float(shock["sd"]), float(shock["innings_sd"])
     ms = H.m[(H.m["year"] == year) & (H.m["result"].isin(["win", "tie"])) & (~H.m["reduced"])]
     rows = []
     for k, r in enumerate(ms.itertuples()):
@@ -188,7 +239,7 @@ def forecast_season(year, n=None, verbose=True):
         if verbose and k % 20 == 0:
             print(f"forecast {year}: {k + 1}/{len(ms)}", flush=True)
     out = pd.DataFrame(rows)
-    out.to_parquet(PROC / f"process_{year}.parquet", index=False)
+    out.to_parquet(PROC / f"process_{year}{'' if shock is None else '_shock'}.parquet", index=False)
     return out
 
 
@@ -233,11 +284,30 @@ def tune_elo(m, first_scored, start=ELO_TUNE_FROM, grid=ELO_GRID):
 
 
 # %% table
+def seasons_done(suffix=""):
+    """Seasons with a process_<year><suffix>.parquet."""
+    hits = (re.fullmatch(rf"process_(\d{{4}}){suffix}", p.stem) for p in PROC.glob("process_2*.parquet"))
+    return sorted(int(h[1]) for h in hits if h)
+
+
+def table_paths(years):
+    """Where a block's table and its settings go. Seasons before 2023 get files of their own, so making them cannot
+    change the first block's table or its Elo settings."""
+    if min(years) >= MAIN_FROM:
+        return FORECASTS, OUT / "meta.json"
+    if max(years) >= MAIN_FROM:
+        raise ValueError(f"one table holds seasons from {MAIN_FROM} or seasons before it, not both")
+    tag = f"_{min(years)}_{max(years)}"
+    return OUT / f"forecasts{tag}.csv", OUT / f"meta{tag}.json"
+
+
 def table(years=None):
     """One row per scored match: both states' chances for team1, the Elo chance and the result. Decided
-    full-length matches only. Written to data/backtest/ipl/forecasts.csv (model and Cricsheet only: no prices)."""
-    files = sorted(PROC.glob("process_2*.parquet")) if years is None else [PROC / f"process_{y}.parquet" for y in years]
-    d = pd.concat([pd.read_parquet(p) for p in files], ignore_index=True)
+    full-length matches only, less those where a side has no earlier match to project a lineup from. Written to
+    data/backtest/ipl/forecasts.csv, or forecasts_<first>_<last>.csv for seasons before 2023 (model and Cricsheet only:
+    no prices)."""
+    years = [y for y in seasons_done() if y >= MAIN_FROM] if years is None else sorted(years)
+    d = pd.concat([pd.read_parquet(PROC / f"process_{y}.parquet") for y in years], ignore_index=True)
     d = d[d["result"] == "win"]
     w = d.pivot(index="match_id", columns="state", values="p_team1").rename(columns=lambda s: f"p_{s}")
     keep = ["match_id", "date", "year", "team1", "team2", "venue", "team1_won", "team1_bat_first", "overlap1", "overlap2"]
@@ -253,11 +323,23 @@ def table(years=None):
     for c in ("p_pre_news", "p_post_toss", "p_elo", "xii_overlap1", "xii_overlap2"):
         out[c] = out[c].round(4)
     OUT.mkdir(parents=True, exist_ok=True)
-    out.to_csv(FORECASTS, index=False)
+    path, meta = table_paths(years)
+    out.to_csv(path, index=False)
     folds = [json.loads((PROC / f"wf_fold_{y}.json").read_text()) for y in sorted(out["year"].unique())
              if (PROC / f"wf_fold_{y}.json").exists()]
-    (OUT / "meta.json").write_text(json.dumps(dict(elo=cfg, folds=folds, matches=int(len(out))), indent=1))
+    meta.write_text(json.dumps(dict(elo=cfg, folds=folds, matches=int(len(out))), indent=1))
     return out, cfg
+
+
+def shock_table(years, sizes):
+    """The shock build's chances for team1 (forecasts_shock.csv) and the sizes each season was played with."""
+    d = pd.concat([pd.read_parquet(PROC / f"process_{y}_shock.parquet") for y in years], ignore_index=True)
+    w = d[d["result"] == "win"].pivot(index=["year", "match_id"], columns="state", values="p_team1").dropna()
+    w = w.rename(columns=lambda s: f"p_{s}")[["p_pre_news", "p_post_toss"]].round(4).reset_index()
+    OUT.mkdir(parents=True, exist_ok=True)
+    w.to_csv(OUT / "forecasts_shock.csv", index=False)
+    (OUT / "meta_shock.json").write_text(json.dumps(sizes, indent=1))
+    return w
 
 
 # %% run
@@ -282,6 +364,17 @@ def main(argv=None):
         for y in years:
             d = forecast_season(y)
             print(y, process.summary(d[d["result"] == "win"]).round(4).to_string(index=False), sep="\n", flush=True)
+    elif cmd == "spread":
+        for y in years:
+            print(held_out_spread(y), flush=True)
+    elif cmd == "shock":
+        spreads = [json.loads((PROC / f"wf_spread_{y}.json").read_text()) for y in years]
+        sizes = {str(y): held_out_shock(y, spreads) for y in years}
+        for y in years:
+            print(y, {k: round(v, 3) for k, v in sizes[str(y)].items() if k != "seasons"}, flush=True)
+            if y not in seasons_done("_shock"):
+                forecast_season(y, shock=sizes[str(y)])
+        print(len(shock_table(years, dict(sizes=sizes, spread=spreads))), "matches")
     elif cmd == "table":
         out, cfg = table(years or None)
         print(cfg)

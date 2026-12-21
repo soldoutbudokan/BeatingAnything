@@ -1,11 +1,13 @@
 """Score the IPL walk-forward (models/ipl/walkforward.py) against closing odds, captured prices and Elo.
 
     python -m models.ipl.market.walkforward_score ODDS_CSV [PRICES_CSV ...]
+    python -m models.ipl.market.walkforward_score ODDS_CSV --early      (2015 to 2022, and pooled with the first run)
 
 ODDS_CSV is the third-party OddsPortal closing-odds file read by models/ipl/market/closing_file.py. It stays
 outside the repository: only summary numbers are written (reports/cricket-ipl-walkforward-2026-12-21.json).
 PRICES_CSV adds a price table to the tracked one, such as data/processed/intl/betfair_archive/ipl.csv.gz. The tests
-and pass rules are in reports/cricket-ipl-walkforward-declaration-2026-12-21.md.
+and pass rules are in reports/cricket-ipl-walkforward-declaration-2026-12-21.md and, for the earlier seasons and the
+two fixes tried there, reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md.
 """
 # %% imports
 import json
@@ -19,7 +21,10 @@ from models.ipl.market import closing_file as cf
 
 FORECASTS = ROOT / "data" / "backtest" / "ipl" / "forecasts.csv"
 PRICES = ROOT / "data" / "markets" / "ipl" / "prices.csv.gz"
+EARLY = FORECASTS.with_name("forecasts_2015_2022.csv")
+SHOCK = FORECASTS.with_name("forecasts_shock.csv")
 RESULTS = ROOT / "reports" / "cricket-ipl-walkforward-2026-12-21.json"
+RESULTS_EARLY = ROOT / "reports" / "cricket-ipl-walkforward-2015-2022-2026-12-21.json"
 N_BOOT, SEED = 10000, 0
 STATES = ("pre_news", "post_toss")
 COIN = float(np.log(2))
@@ -39,15 +44,20 @@ def boot_counts(n, n_boot=N_BOOT, seed=SEED):
     return rng.multinomial(n, np.full(n, 1.0 / n), size=n_boot)
 
 
-def paired(a, b, n_boot=N_BOOT, seed=SEED):
-    """Mean of a - b over matches with a 95% percentile interval from resampling matches."""
+def paired(a, b, n_boot=N_BOOT, seed=SEED, also=None):
+    """Mean of a - b over matches with a 95% percentile interval from resampling matches. also: a second level, such as
+    97.5, added as lo_975 and hi_975."""
     d = np.asarray(a, float) - np.asarray(b, float)
     n = len(d)
     if n == 0:
         return dict(n=0, diff=None, lo=None, hi=None)
     m = boot_counts(n, n_boot, seed) @ d / n
     lo, hi = np.quantile(m, [0.025, 0.975])
-    return dict(n=int(n), diff=float(d.mean()), lo=float(lo), hi=float(hi), excludes_zero=bool(lo > 0 or hi < 0))
+    out = dict(n=int(n), diff=float(d.mean()), lo=float(lo), hi=float(hi), excludes_zero=bool(lo > 0 or hi < 0))
+    if also is not None:
+        tag, half = str(also).replace(".", ""), (1 - also / 100) / 2
+        out[f"lo_{tag}"], out[f"hi_{tag}"] = (float(v) for v in np.quantile(m, [half, 1 - half]))
+    return out
 
 
 def slope_fit(s, w=None, iters=50):
@@ -192,9 +202,69 @@ def run(fc, odds, matches, prices):
     return out, d
 
 
+# %% the earlier seasons and the two fixes
+def shrink(p, c):
+    """The chance with its log odds multiplied by c: 1 leaves it, 0 makes it a half."""
+    p = np.clip(np.asarray(p, float), 1e-3, 1 - 1e-3)
+    return 1.0 / (1.0 + np.exp(-c * np.log(p / (1 - p))))
+
+
+def fit_shrink(d):
+    """One constant for both information states: the calibration slope of the two states' forecasts of d, stacked."""
+    y = np.concatenate([d["team1_won"].to_numpy(float)] * len(STATES))
+    p = np.clip(np.concatenate([d["p_" + s].to_numpy(float) for s in STATES]), 1e-3, 1 - 1e-3)
+    return float(slope_fit(np.where(y == 1, 1, -1) * np.log(p / (1 - p)))[0])
+
+
+def extension(new, first, shock, odds, matches):
+    """The declared tests of the second run. new: forecasts of 2015 to 2022; first: the first run's; shock: both blocks'
+    chances with shocks sized on held-out innings."""
+    d = with_closing(pd.concat([new, first], ignore_index=True), odds, matches)
+    s = shock.assign(match_id=shock["match_id"].astype(str))[["match_id", "p_pre_news", "p_post_toss"]]
+    d = d.merge(s.rename(columns={"p_pre_news": "shock_pre_news", "p_post_toss": "shock_post_toss"}), on="match_id", how="left")
+    y = d["team1_won"].to_numpy(float)
+    is_new = d["match_id"].isin(set(new["match_id"].astype(str))).to_numpy()
+    c = {"fitted on the first run": fit_shrink(d[~is_new]), "fitted on the new seasons": fit_shrink(d[is_new]),
+         "fitted on all": fit_shrink(d)}
+    for st in STATES:                      # each block is shrunk by the constant the other block gives
+        d["shrink_" + st] = np.where(is_new, shrink(d["p_" + st], c["fitted on the first run"]),
+                                     shrink(d["p_" + st], c["fitted on the new seasons"]))
+    ll = {k: log_loss(d[k].fillna(0.5), y) for k in d.columns if k.startswith(("p_", "shrink_", "shock_"))}
+    ll["coin"] = np.full(len(d), COIN)
+    has = d["p_close"].notna().to_numpy()
+    parts = {"new": is_new, "first_run": ~is_new, "pooled": np.ones(len(d), bool),
+             **{str(int(v)): (d["year"] == v).to_numpy() for v in sorted(d["year"].unique())}}
+
+    def diff(a, b, where=None, also=None):
+        k0 = np.ones(len(d), bool) if where is None else where
+        return {n: paired(ll[a][k & k0], ll[b][k & k0], also=also) for n, k in parts.items() if (k & k0).any()}
+    shocked = d[["shock_pre_news", "shock_post_toss"]].notna().all(axis=1).to_numpy()
+    out = {"matches": {n: dict(matches=int(k.sum()), with_closing=int((k & has).sum())) for n, k in parts.items()},
+           "shrink": c,
+           "log_loss": {n: {a: float(v[k & (has if a == "p_close" else True)].mean()) for a, v in ll.items() if a != "coin"
+                            and not (a == "p_close" and not (k & has).any())} for n, k in parts.items()},
+           "X1_post_toss_minus_closing": diff("p_post_toss", "p_close", has),
+           "X3_shrink_minus_model": {st: diff("shrink_" + st, "p_" + st, also=97.5) for st in STATES},
+           "X4_shock_minus_model": {st: diff("shock_" + st, "p_" + st, shocked, also=97.5) for st in STATES},
+           "X5": {"pre_news_minus_closing": diff("p_pre_news", "p_close", has), "pre_news_minus_elo": diff("p_pre_news", "p_elo"),
+                  "post_toss_minus_elo": diff("p_post_toss", "p_elo"), "closing_minus_elo": diff("p_close", "p_elo", has),
+                  "pre_news_minus_coin": diff("p_pre_news", "coin"), "post_toss_minus_coin": diff("p_post_toss", "coin"),
+                  "elo_minus_coin": diff("p_elo", "coin"), "closing_minus_coin": diff("p_close", "coin", has),
+                  "post_toss_minus_pre_news": diff("p_post_toss", "p_pre_news")}}
+    slopes, rel = {}, {}
+    for name in ("p_post_toss", "p_pre_news", "p_elo", "p_close", "shock_post_toss", "shock_pre_news"):
+        ok = d[name].notna().to_numpy()
+        slopes[name] = {n: calibration(d.loc[k & ok, name], y[k & ok]) for n, k in parts.items() if (k & ok).any()}
+        rel[name] = {n: reliability(d.loc[parts[n] & ok, name], y[parts[n] & ok]) for n in ("new", "pooled")}
+    out["X2_slope"], out["reliability"] = slopes, rel
+    return out, d
+
+
 # %% run
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    early = "--early" in argv
+    argv = [a for a in argv if a != "--early"]
     if not argv:
         raise SystemExit(__doc__)
     from models.ipl.walkforward import ipl_matches
@@ -203,6 +273,12 @@ def main(argv=None):
     m = ipl_matches()
     m["date"] = m["date"].dt.strftime("%Y-%m-%d")
     m["winner"] = m["winner"].where(m["winner"] != "", None)
+    if early:
+        out, _ = extension(pd.read_csv(EARLY), fc, pd.read_csv(SHOCK), odds, m[["match_id", "date", "team1", "team2", "winner"]])
+        out["meta"] = {k: json.loads((FORECASTS.parent / f"meta_{k}.json").read_text()) for k in ("2015_2022", "shock")}
+        RESULTS_EARLY.write_text(json.dumps(out, indent=1) + "\n")
+        print(json.dumps(out, indent=1))
+        return
     prices = pd.concat([pd.read_csv(p) for p in (PRICES, *argv[1:])], ignore_index=True)
     out, _ = run(fc, odds, m[["match_id", "date", "team1", "team2", "winner"]], prices)
     meta = ROOT / "data" / "backtest" / "ipl" / "meta.json"

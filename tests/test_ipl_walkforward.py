@@ -1,5 +1,6 @@
 """IPL walk-forward: the Elo benchmark, the fold cut-off and what each step reads, and the scoring against prices."""
 import contextlib
+import json
 import pickle
 import sys
 import tempfile
@@ -212,12 +213,70 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertGreater((a["p_elo"] - b["p_elo"]).abs().max(), 0.05)
 
 
+    def test_each_block_has_its_own_table(self):
+        self.assertEqual(wf.table_paths([2023, 2024])[0].name, "forecasts.csv")
+        self.assertEqual([p.name for p in wf.table_paths([2016, 2015])], ["forecasts_2015_2016.csv", "meta_2015_2016.json"])
+        with self.assertRaises(ValueError):
+            wf.table_paths([2022, 2023])
+        for n in ("process_2022.parquet", "process_2023.parquet", "process_2023_shock.parquet"):
+            (self.tmp / n).touch()
+        self.assertEqual((wf.seasons_done(), wf.seasons_done("_shock")), ([2022, 2023], [2023]))
+
+    def test_the_spread_is_measured_on_the_season_with_the_folds_own_inputs(self):
+        M = types.SimpleNamespace(m={"cutoff": "2023-03-31"})
+        got = {}
+
+        def spread(M, own, cov, *a, since, direction):
+            got.update(own=own, cov=cov, since=since, direction=direction)
+            return dict(n_matches=1, residual_cov=0.01, innings_excess_var=[0.02, 0.04], runs_per_ball_per_unit=0.2)
+        ratings = dict(Model=lambda path: M, estimate_match_shock=spread, last_played=lambda train: None,
+                       extras_dists=lambda train, since: got.update(extras=train) or ({}, {}),
+                       folded_players=lambda *a, **k: got.update(ref=k["ref_date"]) or (0, 0, 0, 0))
+        (self.tmp / "sim_params_roll_2023.json").write_text(json.dumps(dict(match_shock=dict(dir=[1.0, 0.0]))))
+        read = []
+        with stubs(models__ipl__ratings=ratings, models__ipl__tune=dict(map_env=lambda train, own: got.update(train=train) or own)), \
+                mock.patch.object(pd, "read_parquet", side_effect=lambda path: read.append(Path(path).name) or "fold's"):
+            r = wf.held_out_spread(2023, self.f, pd.DataFrame())
+        self.assertEqual(got["own"]["date"].tolist(), [self.CUT])           # IPL 2023 alone, not IPL 2024
+        self.before(got["extras"])
+        self.before(got["train"])
+        self.assertEqual((read, got["cov"], got["ref"], got["direction"]), (["covariates_wf_2023.parquet"], "fold's", self.CUT, [1.0, 0.0]))
+        self.assertEqual((r["cov"], r["matches"]), (0.01, 1))
+        self.assertAlmostEqual(r["excess"], 0.03)
+
+    def test_a_folds_shock_comes_from_the_other_seasons(self):
+        rows = [dict(year=2020, matches=50, cov=0.01, excess=0.04, runs_per_unit=0.2), dict(year=2021, matches=150, cov=0.03, excess=0.0, runs_per_unit=0.3),
+                dict(year=2022, matches=70, cov=9.0, excess=9.0, runs_per_unit=0.1)]
+        a = wf.held_out_shock(2022, rows)
+        self.assertAlmostEqual(a["sd"], np.sqrt(0.025) / 0.1)                # by matches, in the fold's own units
+        self.assertAlmostEqual(a["innings_sd"], np.sqrt(0.01) / 0.1)
+        self.assertEqual(a["seasons"], [2020, 2021])
+        self.assertEqual(wf.held_out_shock(2021, [dict(r, cov=-1.0) for r in rows])["sd"], 0.0)
+
+    def test_the_shock_build_plays_the_given_sizes_and_keeps_its_own_file(self):
+        m = season([("2", "2022-04-01", "A", "B", "B", "win")])
+        H = types.SimpleNamespace(m=m.assign(reduced=False, venue="v"), bat_first={"2": "B"}, t1={"2": 170.0}, cov=None)
+        P = lambda path: types.SimpleNamespace(shock_sd=0.1, shock_inn_sd=0.2)
+        sizes, saved = [], []
+
+        def forecast(P, *a, **k):
+            sizes.append((P.shock_sd, P.shock_inn_sd))
+            return {"p_team1": 0.5}
+        with mock.patch.object(process, "History", return_value=H), mock.patch.object(process, "forecast", side_effect=forecast), \
+                mock.patch("models.ipl.sim.Params.load", side_effect=P), mock.patch.object(pd, "read_parquet"), \
+                mock.patch.object(pd.DataFrame, "to_parquet", side_effect=lambda path, **k: saved.append(Path(path).name)):
+            wf.forecast_season(2022, verbose=False)
+            wf.forecast_season(2022, verbose=False, shock=dict(sd=0.3, innings_sd=0.4))
+        self.assertEqual(sizes, [(0.1, 0.2)] * 2 + [(0.3, 0.4)] * 2)
+        self.assertEqual(saved, ["process_2022.parquet", "process_2022_shock.parquet"])
+
+
 class TwelfthMan(unittest.TestCase):
     """A side that used no Impact Player is listed with eleven names, and it is usually the side that won."""
 
-    def history(self):
-        d = pd.to_datetime(["2024-03-25", "2024-03-29", "2024-04-02"])
-        apps = [(k, d[k], 2024, "A", f"p{i}") for k in range(3) for i in range(14) if i < 12 or i - 12 < k]   # p12 played twice, p13 once
+    def history(self, year=2024):
+        d = pd.to_datetime([f"{year}-03-25", f"{year}-03-29", f"{year}-04-02"])
+        apps = [(k, d[k], year, "A", f"p{i}") for k in range(3) for i in range(14) if i < 12 or i - 12 < k]   # p12 played twice, p13 once
         cov = pd.DataFrame({"overs_per_match": 0.0, "bat_pos_med": 8.0}, index=[f"p{i}" for i in range(20)])
         return types.SimpleNamespace(
             apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov,
@@ -237,6 +296,14 @@ class TwelfthMan(unittest.TestCase):
         self.assertEqual(self.project([f"p{i}" for i in range(1, 12)], fill=True)["xii"][-1], "p12")
         s = self.project(eleven, fill=True)
         self.assertEqual((len(s["order"]), len(set(s["order"]))), (11, 11))
+
+    def test_a_side_is_eleven_before_the_impact_player_rule(self):
+        self.assertEqual((process.side_size(2022), process.side_size(2023)), (11, 12))
+        for year, n in ((2022, 11), (2023, 12)):
+            H, day = self.history(year), pd.Timestamp(f"{year}-04-06")
+            self.assertEqual(len(process.project(H, "A", day, year)["xii"]), n)
+            eleven = [f"p{i}" for i in range(11)]
+            self.assertEqual(len(process.project(H, "A", day, year, fixed=eleven, fill=True)["xii"]), n)
 
     def test_a_full_list_and_a_side_with_no_history_are_left_alone(self):
         twelve = [f"p{i}" for i in range(8)] + ["p12", "p13", "p14", "p15"]
@@ -336,6 +403,46 @@ class Scoring(unittest.TestCase):
         k = out["T5_captured"]["2026|betfair|post_toss"]
         self.assertAlmostEqual(k["model_minus_source"]["diff"], -np.log(0.50) + np.log(0.56))
         self.assertAlmostEqual(k["mean_abs_gap"], 0.06)
+
+    def test_shrink(self):
+        np.testing.assert_allclose(ws.shrink([0.2, 0.5, 0.9], 1), [0.2, 0.5, 0.9])
+        np.testing.assert_allclose(ws.shrink([0.2, 0.5, 0.9], 0), 0.5)
+        np.testing.assert_allclose(ws.shrink([0.2, 0.8], 0.5), [1 / 3, 2 / 3])
+        self.assertAlmostEqual(ws.paired([0.1, 0.2], [0.0, 0.0], n_boot=50, also=97.5)["hi_975"], 0.2)
+
+    def blocks(self):
+        """Two seasons of forecasts twice as sure as they should be, the second quoted by a price."""
+        rng = np.random.default_rng(3)
+        n = 1200
+        z = rng.normal(0, 0.8, n)
+        y = (rng.random(n) < 1 / (1 + np.exp(-z))).astype(float)
+        d = pd.DataFrame(dict(match_id=np.arange(n), year=np.repeat([2022, 2023], n // 2), team1="Delhi Capitals", team2="Punjab Kings", team1_won=y,
+                              p_pre_news=1 / (1 + np.exp(-2 * z)), p_post_toss=1 / (1 + np.exp(-2 * z)), p_elo=0.5))
+        d["date"] = (pd.Timestamp("2015-01-01") + pd.to_timedelta(np.arange(n) * 4, unit="D")).strftime("%Y-%m-%d")
+        cs = d[["match_id", "date", "team1", "team2"]].astype({"match_id": str}).assign(winner=np.where(y == 1, "Delhi Capitals", "Punjab Kings"))
+        odds = pd.DataFrame(dict(date=d["date"], team1="Delhi", team2="Punjab", odds1=1.9, odds2=1.9))[::2]
+        shock = d[["match_id", "year", "p_pre_news", "p_post_toss"]].copy()
+        shock[["p_pre_news", "p_post_toss"]] = 0.5
+        return d[d["year"] == 2022], d[d["year"] == 2023], shock[::-1], odds, cs
+
+    def test_each_block_is_shrunk_by_the_other_blocks_constant(self):
+        new, first, shock, odds, cs = self.blocks()
+        with mock.patch.object(ws, "N_BOOT", 200), mock.patch.object(ws, "boot_counts", side_effect=lambda n, *a, f=ws.boot_counts: f(n, 200)):
+            out, d = ws.extension(new, first, shock, odds, cs)
+            turned = new.assign(team1_won=1 - new["team1_won"])
+            out2, d2 = ws.extension(turned, first, shock, odds, cs)
+        c = out["shrink"]
+        self.assertAlmostEqual(c["fitted on the first run"], 0.5, delta=0.1)
+        self.assertEqual(c["fitted on the first run"], out2["shrink"]["fitted on the first run"])   # the new results cannot move it
+        self.assertNotEqual(c["fitted on the new seasons"], out2["shrink"]["fitted on the new seasons"])
+        a = (d["year"] == 2022).to_numpy()
+        np.testing.assert_allclose(d.loc[a, "shrink_post_toss"], ws.shrink(d.loc[a, "p_post_toss"], c["fitted on the first run"]))
+        np.testing.assert_allclose(d.loc[~a, "shrink_post_toss"], ws.shrink(d.loc[~a, "p_post_toss"], c["fitted on the new seasons"]))
+        self.assertLess(out["X3_shrink_minus_model"]["post_toss"]["new"]["hi"], 0)
+        self.assertLess(out["X2_slope"]["p_post_toss"]["new"]["hi"], 1)
+        # the price covers every other match, the shock build is joined by match and is a coin here
+        self.assertEqual((out["matches"]["new"], out["X1_post_toss_minus_closing"]["new"]["n"]), (dict(matches=600, with_closing=300), 300))
+        self.assertAlmostEqual(out["X4_shock_minus_model"]["post_toss"]["pooled"]["diff"], -out["X5"]["post_toss_minus_coin"]["pooled"]["diff"])
 
 
 if __name__ == "__main__":

@@ -134,7 +134,7 @@ did see the held-out log loss of Elo alone and of the prices alone. What changed
   of which about 1 is simulation noise.
 * **Intervals.** The 97.5% intervals promised for the two rules are now in the output.
 
-## Fourth amendment (21 December, 21:42 UTC, still before any fold was scored)
+## Fourth amendment (21 December, 21:40 UTC, still before any fold was scored)
 
 One more build is added, `shock`, because the published ODI simulator has the fault that was the costliest in the Test
 one: its match and innings shocks are sized on matches the model was fitted to.

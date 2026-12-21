@@ -1,0 +1,83 @@
+{
+ "elo": {
+  "K": 8.0,
+  "carry": 0.85,
+  "tune_log_loss": 0.6891832060895631,
+  "tune_matches": 687,
+  "tune_seasons": [
+   2012,
+   2022
+  ]
+ },
+ "folds": [
+  {
+   "year": 2023,
+   "cutoff": "2023-03-31",
+   "train_rows": 1477017,
+   "iters": 24,
+   "secs": 56,
+   "shock_sd": 0.31364601762202043,
+   "shock_innings_sd": 0.39913008818375145,
+   "shock_matches": 253,
+   "shock_runs_per_unit": 0.1501321831676726,
+   "shock_direction_seasons": [
+    2008,
+    2022
+   ],
+   "batters": 5775,
+   "bowlers": 4287
+  },
+  {
+   "year": 2024,
+   "cutoff": "2024-03-22",
+   "train_rows": 1686927,
+   "iters": 573,
+   "secs": 1225,
+   "shock_sd": 0.2658252130011155,
+   "shock_innings_sd": 0.34854533623160977,
+   "shock_matches": 265,
+   "shock_runs_per_unit": 0.17862317695479252,
+   "shock_direction_seasons": [
+    2008,
+    2023
+   ],
+   "batters": 6296,
+   "bowlers": 4712
+  },
+  {
+   "year": 2025,
+   "cutoff": "2025-03-22",
+   "train_rows": 1928002,
+   "iters": 512,
+   "secs": 1295,
+   "shock_sd": 0.20988782380533058,
+   "shock_innings_sd": 0.4023125709923462,
+   "shock_matches": 275,
+   "shock_runs_per_unit": 0.22149665515898578,
+   "shock_direction_seasons": [
+    2008,
+    2024
+   ],
+   "batters": 7062,
+   "bowlers": 5247
+  },
+  {
+   "year": 2026,
+   "cutoff": "2026-03-28",
+   "train_rows": 2185481,
+   "iters": 503,
+   "secs": 1509,
+   "shock_sd": 0.20219558525470346,
+   "shock_innings_sd": 0.3011462779072652,
+   "shock_matches": 285,
+   "shock_runs_per_unit": 0.24426275182732715,
+   "shock_direction_seasons": [
+    2008,
+    2025
+   ],
+   "batters": 7700,
+   "bowlers": 5723
+  }
+ ],
+ "matches": 279
+}

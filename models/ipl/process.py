@@ -31,6 +31,12 @@ AVAIL = STATIC / "availability.csv"   # match_date, team, player_id, status (out
 PREV_SEASON_WEIGHT = 0.3              # last season's appearances count this much (squads turn over)
 HALF_LIFE_MATCHES = 5.0
 N_SIMS = 4000
+IMPACT_FROM = 2023                    # the Impact Player rule: twelve a side can take part from this season
+
+
+def side_size(year):
+    """How many players a side can use in a match of season `year`."""
+    return 12 if year >= IMPACT_FROM else 11
 
 
 # %% history tables (IPL only)
@@ -79,14 +85,16 @@ class History:
 
 def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False):
     """Returns {order, plan, xii, n_prior} or None when the side has no earlier match to go on. fixed: the players who
-    took part, if known; fill completes such a list to twelve with the side's next most-used available players."""
+    took part, if known; fill completes such a list to twelve with the side's next most-used available players. Before the
+    Impact Player rule (2023) a side is eleven."""
+    size = side_size(year)
     a = H.apps[(H.apps["date"] < date) & H.apps["year"].isin([year, year - 1])]
     mine = a[a["team"] == team]
     chosen = [] if fixed is None else list(fixed)
     mids = mine.drop_duplicates("match_id")[["match_id", "year"]].reset_index(drop=True)
     if fixed is None and not len(mids):
         return None
-    if len(mids) and (fixed is None or (fill and len(chosen) < 12)):
+    if len(mids) and (fixed is None or (fill and len(chosen) < size)):
         n = len(mids)
         w = 0.5 ** ((n - 1 - np.arange(n)) / HALF_LIFE_MATCHES) * np.where(mids["year"] == year, 1.0, PREV_SEASON_WEIGHT)
         wapps = mine["match_id"].map(dict(zip(mids["match_id"], w))).groupby(mine["id"]).sum()
@@ -95,7 +103,7 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
         gone = set(last_team.index[last_team != team]) | set(unavailable)
         nos = sum(int(H.overseas(pid)) for pid in chosen)
         for pid in wapps.sort_values(ascending=False).index:
-            if len(chosen) == 12:
+            if len(chosen) == size:
                 break
             if pid in chosen or pid in gone or (H.overseas(pid) and nos >= 4):
                 continue
