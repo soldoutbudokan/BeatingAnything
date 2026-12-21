@@ -467,6 +467,11 @@ def verdict(lo, hi):
     return "better" if hi < 0 else ("worse" if lo > 0 else "interval includes zero")
 
 
+def series_key(d):
+    """The unit resampled by series: an event's season between the same two sides."""
+    return d["event"].astype(str) + "|" + d["season"].astype(str) + "|" + d["A"] + "|" + d["B"]
+
+
 def frame(fold_list, variant=VARIANT, name="base", base=None, elo=None, prices=None, also=()):
     """One row per held-out ODI: facts, the model's forecasts (f_pre, f_toss), Elo, the market consensus for side A.
     also: other (label, variant, name) entries; their forecasts come as f_pre_<label>, f_toss_<label>."""
@@ -488,7 +493,7 @@ def frame(fold_list, variant=VARIANT, name="base", base=None, elo=None, prices=N
         for st in STATES:
             if f"m_{st}" in d:
                 d[f"mkt_{st}"] = to_side_a(d[f"m_{st}"], d["A"], d["team1"])
-    d["series"] = d["event"].astype(str) + "|" + d["season"].astype(str) + "|" + d["A"] + "|" + d["B"]
+    d["series"] = series_key(d)
     return d
 
 
@@ -559,16 +564,24 @@ def market_tables(d, n_boot=10000, suffix=""):
     return pd.concat(losses, ignore_index=True), pd.DataFrame(diffs)
 
 
-def totals(d):
-    """First-innings totals of full-length first innings: forecast minus actual and coverage of the ranges."""
-    j = d[d["t1_full"]]
+T1_QUANTILES = {"q05_t1": 0.05, "q25_t1": 0.25, "q50_t1": 0.5, "q75_t1": 0.75, "q95_t1": 0.95}
+
+
+def totals(d, n_boot=10000):
+    """First-innings totals of full-length first innings: forecast minus actual, how often the 90% and 50% ranges held the
+    total (95% intervals from resampling whole series), and the mean quantile loss in runs."""
+    j = d[d["t1_full"].astype(bool)]
     if not len(j):
         return {}
     y, mu = j["t1"].to_numpy(), j["x_t1"].to_numpy()
-    return dict(n=int(len(j)), bias=float((mu - y).mean()), mae=float(np.abs(mu - y).mean()),
-                sd_ratio=float(np.sqrt(((y - mu) ** 2).mean()) / j["sd_t1"].mean()),
-                in_90=float(((y >= j["q05_t1"]) & (y <= j["q95_t1"])).mean()),
-                in_50=float(((y >= j["q25_t1"]) & (y <= j["q75_t1"])).mean()))
+    out = dict(n=int(len(j)), bias=float((mu - y).mean()), mae=float(np.abs(mu - y).mean()),
+               sd_ratio=float(np.sqrt(((y - mu) ** 2).mean()) / j["sd_t1"].mean()),
+               quantile_loss=float(np.mean(scoring.pinball(j[list(T1_QUANTILES)], list(T1_QUANTILES.values()), y))))
+    for k, a, b in (("in_90", "q05_t1", "q95_t1"), ("in_50", "q25_t1", "q75_t1")):
+        hit = ((y >= j[a]) & (y <= j[b])).to_numpy(float)
+        r = scoring.paired_bootstrap(hit, np.zeros(len(j)), n=n_boot, groups=series_key(j).to_numpy())
+        out[k], out[k + "_lo"], out[k + "_hi"] = r["diff"], r["lo"], r["hi"]
+    return out
 
 
 # %% report
@@ -624,22 +637,24 @@ def report(fold_list, variant=VARIANT, name="base", also=(), out=OUT, n_boot=100
     res["home"] = {"n": int(h.sum()), "said": float(d["f_pre"][h].mean()), "won": float(y[h].mean()), "elo_said": float(d["elo_A"][h].mean())}
     res["bat_first"] = {"n": int(len(d)), "won": float(np.mean(np.where(d["first"] == "A", y, 1 - y))),
                         "said": float(np.mean(np.where(d["first"] == "A", d["f_toss"], 1 - d["f_toss"])))}
-    res["totals"] = totals(d)
+    res["totals"] = totals(d, n_boot)
     print("\n== favourites by quoted chance, decided ODIs (model | Elo)")
     print(cal.round(3).to_string(index=False))
     print("home", res["home"], "\nbat first", res["bat_first"], "\nfirst-innings totals", res["totals"])
-    for v, _, _ in also:
+    for v, v_from, v_name in also:
         s = d[d[f"f_pre_{v}"].notna()].reset_index(drop=True)
         lt, df = outcome_tables(s, n_boot, suffix=f"_{v}")
         g = s["series"].to_numpy()
         extra = diff_row(f"{v} minus {variant}", ll_each(s[f"f_pre_{v}"], s["y"]), ll_each(s["f_pre"], s["y"]), g, n_boot)
         vl, vd = market_tables(s, n_boot, suffix=f"_{v}")
         res[f"also_{v}"] = {"n": int(len(s)), "loss": lt.to_dict(orient="records"), "diff": df.to_dict(orient="records"),
-                            "vs_base": extra, "market_diff": vd.to_dict(orient="records")}
+                            "vs_base": extra, "market_diff": vd.to_dict(orient="records"),
+                            "totals": totals(load_sims(fold_list, v_from, v_name, base), n_boot)}
         print(f"\n== variant {v}: {len(s)} ODIs")
         print(lt.round(4).to_string(index=False))
         print(df.round(4).to_string(index=False))
         print(pd.DataFrame([extra]).round(4).to_string(index=False))
+        print("first-innings totals", res[f"also_{v}"]["totals"])
         if len(vd):
             print(vd.round(4).to_string(index=False))
     keep = ["match_id", "date", "fold", "A", "B", "team1", "team2", "country", "venue", "home", "first", "res", "y", "reduced",

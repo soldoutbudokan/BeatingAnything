@@ -249,6 +249,22 @@ class Scoring(unittest.TestCase):
         self.assertGreater(m.loc["model minus market (pre-toss)", "lo"], 0)
         self.assertAlmostEqual(m.loc["Elo minus market", "diff"], 0.0)
 
+    def test_totals_are_held_against_the_simulated_ranges(self):
+        n = 200
+        t1 = np.arange(n) % 100 + 200.0                                # 200 to 299, evenly
+        d = pd.DataFrame({"t1": t1, "t1_full": True, "x_t1": 254.5, "sd_t1": 29.0, "q05_t1": 210.0, "q25_t1": 225.0, "q50_t1": 249.5, "q75_t1": 274.0,
+                          "q95_t1": 279.0, "event": "tour", "season": np.arange(n) // 10, "A": "India", "B": "Kenya"})
+        d.loc[0, ["t1", "t1_full"]] = [30.0, False]                    # a shortened innings is left out
+        r = odi.totals(d, n_boot=300)
+        self.assertEqual(r["n"], 199)
+        self.assertAlmostEqual(r["bias"], float((254.5 - t1[1:]).mean()))
+        self.assertAlmostEqual(r["in_90"], 140 / 199)
+        self.assertAlmostEqual(r["in_50"], 100 / 199)
+        self.assertLess(r["in_90_lo"], r["in_90"])
+        self.assertLess(r["in_90"], r["in_90_hi"])
+        self.assertLess(r["quantile_loss"], odi.totals(d.assign(q50_t1=210.0), n_boot=10)["quantile_loss"])
+        self.assertEqual(odi.totals(d[d["t1_full"].eq(False)]), {})
+
     @unittest.skipIf(method is None, "model dependencies not installed")
     def test_the_method_page_words_each_difference_by_its_interval(self):
         rng = np.random.default_rng(3)
@@ -259,13 +275,14 @@ class Scoring(unittest.TestCase):
         d = pd.DataFrame({"y": y, "f_pre": noisy, "f_toss": noisy, "elo_A": good, "elo_cut_A": good, "series": np.arange(n) // 4,
                           "mkt_pre_news": np.where(np.arange(n) < 100, good, np.nan), "mkt_post_toss": np.where(np.arange(n) < 100, noisy, np.nan)})
         res = {"folds": ["h2023a", "f2023"], "matches": n, "first": "2023-01-02", "last": "2026-12-20", "priced": {"n": 100},
-               "home": {"n": 200, "said": .56, "won": .53}, "totals": {"n": 380, "bias": -2.0, "mae": 40.0, "in_90": .88, "in_50": .49}}
+               "home": {"n": 200, "said": .56, "won": .53}, "totals": {"n": 380, "bias": -2.0, "mae": 40.0, "in_90": .85, "in_50": .49, "in_90_hi": .89}}
         for k, x in (("all", d), ("full_members", d[:200])):
             lt, df = odi.outcome_tables(x, n_boot=300)
             res[k] = {"n": len(x), "loss": lt.to_dict(orient="records"), "diff": df.to_dict(orient="records")}
         res["market"] = dict(zip(("loss", "diff"), (t.to_dict(orient="records") for t in odi.market_tables(d, n_boot=300))))
         res["calibration"] = scoring.calibration_table(noisy, y).merge(scoring.calibration_table(good, y), on="bin", suffixes=("", "_elo")).to_dict(orient="records")
         res["also_proj"] = {"vs_base": odi.diff_row("proj minus odi_base", np.full(n, 0.601), np.full(n, 0.6), n_boot=50)}
+        res["also_shock"] = {"vs_base": odi.diff_row("shock minus odi_base", np.full(n, 0.59), np.full(n, 0.6), n_boot=50), "totals": {"in_90": .901, "in_50": .502}}
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "results.json"
             self.assertEqual(method.odi_sections(f), ("", ""))
@@ -274,6 +291,8 @@ class Scoring(unittest.TestCase):
         self.assertIn("## 10. Walk-forward backtest", sec)
         self.assertIn("priced 100 of these ODIs", sec)
         self.assertIn("as a live forecast has it, the log loss moves by +0.001", sec)
+        self.assertIn("Those ranges are too narrow.", sec)
+        self.assertIn("put 90.1% and 50.2% of\n  totals inside those ranges and moved the win-chance log loss by -0.010", sec)
         self.assertNotIn("nan", sec)
         self.assertIn("(worse)", weak)                                                  # the noisy model against Elo
         self.assertIn("ten minutes before the start (not separated: the interval includes zero)", weak)   # against a copy of itself

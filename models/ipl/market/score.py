@@ -82,7 +82,8 @@ def bets(m, edge):
 
 
 def main():
-    files = sorted(PROC.glob("process_2*.parquet"))
+    from models.ipl.walkforward import seasons_done
+    files = [PROC / f"process_{y}.parquet" for y in seasons_done()]      # not the shock build's
     d = join(pd.concat([pd.read_parquet(f) for f in files]), load_series())
     d.to_parquet(PROC / "process_market.parquet", index=False)
     m = d.dropna(subset=["market_p_team1"])

@@ -361,6 +361,11 @@ matches, 95% interval; negative would favour the forecaster:
     pj = (R.get("also_proj") or {}).get("vs_base")
     plans = (f"* With each side's bowling plan taken from its earlier matches, as a live forecast has it, the log loss moves by {ci(pj)}.\n"
              if pj else "")
+    narrow = ("  Those ranges are too narrow.\n" if T.get("in_90_hi", 1) < 0.9 else "")
+    sh = R.get("also_shock") or {}
+    shocks = (f"* Match and innings shocks sized on held-out innings, tried in place of the fitted ones, put {pct(sh['totals']['in_90'])} and "
+              f"{pct(sh['totals']['in_50'])} of\n  totals inside those ranges and moved the win-chance log loss by {ci(sh['vs_base'])} ({verdict(sh['vs_base'])}). They are not used.\n"
+              if sh.get("totals") else "")
     sec = f"""
 ## 10. Walk-forward backtest
 
@@ -385,7 +390,7 @@ Favourites by quoted chance:
 * Home sides were quoted {pct(H['said'])} and won {pct(H['won'])} of {H['n']}.
 {plans}* Full first innings: {pct(T['in_90'])} of totals fell inside the simulated 5-95% range and {pct(T['in_50'])} inside the 25-75% range
   ({T['n']} innings); mean forecast minus actual {T['bias']:+.1f} runs.
-{mk}"""
+{narrow}{shocks}{mk}"""
     e, c = diff["model minus Elo"], diff["model minus coin"]
     weak = (f"* **On held-out ODIs the model minus a results-only Elo is {ci(e)}** in log loss ({verdict(e)}), and minus a coin\n"
             f"  {ci(c)} ({verdict(c)}). Section 10.\n{mk_weak}"
