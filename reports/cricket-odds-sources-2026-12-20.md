@@ -209,8 +209,9 @@ not refitted between matches.
    sixteen folds.
 2. **Betfair archive: a login.** This is the route left. On historicdata.betfair.com choose Cricket, the Basic plan
    (free) and any dates from 2016, download, and put the `.tar` in `data/raw/markets/betfair/` (git ignores it) or
-   on Google Drive. Then `python -m models.intl.market.betfair_archive data/raw/markets/betfair` writes Test and ODI
-   price tables in the layout the scorer reads. It has been tested on made-up cricket files and on the message
+   on Google Drive. Then `python -m models.intl.market.betfair_archive data/raw/markets/betfair` writes Test, ODI and
+   IPL price tables in the layouts the scorers read. The IPL table would also replace the third-party closing-odds
+   file with dated trades. The importer has been tested on made-up cricket files and on the message
    structure of one real Basic file, not on a real cricket file. Betfair licenses the files to the account that
    downloads them, so neither they nor the tables are tracked.
 3. **OddsPapi ODIs.** 25 to 30 counted requests list the 2026 ODI fixtures; their history at Pinnacle, Betfair

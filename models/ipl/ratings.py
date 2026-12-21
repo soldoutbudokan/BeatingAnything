@@ -355,8 +355,8 @@ def bowl_stats(P, w, ex, wv):
     return {k: np.squeeze(v) for k, v in out.items()}
 
 
-def extras_dists(f):
-    r = f[(f["comp"].astype(str) == "IPL") & (f["date"] >= "2023-01-01")]
+def extras_dists(f, since="2023-01-01"):
+    r = f[(f["comp"].astype(str) == "IPL") & (f["date"] >= since)]
     def dist(s, vals):
         s = s.clip(upper=max(vals))
         cnt = s.value_counts()
@@ -803,12 +803,13 @@ def venue_table(M, f, R, exs, wv):
 # %% match-level shock (shared pitch/day conditions)
 
 
-def estimate_match_shock(M, f, cov, BAT, BOWL, exs):
+def estimate_match_shock(M, f, cov, BAT, BOWL, exs, since="2022-01-01", direction=None):
     """Both innings of a match share conditions the per-ball model cannot see. Measure it as the covariance
     between the two innings' residual scoring rates (actual minus model-expected runs per delivery) in IPL
     2022-26, and express it as a match-level normal shock z*dir on the logits, where dir is the
-    2021->2026 IPL scoring-environment direction (more boundaries, fewer dots). Returns {sd, dir, ...}."""
-    r = f[(f["comp"].astype(str) == "IPL") & (f["date"] >= "2022-01-01")].reset_index(drop=True)
+    2021->2026 IPL scoring-environment direction (more boundaries, fewer dots). Returns {sd, dir, ...}.
+    The walk-forward (models/ipl/walkforward.py) moves the window with `since` and gives its own unit `direction`."""
+    r = f[(f["comp"].astype(str) == "IPL") & (f["date"] >= since)].reset_index(drop=True)
     Q = RefSample(M, r, cov, BAT, BOWL)
     P = softmax(Q.eta)
     x = conceded_per_row(P, exs) + P[:, C["byes"]] * exs["bye_mean"]
@@ -828,7 +829,7 @@ def estimate_match_shock(M, f, cov, BAT, BOWL, exs):
     dvar = float(np.var(w[2] - w[1], ddof=1) - nz[1].mean() - nz[2].mean())
     cs_lab = M.blocks["cs"][1]
     cs = M.blk("cs")
-    dvec = cs[cs_lab.index("IPL|2026")] - cs[cs_lab.index("IPL|2021")]
+    dvec = cs[cs_lab.index("IPL|2026")] - cs[cs_lab.index("IPL|2021")] if direction is None else np.asarray(direction, float)
     dvec = dvec / np.sqrt(np.sum(dvec ** 2))
     h = 0.05
     d1 = float(np.mean(conceded_per_row(softmax(Q.eta + h * dvec), exs) - conceded_per_row(P, exs)) / h)

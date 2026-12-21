@@ -25,7 +25,8 @@ def definition(names, start, event="South Africa v England", kind="MATCH_ODDS", 
 
 def market(names, start, ticks, mid="1.1", inplay=None, winner=None, closed=None, **kw):
     """A market file: the definition, trades [(time, runner index, odds)], the turn in-play and the settlement."""
-    msgs = [(MS("2019-12-01"), {"id": mid, "marketDefinition": definition(names, start, **kw)})]
+    opened = int((pd.Timestamp(start) - pd.Timedelta(days=30)).timestamp() * 1000)
+    msgs = [(opened, {"id": mid, "marketDefinition": definition(names, start, **kw)})]
     msgs += [(MS(t), {"id": mid, "rc": [{"id": 100 + k, "ltp": o}]}) for t, k, o in ticks]
     if inplay:
         msgs.append((MS(inplay), {"id": mid, "marketDefinition": definition(names, start, in_play=True, **kw)}))
@@ -64,6 +65,13 @@ class Reading(unittest.TestCase):
         for kw in (dict(kind="INNINGS_RUNS"), dict(sport="1"), dict(event="South Africa Women v England Women")):
             self.assertIsNone(ba.read(market(THREE, START, tick, **kw)), kw)
         self.assertIsNone(ba.read(market(["Surrey", "Kent", "The Draw"], START, tick)))
+        two = tick[:2]
+        self.assertIsNone(ba.read(market(["Mumbai Indians Women", "Delhi Capitals Women"], START, two, event="Mumbai Indians Women v Delhi Capitals Women")))
+        self.assertIsNone(ba.read(market(["Mumbai Indians", "Sydney Sixers"], START, two, event="Mumbai Indians v Sydney Sixers")))
+        self.assertIsNone(ba.read(market(["England", "Mumbai Indians"], START, two, event="England v Mumbai Indians")))
+        self.assertIsNone(ba.read(market(["Mumbai Indians", "Delhi Capitals"], START, two, event="WPL: Mumbai Indians v Delhi Capitals")))
+        self.assertEqual([ba.franchise(n) for n in ("Gujarat Lions", "Rising Pune Supergiants", "Gujarat Titans", "India", "MI New York Women")],
+                         ["Gujarat Lions", "Rising Pune Supergiant", "Gujarat Titans", None, None])
         self.assertIsNone(ba.read(market(THREE, START, tick[:2])))                                 # the draw never traded
 
     def test_a_market_that_only_traded_in_play_has_no_price(self):
@@ -119,6 +127,21 @@ class Tables(unittest.TestCase):
         r = t.set_index("state")["p_team1_half"]
         for state, (e, s) in dict(h24=(1.60, 2.60), pre_news=(1.62, 2.58), post_toss=(1.70, 2.40)).items():
             self.assertAlmostEqual(r[state], (1 / s) / (1 / e + 1 / s), places=9)
+
+    def test_the_ipl_table(self):
+        start = "2019-04-03T14:30:00.000Z"
+        m = ba.read(market(["Delhi Daredevils", "Kings XI Punjab"], start, [
+            ("2019-04-03 09:00", 0, 1.80), ("2019-04-03 09:00", 1, 2.20), ("2019-04-03 14:15", 0, 2.00), ("2019-04-03 14:31", 0, 5.0)],
+            mid="1.5", event="Delhi Daredevils v Kings XI Punjab", inplay="2019-04-03 14:30", winner="Kings XI Punjab", closed="2019-04-03 18:00"))
+        self.assertEqual((m["a"], m["b"], m["won"], m["ipl"]), ("Delhi Capitals", "Punjab Kings", "Punjab Kings", True))
+        out = ba.tables(self.ms + [m], FX, OFX, starts={})
+        self.assertEqual([len(out[k][1]) for k in ("test", "odi")], [0, 0])                    # not counted as an unkeyed ODI
+        t = out["ipl"][0].set_index(["state", "team"])
+        self.assertEqual(len(t), 4)
+        self.assertAlmostEqual(t.loc[("pre_news", "Delhi Capitals"), "price"], (1 / 1.8) / (1 / 1.8 + 1 / 2.2))
+        self.assertAlmostEqual(t.loc[("post_toss", "Punjab Kings"), "price"], (1 / 2.2) / (1 / 2.0 + 1 / 2.2))
+        self.assertEqual(t.loc[("post_toss", "Punjab Kings"), "opponent"], "Delhi Capitals")
+        self.assertEqual(list(out["ipl"][0].columns), list(ba.ipl_prices.STATE_COLS))
 
     def test_a_market_with_no_match_on_its_dates_is_listed_as_unmatched(self):
         far = lambda fx: fx.assign(date=fx["date"] + pd.Timedelta(days=30))

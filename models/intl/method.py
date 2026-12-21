@@ -9,8 +9,10 @@ import sys
 
 import pandas as pd
 
-from models.intl.config import FORMATS
+from models.intl.config import FORMATS, ROOT
 from models.intl.final_fit import hyper
+
+ODI_BACKTEST = ROOT / "data" / "backtest" / "odi" / "results.json"
 
 
 def tuning_lines(rows):
@@ -48,7 +50,7 @@ DEBUT = {"two": "+0.004 [-0.004, +0.012]", "three": "+0.004 [-0.010, +0.017]"}
 
 
 def pct(x, d=1):
-    return "" if x is None else f"{100 * x:.{d}f}%"
+    return "" if x is None or x != x else f"{100 * x:.{d}f}%"
 
 
 def wf_lines(W):
@@ -219,7 +221,6 @@ def _d(v, d=3):
 def weather_text():
     """(headline bullet, section 6 bullets, weakness bullet) for the Test page from the weather tests
     (models/intl/static/weather/results_test.json), or three empty strings when that file is absent."""
-    from models.intl.config import ROOT
     f = ROOT / "models" / "intl" / "static" / "weather" / "results_test.json"
     if not f.exists():
         return "", "", ""
@@ -312,6 +313,84 @@ def weaknesses(dg):
     return "\n".join(out)
 
 
+def verdict(r, better="better", worse="worse"):
+    """The wording rule: a difference is called better or worse only if its 95% interval excludes zero."""
+    return better if r["hi"] < 0 else (worse if r["lo"] > 0 else "not separated: the interval includes zero")
+
+
+def odi_sections(path=ODI_BACKTEST):
+    """The ODI page's account of the walk-forward (models/intl/backtest/odi.py report): the section and the first
+    known weaknesses, or two empty strings without a results file."""
+    if not path.exists():
+        return "", ""
+    R = json.loads(path.read_text())
+    A, F = R["all"], R["full_members"]
+    diff = {r["comparison"]: r for r in A["diff"]}
+    dfm = {r["comparison"]: r for r in F["diff"]}
+    loss = "\n".join(f"| {r['forecaster']} | {r['log_loss']:.3f} | "
+                     + ("" if r.get("fav_said") is None or r["fav_said"] != r["fav_said"] else f"{pct(r['fav_said'])} / {pct(r['fav_won'])}")
+                     + f" | {next(x['log_loss'] for x in F['loss'] if x['forecaster'] == r['forecaster']):.3f} |"
+                     for r in A["loss"] if "frozen" not in r["forecaster"])
+    pairs = [("model minus Elo", "model minus Elo"), ("model minus coin", "model minus a coin"), ("Elo minus coin", "Elo minus a coin"),
+             ("blend minus model", "even blend of model and Elo, minus the model"), ("blend minus Elo", "the blend minus Elo")]
+    diffs = "\n".join(f"| {label} | {ci(diff[k])} | {ci(dfm[k])} |" for k, label in pairs if k in diff and k in dfm)
+    cal = "\n".join(f"| {r['bin']} | {r['n']} | {pct(r['said'])} | {pct(r['won'])} | {r['n_elo']} | {pct(r['said_elo'])} | {pct(r['won_elo'])} |"
+                    for r in R["calibration"] if r["n"] or r["n_elo"])
+    H, T, mk, mk_weak = R["home"], R["totals"], "", ""
+    if R.get("market"):
+        when = {"h24": "24 hours before", "pre_news": "3 hours before", "post_toss": "10 minutes before, toss known"}
+        md = {(r["state"], r["comparison"]): r for r in R["market"]["diff"]}
+        rows = []
+        for st, label in when.items():
+            m = md.get((st, "model minus market (toss known)" if st == "post_toss" else "model minus market (pre-toss)"))
+            e = md.get((st, "Elo minus market"))
+            if m and e:
+                rows.append(f"| {label} | {m['n']} | {ci(m)} | {ci(e)} |")
+        close = md.get(("post_toss", "model minus market (toss known)")) or {}
+        mk = f"""
+**Against the market.** Kalshi and Polymarket priced {R['priced']['n']} of these ODIs (2025 on). Log loss minus the market's on the same
+matches, 95% interval; negative would favour the forecaster:
+
+| price | ODIs | model | Elo |
+|---|---|---|---|
+{chr(10).join(rows)}
+"""
+        if close:
+            mk_weak = (f"* **Not shown to beat the market.** On {close['n']} priced ODIs the model minus the market is {ci(close)} ten minutes before the "
+                       f"start ({verdict(close)}).\n")
+    sec = f"""
+## 10. Walk-forward backtest
+
+The model was refitted at {len(R['folds'])} half-year cut-offs and scored on the six months after each: {R['matches']} ODIs, {R['first'][:4]} to {R['last'][:4]}, {F['n']}
+of them between full members. A forecast knows the XIs that played and each bowler's overs by phase, not the result
+or anything later. Elo uses results only. A coin scores 0.693; lower is better.
+
+| forecaster | log loss | favourite said / won | log loss, full members |
+|---|---|---|---|
+{loss}
+
+| difference in log loss, 95% interval | all | full members |
+|---|---|---|
+{diffs}
+
+Favourites by quoted chance:
+
+| quoted | ODIs | model said | won | Elo ODIs | Elo said | won |
+|---|---|---|---|---|---|---|
+{cal}
+
+* Home sides were quoted {pct(H['said'])} and won {pct(H['won'])} of {H['n']}.
+* Full first innings: {pct(T['in_90'])} of totals fell inside the simulated 5-95% range and {pct(T['in_50'])} inside the 25-75% range
+  ({T['n']} innings); mean forecast minus actual {T['bias']:+.1f} runs.
+{mk}"""
+    e, c = diff["model minus Elo"], diff["model minus coin"]
+    weak = (f"* **On held-out ODIs the model minus a results-only Elo is {ci(e)}** in log loss ({verdict(e)}), and minus a coin\n"
+            f"  {ci(c)} ({verdict(c)}). Section 10.\n{mk_weak}"
+            "* **The backtest knew the XIs and the bowling plans.** Published forecasts before the toss use the announced squad or the\n"
+            "  last XI, so they carry selection error the backtest did not.")
+    return sec, weak
+
+
 def main(key):
     fmt = FORMATS[key]
     test = key == "test"
@@ -321,13 +400,14 @@ def main(key):
         MD = pickle.load(fh)
     dg = json.loads((ex / "diagnostics.json").read_text()) if (ex / "diagnostics.json").exists() else {}
     head, evidence = test_sections(dg) if test else ("", "")
+    odi_evidence, odi_weak = ("", "") if test else odi_sections()
     sh_file = (dg.get("shock") or {}).get("file")
     shock_how = ("The sizes come from held-out matches: each walk-forward fold's residuals on the six months after its "
                  "cut-off, pooled over the eight folds, which also adds a shock per batting side. In-sample sizes were smaller "
                  "(fitted ground and season terms absorb part of a match's conditions) and made the model too sure."
                  if sh_file else "The estimate is in-sample: fitted ground and season terms absorb part of a match's\n"
                  "conditions, so the match-level spread is if anything understated.")
-    weak = weaknesses(dg) if (test and evidence) else ""
+    weak = weaknesses(dg) if (test and evidence) else odi_weak
     H, lam = hyper(fmt)
     ho, rp = dg.get("holdout") or {}, dg.get("replay") or {}
     n_teams = len(json.loads((ex / "teams.json").read_text())["teams"])
@@ -529,8 +609,8 @@ match is read from its series. A fixture is mapped to the model's sides and grou
 side is the one whose country hosts, and each side gets the announced XI once ESPN has it (within three days of the
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
-{ELO_SCHEDULE if test else ''}{evidence}
-## {('14' if evidence else '11') if test else '10'}. Simulator replay{' (in sample)' if evidence else ''}
+{ELO_SCHEDULE if test else ''}{evidence}{odi_evidence}
+## {('14' if evidence else '11') if test else ('11' if odi_evidence else '10')}. Simulator replay{' (in sample)' if evidence or odi_evidence else ''}
 
 {rp.get('note', '')}
 
@@ -546,7 +626,7 @@ Pre-match win probability of the side batting first, in fifths:
 |---|---|---|---|
 {cal}
 
-## {('15' if evidence else '12') if test else '11'}. Known weaknesses
+## {('15' if evidence else '12') if test else ('12' if odi_evidence else '11')}. Known weaknesses
 
 {weak or '* No market comparison has been run. Nothing here shows the model beats a price.'}
 * Afghanistan is missing from the data. Associates play few matches and lean on their priors.{assoc}
