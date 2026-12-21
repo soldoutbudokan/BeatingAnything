@@ -80,7 +80,7 @@ def tuning(fmt):
                              "d_vs_base": r.get("d_vs_base"), "d_se": r.get("d_se"), "ll_folds": r["ll_folds"],
                              "adopted": bool(r["half_life"] == H and r["lam"] == lam)})
     prev = fmt.export / "diagnostics.json"
-    if not rows and fmt.key == "test" and prev.exists():
+    if not rows and prev.exists():
         rows = json.loads(prev.read_text()).get("tuning") or []
     return rows
 

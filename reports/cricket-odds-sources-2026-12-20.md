@@ -22,6 +22,8 @@ captured, and what was wrong with prices already in hand. Model results are in
 * **Not reachable from this environment.** OddsPortal itself, which has closing odds for Tests, ODIs and the IPL
   back to about 2009, and Betfair's own archive, which three hobby projects use for cricket from 2021. Each needs
   one thing from the owner (below). Nothing free reaches Tests or ODIs before 2025 other than those two.
+* **21 December.** OddsPortal's host is allowed now, but its terms forbid scraping, so that collection stopped (last
+  section). An importer for Betfair's files exists and waits for a download.
 
 ## Sources
 
@@ -30,9 +32,9 @@ captured, and what was wrong with prices already in hand. Model results are in
 | OddsPapi `/historical-odds` | Every price change at about 25 bookmakers. Pinnacle and Betfair from March 2026, the rest from May 2026. Nothing for the January 2026 Test at any book | Key in `ODDSPAPIKEY`; history is uncounted, fixture lists are counted (250 a month) | Tests captured at 23 bookmakers. IPL 2026 captured at two. ODIs not captured: listing them costs 25 to 30 counted requests |
 | Kalshi | One-minute candles. Tests from December 2025, IPL 2026, ODIs (`KXCRICKETODIMATCH`, `KXODIMATCH`), T20Is, leagues, county and Shield matches, Test innings totals | Public, tight rate limit (an hour of retries for 89 events) | Tests and ODIs captured |
 | Polymarket | Book midpoint history. Three Tests in 2022, Tests from 2025, ODIs from August 2025 (95 between Test nations), IPL 2025 | Public | Tests and ODIs captured. History gets coarser with age (below) |
-| OddsPortal (site) | Closing odds, average and best, per match: ODIs and IPL from about 2009, Tests, T20Is | Host not on this environment's allowlist | Needs `www.oddsportal.com` allowed, then a browser scrape |
-| OddsPortal IPL scrape on GitHub (`reactiv/delphi`, `cricket/data/odds/oddsportal_cricket.csv`) | 1,055 IPL matches, 2010 to April 2026, one pair of closing odds each | Public file | Checked below. No licence in that repository: used for numbers, not copied in |
-| Betfair historical data (historicdata.betfair.com) | Every exchange market. The free Basic tier has one-minute last traded prices | Betfair login | Not reachable. The most reliable deep source: real trades with timestamps, so pre-toss and post-toss can be separated |
+| OddsPortal (site) | Closing odds, average and best, per match: ODIs and IPL from about 2009, Tests, T20Is | Host allowed since 21 December | Its terms forbid scraping without consent (last section): not used |
+| OddsPortal IPL scrape on GitHub (`reactiv/delphi`, `cricket/data/odds/oddsportal_cricket.csv`) | 1,055 IPL matches, 2010 to April 2026, one pair of closing odds each | Public file | Checked below. No licence in that repository, and itself a scrape of a site that forbids it: used for numbers, not copied in |
+| Betfair historical data (historicdata.betfair.com) | Every exchange market. The free Basic tier has one-minute last traded prices | Betfair login | Not reachable from here; the importer is `models/intl/market/betfair_archive.py`. The most reliable deep source: real trades with timestamps, so pre-toss and post-toss can be separated |
 | ESPN (`site.api.espn.com`) | No odds. Scheduled start times, keyed by the same match id as Cricsheet | Public | Used to check every market's start (below) |
 | The Odds API | Cricket snapshots from 2020 | History on paid plans only | Not used |
 | Wayback Machine | Old pages of odds sites | Allowed, but every connection resets after about 12 seconds | Unreachable (tried on two days) |
@@ -198,13 +200,18 @@ not refitted between matches.
 
 ## What each blocked source needs
 
-1. **OddsPortal.** Allow `www.oddsportal.com` in this environment's network settings. A Playwright scrape of the
-   results pages then gives closing odds for ODIs and the IPL from about 2009, and for Tests as far back as its
-   archive goes. If the Test archive is as complete as the IPL one, that prices the sixteen-fold backtest (2019 to
-   2026) instead of 47 matches, which is what it takes to measure a gap of 0.03 (see the power table in the Test
-   report).
-2. **Betfair archive.** With a Betfair login, download the Basic cricket files (free) and drop the `.tar` in
-   `data/raw/markets/betfair/`. An importer does not exist yet; the stream format is documented and the three
-   projects above show it holds Tests from 2021 at least.
+1. **OddsPortal: its owner's consent.** The host was allowed on 21 December and a test collection began: 20 season
+   lists and about 120 match pages, one at a time. Then I read the site's terms. Clause 2.10 permits "no extraction
+   (copying) or exploitation (making available to the public) of the Database Content" without consent; clause 2.11
+   forbids burdening the site "with automated requests" and using its content "by embedding, aggregating, scraping or
+   recreating it". Its robots.txt also shuts out the feed that carries the odds. The collection stopped there: nothing
+   from it is in this repo or in any result. The lists show Test odds from December 2019, all but the first year of the
+   sixteen folds.
+2. **Betfair archive: a login.** This is the route left. On historicdata.betfair.com choose Cricket, the Basic plan
+   (free) and any dates from 2016, download, and put the `.tar` in `data/raw/markets/betfair/` (git ignores it) or
+   on Google Drive. Then `python -m models.intl.market.betfair_archive data/raw/markets/betfair` writes Test and ODI
+   price tables in the layout the scorer reads. It has been tested on made-up cricket files and on the message
+   structure of one real Basic file, not on a real cricket file. Betfair licenses the files to the account that
+   downloads them, so neither they nor the tables are tracked.
 3. **OddsPapi ODIs.** 25 to 30 counted requests list the 2026 ODI fixtures; their history at Pinnacle, Betfair
-   and the other bookmakers is then free. Worth spending once an ODI walk-forward exists to score against.
+   and the other bookmakers is then free. They would price the same 2026 matches Kalshi and Polymarket already do.

@@ -9,8 +9,9 @@ shown under Diagnostics; refresh with `python -m models.intl.backtest.snapshot`)
 
 Steps are cached on their output files; --force rebuilds everything downstream of the download and --retune
 re-runs the walk-forward search (slow: about 1.5 hours a format on 4 cores). The adopted configuration is
-models/intl/static/hyper_<format>.json; a retune only refreshes the evidence shown under Diagnostics, unless that
-file is deleted first (`python -m models.intl.tune <format> adopt` writes it from the search).
+models/intl/static/hyper_<format>.json. The search runs only when asked for or when that file is missing; a retune
+with the file in place only refreshes the evidence shown under Diagnostics (`python -m models.intl.tune <format>
+adopt` writes the file from the search). Without the search files Diagnostics keeps the last build's evidence rows.
 
 Needs numpy, pandas, scipy, numba, scikit-learn, pyarrow, pyreadr (not in requirements-lock.txt: use a
 virtualenv) and node on the PATH for the simulator.
@@ -60,7 +61,7 @@ def main(argv):
     for k in keys:
         fmt = FORMATS[k]
         ex, pr = fmt.export, fmt.proc
-        if "--retune" in args or not (pr / "tuning_r1.json").exists():
+        if "--retune" in args or not (final_fit.STATIC / f"hyper_{k}.json").exists():
             for rnd in (1, 2):
                 tune.run(k, rnd)
             if not (final_fit.STATIC / f"hyper_{k}.json").exists():

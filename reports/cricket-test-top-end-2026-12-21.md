@@ -139,7 +139,8 @@ Elo's settings (K 32, 120 home points) were tuned on Tests before 2019.
 Home sides won 69.5% of decided Tests in 2013-18, 63.6% in 2019-22 and 58.2% in 2023-26. With 120 home points Elo
 gave home sides 65.1% in 2019-26 and they won 60.8%. In hindsight 80 points scores 0.574 against 0.579 on 2019-26
 (difference -0.0050 [-0.0182, +0.0075], 258 Tests) and 0.566 against 0.559 on 2008-18 (+0.0068 [-0.0028, +0.0159],
-373 Tests). Both intervals include zero. That is an in-sample reading; the home-edge stream tests it properly. A smaller bonus would lower every home favourite a little. It cannot explain
+373 Tests). Both intervals include zero. That is an in-sample reading. Chosen again before each fold, the bonus does
+not pass either ([home-edge report](cricket-test-home-edge-2026-12-21.md)). A smaller bonus would lower every home favourite a little. It cannot explain
 six losses in 29 by itself: 40 points fewer moves a 93% favourite to about 91%.
 
 ### The market
@@ -238,7 +239,7 @@ Both re-simulations ran (3,000 simulations a run, seeds and settings of `lofo16`
   price is right; 6 or more would repeat what the folds showed.
 * The two leads that are not about the top end as such: Bangladesh away from home (both the ball model and Elo
   were short by about three wins in 25), and Elo's home bonus against a home edge that has fallen since 2018. The
-  second belongs to the home-edge stream.
+  second was tested afterwards and does not pass (home-edge report).
 
 ## Not done, and limits
 
