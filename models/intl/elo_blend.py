@@ -5,8 +5,9 @@ reports/cricket-test-books-2026-12-20.md. Two-way log-odds = (1 - w) x the simul
 tie) chance stays the simulator's and the two sides share the rest in the blended proportion. Elo's ratings are
 frozen at the published model's data cut-off, so both use the same results; w = 0.5 is what was tested.
 
-Off unless INTL_TEST_ELO_BLEND is set to the weight on Elo. The ratings are read from
-docs/models/test/data/elo.json, which the Test build writes:
+Off unless INTL_TEST_ELO_BLEND is set to the weight on Elo; the scheduled refresh
+(.github/workflows/cricket-schedule.yml) sets 0.5. The ratings are read from docs/models/test/data/elo.json, which
+the Test build writes:
 
     python -m models.intl.elo_blend [--through YYYY-MM-DD]   (elo.json from the processed Test matches; --through
                                                              stops at the published model's data cut-off)

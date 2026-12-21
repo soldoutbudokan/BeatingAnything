@@ -51,6 +51,24 @@ class Ledger(unittest.TestCase):
                   ("v1", sheet("2026-12-12T09:45:00Z", fixture("7", start, 0.60)))]
         self.assertEqual(ledger.projections("odi", sheets).iloc[0].version, "v2")
 
+    def test_a_blended_projection_keeps_the_simulators_own_chances(self):
+        start = "2026-12-26T23:30Z"
+        plain = fixture("7", start, 0.50)
+        blended = fixture("8", start, 0.61)
+        blended["proj"].update(p_B=0.33, p_draw=0.06, p_tie=0.0,
+                               elo_blend={"weight": 0.5, "elo_p_A": 0.775, "as_of": "2026-11-27", "simulator": {"p_A": 0.47, "p_B": 0.47}})
+        d = ledger.projections("test", [("v1", sheet("2026-12-26T03:41:00Z", plain, blended))]).set_index("match_id")
+        self.assertEqual((d.loc["8", "p_A"], d.loc["8", "sim_p_A"], d.loc["8", "sim_p_B"], d.loc["8", "elo_blend"]), (0.61, 0.47, 0.47, 0.5))
+        self.assertEqual((d.loc["7", "sim_p_A"], d.loc["7", "sim_p_B"], d.loc["7", "elo_blend"]), (0.50, d.loc["7", "p_B"], 0.0))
+
+    def test_summary_scores_the_simulator_alone_beside_the_published_number(self):
+        d = pd.DataFrame({"fmt": "test", "A": "India", "B": "Sri Lanka", "p_A": [0.6, 0.6], "p_B": [0.3, 0.3], "p_draw": 0.1,
+                          "p_tie": 0.0, "sim_p_A": [0.45, 0.45], "sim_p_B": [0.45, 0.45], "winner": ["India", "Sri Lanka"],
+                          "m_h24": [0.5, 0.5], "m_close": np.nan})
+        r = ledger.summary(d).iloc[0]
+        self.assertAlmostEqual(r.model, -(np.log(2 / 3) + np.log(1 / 3)) / 2)
+        self.assertAlmostEqual(r.simulator, np.log(2))
+
     def test_model_number_is_on_the_markets_terms(self):
         d = pd.DataFrame({"fmt": ["test", "odi"], "p_A": [0.45, 0.60], "p_B": [0.15, 0.38], "p_draw": [0.40, 0.0], "p_tie": [0.0, 0.02]})
         np.testing.assert_allclose(ledger.model_p(d), [0.75, 0.61])

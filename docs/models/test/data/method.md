@@ -14,6 +14,9 @@ delivery, fitted on every delivery at once, then a simulator that plays those de
   weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
   simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
   side's last XI in similar conditions adjusted to the announced squad.
+* **Elo blend.** The scheduled refresh blends each Test's two-way price with a results-only Elo rating frozen at
+  the build's data cut-off: half each on the log-odds, the draw kept from the simulator. On 297 held-out Tests from
+  2019 (258 decided) it beat the simulator alone by 0.016 two-way [-0.031, -0.001] and was level with Elo (section 10).
 * **Weather.** The time a Test has comes from the rain at the ground: the NOAA GFS forecast when the day is within 8 days, the ground's rain record for that time of year otherwise. On 480 Tests (2015 to 2026) the rain measured during the match sorts drawn Tests from decided ones (AUC 0.64, against 0.52 for the host-country curve it replaces). The forecast is weaker evidence, and on 153 held-out Tests the build with the forecast is not clearly different from the build without weather: two-way +0.005 [-0.001, +0.012], three-way +0.002 [-0.011, +0.015] (section 6).
 * **Walk-forward result.** On 153 Tests the model had not seen (136 decided, 2023 to 2026), its two-way log loss is
   0.626, against 0.607 for a results-only Elo and 0.693 for a coin. It is behind Elo by +0.019 [-0.022, +0.061] (95% interval;
@@ -257,6 +260,11 @@ match is read from its series. A fixture is mapped to the model's sides and grou
 side is the one whose country hosts, and each side gets the announced XI once ESPN has it (within three days of the
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
+
+The scheduled refresh sets `INTL_TEST_ELO_BLEND=0.5`: each Test's two-way price is then blended with a results-only
+Elo rating frozen at the build's data cut-off (`elo.json`). The two log-odds are averaged and the draw stays the
+simulator's; `proj.elo_blend` keeps the simulator's own chances. Declared and scored in
+`reports/cricket-test-books-2026-12-20.md`. The Match sheet shows the simulator alone.
 
 ## 11. Walk-forward backtest
 

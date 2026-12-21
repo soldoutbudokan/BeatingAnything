@@ -185,8 +185,10 @@ Declared in `reports/cricket-test-books-declaration-2026-12-20.md`; results in
 * **Sixteen folds and the blend.** Eight earlier folds (cut-offs 2019 to mid-2022) take the walk-forward to 297
   Tests, 258 decided. The declared test passes: half simulator, half Elo frozen at the cut-off beats the simulator
   by 0.016 [-0.031, -0.001] two-way, mostly from 2023 on (2019-22 alone: -0.007 [-0.030, +0.014]), and is level
-  with Elo. It is in, off by default: `INTL_TEST_ELO_BLEND=0.5` for `models.intl.schedule`, ratings in
-  `docs/models/test/data/elo.json`. Early folds with too few grounds had NaN pitch dials; those dials are now zero.
+  with Elo. It is in as `INTL_TEST_ELO_BLEND=0.5` for `models.intl.schedule` (ratings in
+  `docs/models/test/data/elo.json`), switched on in the scheduled refresh from 21 December. The ledger keeps the
+  simulator's own chances beside the published ones. Early folds with too few grounds had NaN pitch dials; those
+  dials are now zero.
 * **ODIs.** 82 priced ODIs (Kalshi, Polymarket). The declared benchmark, results-only Elo three hours before the
   start: Elo minus market +0.008 [-0.062, +0.077]; neither beats a coin on 82.
 * **Forward record.** `data/markets/ledger.csv` sets the last projection published before each match beside the
@@ -194,9 +196,9 @@ Declared in `reports/cricket-test-books-declaration-2026-12-20.md`; results in
 
 ## Open items for the owner
 
-* The Elo blend passed its declared test but is off. `INTL_TEST_ELO_BLEND: "0.5"` in the env of
-  `.github/workflows/cricket-schedule.yml` turns it on for the published Test projections. With today's export it
-  moves South Africa v England (26 December) from 0.47 to 0.61 for South Africa; draw chances do not change.
+* The Elo blend is switched on in `.github/workflows/cricket-schedule.yml`, which runs on `main`: it goes live
+  when this work is merged. It moves South Africa v England (26 December) from 0.47 to 0.61 for South Africa; draw
+  chances do not change. Remove `INTL_TEST_ELO_BLEND` there to publish the simulator alone again.
 * Price history is short: every free source reachable from here starts in 2025 or 2026, and the 21 bookmakers
   added on December 20 priced the same 47 Tests. Two archives reach back far enough to measure a 0.03 gap (about
   350 priced Tests for the blend): OddsPortal (closing odds from about 2009; needs `www.oddsportal.com` allowed in

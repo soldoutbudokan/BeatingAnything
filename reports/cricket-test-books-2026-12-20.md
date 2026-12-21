@@ -271,6 +271,10 @@ today's export, the blend would move South Africa's chance against England on 26
 Australia's against New Zealand from 0.526 to 0.616, India's against Australia on 21 January from 0.553 to 0.543,
 and England's against Australia on 18 June from 0.519 to 0.490. Draw chances stay as they are.
 
+The owner switched the blend on for the scheduled refresh on 21 December (`.github/workflows/cricket-schedule.yml`,
+live once on `main`). The forward ledger (`data/markets/ledger.csv`) keeps the simulator's own chances beside the
+published ones (`sim_p_A`, `sim_p_B`, `elo_blend`), so both are scored as results come in.
+
 ## 7. Reproduce
 
 ```bash

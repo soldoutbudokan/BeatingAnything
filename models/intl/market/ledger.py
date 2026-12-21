@@ -6,7 +6,9 @@ pre-match projection since 20 November 2026. Nothing in it was fitted or simulat
 backtest can say. For each fixture the ledger keeps the last committed projection that was built before the
 scheduled start while ESPN still showed the match as not begun.
 
-The projection is up to half a day old at the first ball, so it usually has neither the toss nor the XIs. The
+The projection is up to half a day old at the first ball, so it usually has neither the toss nor the XIs. When a
+Test's projection was blended with Elo (models/intl/elo_blend.py), `elo_blend` holds the weight and `sim_p_A`,
+`sim_p_B` the simulator's own chances; otherwise they equal `p_A`, `p_B`. The
 market columns are the consensus at fixed times: for a Test 24 hours before the start and at the close, for an ODI
 24 hours, 3 hours and 10 minutes before. The earlier ones give the market less than the model had, the later ones
 more; neither is the same instant.
@@ -34,7 +36,7 @@ PATH = "docs/models/{fmt}/data/schedule.json"
 FORMATS = ("test", "odi")
 MARKET_STATES = {"test": ("h24", "close"), "odi": ("h24", "pre_news", "post_toss")}
 COLS = ["fmt", "match_id", "date", "A", "B", "start_utc", "built_utc", "hours_before", "version", "xi_A", "xi_B", "toss",
-        "p_A", "p_B", "p_draw", "p_tie", "winner", "result"]
+        "p_A", "p_B", "p_draw", "p_tie", "elo_blend", "sim_p_A", "sim_p_B", "winner", "result"]
 
 
 # %% versions of the published sheet
@@ -101,10 +103,13 @@ def projections(fmt, sheets=None):
             if built >= start or (fx["id"] in best and best[fx["id"]]["built_utc"] > built):
                 continue
             xi = lambda s: ((fx.get("lineups") or {}).get(s) or {}).get("source")
+            eb = pr.get("elo_blend") or {}
+            sim = eb.get("simulator") or pr
             best[fx["id"]] = dict(fmt=fmt, match_id=str(fx["id"]), date=fx["date"], A=fx["A"], B=fx["B"], start_utc=start,
                                   built_utc=built, hours_before=round((start - built).total_seconds() / 3600, 1),
                                   version=version, xi_A=xi("A"), xi_B=xi("B"), toss=bool(fx.get("toss")),
-                                  p_A=pr["p_A"], p_B=pr["p_B"], p_draw=pr.get("p_draw", 0.0), p_tie=pr.get("p_tie", 0.0))
+                                  p_A=pr["p_A"], p_B=pr["p_B"], p_draw=pr.get("p_draw", 0.0), p_tie=pr.get("p_tie", 0.0),
+                                  elo_blend=float(eb.get("weight", 0.0)), sim_p_A=sim["p_A"], sim_p_B=sim["p_B"])
     return pd.DataFrame(list(best.values()))
 
 
@@ -152,16 +157,22 @@ def ledger():
     return d[COLS + [x for x in d.columns if x not in COLS]].sort_values(["start_utc", "match_id"]).reset_index(drop=True)
 
 
-def model_p(d):
+def model_p(d, a="p_A", b="p_B"):
     """The model's number on the market's terms: P(A | decided) for a Test, P(A) + half a tie for an ODI."""
-    return np.where(d.fmt == "test", d.p_A / (d.p_A + d.p_B), d.p_A + d.p_tie / 2)
+    pa, pb = d[a], d[b]
+    return np.where(d.fmt == "test", pa / (pa + pb), pa + d.p_tie / 2)
+
+
+def sim_p(d):
+    """The simulator's own number before any Elo blend (the published one where there was none)."""
+    return model_p(d, "sim_p_A", "sim_p_B") if "sim_p_A" in d else model_p(d)
 
 
 def summary(d):
     """Log loss of the model and of each market state on the decided matches both have. With this few matches it
     is a record, not a test."""
     rows = []
-    d = d.assign(model=model_p(d), y=np.where(d.winner == d.A, 1.0, np.where(d.winner == d.B, 0.0, np.nan)))
+    d = d.assign(model=model_p(d), sim=sim_p(d), y=np.where(d.winner == d.A, 1.0, np.where(d.winner == d.B, 0.0, np.nan)))
     ll = lambda p, y: float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
     for fmt in FORMATS:
         k = d[(d.fmt == fmt) & d.y.notna()]
@@ -170,8 +181,8 @@ def summary(d):
                 continue
             j = k[k[f"m_{st}"].notna()]
             if len(j):
-                rows.append(dict(fmt=fmt, market_state=st, matches=len(j), model=ll(j.model, j.y), market=ll(j[f"m_{st}"], j.y),
-                                 coin=float(np.log(2))))
+                rows.append(dict(fmt=fmt, market_state=st, matches=len(j), model=ll(j.model, j.y), simulator=ll(j.sim, j.y),
+                                 market=ll(j[f"m_{st}"], j.y), coin=float(np.log(2))))
     return pd.DataFrame(rows)
 
 
