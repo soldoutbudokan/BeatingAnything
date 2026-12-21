@@ -381,7 +381,8 @@ class TwelfthMan(unittest.TestCase):
         apps.loc[apps["match_id"] == 2, "id"] = [f"q{i}" for i in range(int((apps["match_id"] == 2).sum()))]
         pos, overs = H.pos.copy(), H.overs.copy()
         pos.loc[pos["match_id"] == 2, "bat_pos"] = 20 - pos["bat_pos"]
-        overs.loc[overs["match_id"] == 2, [0, 1, 2]] = 0.0
+        overs.loc[overs["match_id"] == 2, [0, 1, 2]] = [0.0, 0.0, 0.1]        # one man is said to have bowled nearly all of it
+        overs.loc[(overs["match_id"] == 2) & (overs["bowler"] == "p9"), [0, 1, 2]] = [30.0, 0.0, 0.0]
         self.assertEqual(process.project(types.SimpleNamespace(**{**vars(H), "apps": apps, "pos": pos, "overs": overs}), "A", day, 2024), want)
 
     def test_each_state_is_given_only_what_was_known(self):

@@ -75,7 +75,7 @@ Held-out shock sizes for a season use later seasons' scores too.
 * The number of priced matches by season.
 * No forecast of a season before 2023 has been made with this model.
 
-## Amendment, December 21, 23:33 UTC
+## Amendment, December 21, 23:32 UTC
 
 Written after an independent review of the code and of this declaration. The seasons to 2020 were fitted; no season
 before 2023 had been forecast. The text above is as first written; where the two differ, this section holds.
