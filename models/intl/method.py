@@ -134,7 +134,7 @@ would favour the model):
   weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
   simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
   side's last XI in similar conditions adjusted to the announced squad.
-{weather_text()[0]}* **Walk-forward result.** On {W['matches']} Tests the model had not seen ({W['decided']} decided, {W['first'][:4]} to {W['last'][:4]}), its two-way log loss is
+{ELO_BULLET}{weather_text()[0]}* **Walk-forward result.** On {W['matches']} Tests the model had not seen ({W['decided']} decided, {W['first'][:4]} to {W['last'][:4]}), its two-way log loss is
   {pub['ll2']:.3f}, against {elo['ll2']:.3f} for a results-only Elo and 0.693 for a coin. It is behind Elo by {ci(vs_elo)} (95% interval;
   not a clear difference); against the coin it is {ci(vs_coin)}, also not a clear difference.{f" The model published before this build scored {before['ll2']:.3f} on the same matches." if before else ""}
 * {mk_short or 'No market comparison is available in this build.'}
@@ -529,7 +529,7 @@ match is read from its series. A fixture is mapped to the model's sides and grou
 side is the one whose country hosts, and each side gets the announced XI once ESPN has it (within three days of the
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
-{evidence}
+{ELO_SCHEDULE if test else ''}{evidence}
 ## {('14' if evidence else '11') if test else '10'}. Simulator replay{' (in sample)' if evidence else ''}
 
 {rp.get('note', '')}
@@ -586,7 +586,7 @@ that cricsheet has no record of.
 | `modelled`, `reason` | false with a reason when a side has no data |
 | `lineups.A / .B` | `order` (11 ids, batting order), `plan` (bowling plan), `roles` and `names` for unrated players, `source` |
 | `toss` | `winner`, `decision`, `bat_first` once known |
-| `proj` | pre-match simulation: `p_A`, `p_B`, `p_draw`, `p_tie`, `match_runs`, `match_sixes`{', `lead1_mean`, `overs_mean`, `day[]` (share ending on each day)' if test else ''}, and per side `bat_first_total`, `t1_mean`, `t1_q` (5/25/50/75/95th percentiles), `top_bat[]`, `top_bowl[]` |
+| `proj` | pre-match simulation: `p_A`, `p_B`, `p_draw`, `p_tie`, `match_runs`, `match_sixes`{', `lead1_mean`, `overs_mean`, `day[]` (share ending on each day)' if test else ''}, and per side `bat_first_total`, `t1_mean`, `t1_q` (5/25/50/75/95th percentiles), `top_bat[]`, `top_bowl[]`{'; `elo_blend` (`weight`, `elo_p_A`, `as_of`, and the `simulator` `p_A`, `p_B` before blending) only when the Elo blend is switched on' if test else ''} |
 | `raw` | the feed fields kept so a later run can retain the fixture if the feed drops out |
 
 ## teams.json
@@ -622,6 +622,27 @@ Every vector has 11 entries in the order of `classes`.
 ## diagnostics.json, meta.json, ids.json, method.md
 Diagnostics: `holdout`, `tuning[]`, `adopted`, `replay`, `shock`{', `flow`' if test else ''}. Meta: build stamp, counts, adopted settings,
 file sizes, simulator speed. `ids.json`: `cricinfo` (ESPN / Cricinfo id to cricsheet id) and `names`.
+{ELO_SCHEMA if test else ''}"""
+
+
+# the Test schedule's optional Elo blend (models/intl/elo_blend.py), switched on in .github/workflows/cricket-schedule.yml
+ELO_BULLET = """* **Elo blend.** The scheduled refresh blends each Test's two-way price with a results-only Elo rating frozen at
+  the build's data cut-off: half each on the log-odds, the draw kept from the simulator. On 297 held-out Tests from
+  2019 (258 decided) it beat the simulator alone by 0.016 two-way [-0.031, -0.001] and was level with Elo (section 10).
+"""
+ELO_SCHEDULE = """
+The scheduled refresh sets `INTL_TEST_ELO_BLEND=0.5`: each Test's two-way price is then blended with a results-only
+Elo rating frozen at the build's data cut-off (`elo.json`). The two log-odds are averaged and the draw stays the
+simulator's; `proj.elo_blend` keeps the simulator's own chances. Declared and scored in
+`reports/cricket-test-books-2026-12-20.md`. The Match sheet shows the simulator alone.
+"""
+
+
+ELO_SCHEMA = """
+## elo.json
+Results-only Elo after every Test to `as_of` (the build's data cut-off): `K`, `H` (home points), `decay`, `ratings`
+(side to rating). Read by `models/intl/elo_blend.py` only when `INTL_TEST_ELO_BLEND` is set; the published
+projections are the simulator's alone otherwise.
 """
 
 

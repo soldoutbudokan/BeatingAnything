@@ -15,7 +15,8 @@ import pandas as pd
 
 from models.intl.backtest import folds
 
-TUNE_START, TUNE_END = "2008-01-01", "2022-07-01"
+TUNE_START = "2008-01-01"
+TUNE_END = "2019-01-01" if folds.EXT else "2022-07-01"   # before the first fold's window
 START = {"Bangladesh": 1250.0, "Zimbabwe": 1250.0, "Ireland": 1250.0, "Afghanistan": 1250.0}
 GRID = dict(K=(16, 20, 24, 28, 32, 40), H=(40, 60, 80, 100, 120), decay=(0.0, 0.05, 0.1))
 
@@ -109,7 +110,7 @@ def build(strict=True, path=None, out=None):
         m.loc[k, "elo_cut_A"] = run(m, t["K"], t["H"], t["decay"], strict, freeze=lo)[0][k]
     cols = ["match_id", "date", "last_date", "A", "B", "home", "sA", "result", "elo_A", "elo_cut_A"]
     m = m[cols].assign(K=t["K"], H=t["H"], decay=t["decay"], strict=strict)
-    p = out or folds.BASE / "elo.parquet"
+    p = out or folds.BASE / f"elo{folds.TAG}.parquet"
     p.parent.mkdir(parents=True, exist_ok=True)
     m.to_parquet(p, index=False)
     print(f"Elo tuned on {TUNE_START} to {TUNE_END} (strict={strict}): K={t['K']} H={t['H']} decay={t['decay']} "
@@ -118,7 +119,7 @@ def build(strict=True, path=None, out=None):
 
 
 def load(path=None):
-    p = path or folds.BASE / "elo.parquet"
+    p = path or folds.BASE / f"elo{folds.TAG}.parquet"
     if not p.exists():
         return build(out=p)
     return pd.read_parquet(p)

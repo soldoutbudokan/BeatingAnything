@@ -8,9 +8,9 @@ import numpy as np
 import pandas as pd
 
 try:
-    from models.intl.market.collect import kalshi_start, nation, poly_test, sides
-    from models.intl.market.prices import (COLS, kalshi_candle, key, load_prices, normalise, odds_series, poly_series,
-                                           price)
+    from models.intl.market.collect import ODDSPAPI_BOOK_GROUPS, kalshi_start, nation, poly_test, sides
+    from models.intl.market.prices import (COLS, DNB_BOOKS, FEEDS, kalshi_candle, key, load_prices, normalise, odds_series,
+                                           poly_series, price)
 except ImportError:
     price = None
 
@@ -23,9 +23,9 @@ def leg(points):
                          "spread": 0.02, "volume": 10.0, "limit": 100.0})
 
 
-def market(source, structure, legs, a="England", b="Pakistan", start=START):
-    return dict(source=source, market_id="m", a=a, b=b, start=start, structure=structure, legs=legs,
-                volume_total=1000.0, volume_unit="contracts")
+def market(source, structure, legs, a="England", b="Pakistan", start=START, **more):
+    return dict(dict(source=source, market_id="m", a=a, b=b, start=start, structure=structure, legs=legs,
+                     volume_total=1000.0, volume_unit="contracts"), **more)
 
 
 def history(book, outcome, rows):
@@ -79,6 +79,60 @@ class ThreeWay(unittest.TestCase):
 
 
 @unittest.skipIf(price is None, "model dependencies not installed")
+class Bookmakers(unittest.TestCase):
+    def book(self, structure, legs, source="draftkings", market_id="f/273"):
+        return market(source, structure, legs, market_id=market_id, book=True)
+
+    def test_three_way_book_keeps_a_bookmaker_margin(self):
+        legs = {"a": leg([(2, 1 / 1.76)]), "d": leg([(2, 1 / 4.75)]), "b": leg([(2, 1 / 3.15)])}   # sums to 1.096
+        q = price(self.book("three_binary", legs), START)
+        self.assertAlmostEqual(q["overround"], 1 / 1.76 + 1 / 4.75 + 1 / 3.15 - 1)
+        self.assertAlmostEqual(q["p_a"] + q["p_b"] + q["p_d"], 1.0)
+        self.assertAlmostEqual(q["p_two"], (1 / 1.76) / (1 / 1.76 + 1 / 3.15))
+        self.assertEqual(q["liquidity"], 100.0)
+        wide = {"a": leg([(2, 1 / 1.60)]), "d": leg([(2, 1 / 4.2)]), "b": leg([(2, 1 / 3.6)])}     # 1.141, a William Hill margin
+        self.assertAlmostEqual(price(self.book("three_binary", wide), START)["overround"], 1 / 1.6 + 1 / 4.2 + 1 / 3.6 - 1)
+        self.assertIsNone(price(market("kalshi", "three_binary", wide), START))          # the same sum is no price on an exchange
+        dead = {"a": leg([(2, 0.5)]), "d": leg([(2, 0.4)]), "b": leg([(2, 0.4)])}        # 1.30: not a book
+        self.assertIsNone(price(self.book("three_binary", dead), START))
+
+    def test_draw_no_bet_is_the_two_way_price(self):
+        legs = {"a": leg([(2, 1 / 1.45)]), "b": leg([(2, 1 / 2.55)])}                    # sums to 1.082
+        q = price(self.book("draw_no_bet", legs, market_id="f/271"), START)
+        self.assertAlmostEqual(q["p_two"], (1 / 1.45) / (1 / 1.45 + 1 / 2.55))
+        self.assertAlmostEqual(q["overround"], 1 / 1.45 + 1 / 2.55 - 1)
+        self.assertTrue(np.isnan(q["p_d"]) and np.isnan(q["p_a"]))
+        low = {"a": leg([(2, 0.50)]), "b": leg([(2, 0.40)])}                             # 0.90 cannot be draw no bet
+        self.assertIsNone(price(self.book("draw_no_bet", low, market_id="f/271"), START))
+        self.assertIsNotNone(price(self.book("two_sides_no_draw", low, "unibet", "f/271"), START))
+
+    def test_twelve_hours_stale_for_a_bookmaker(self):
+        legs = {"a": leg([(13, 0.5)]), "b": leg([(13, 0.4)])}
+        self.assertIsNone(price(self.book("two_sides_no_draw", legs, "unibet", "f/271"), START))
+        legs = {"a": leg([(11, 0.5)]), "b": leg([(11, 0.4)])}
+        self.assertIsNotNone(price(self.book("two_sides_no_draw", legs, "unibet", "f/271"), START))
+
+    def test_one_row_per_bookmaker_three_way_first(self):
+        fx = pd.DataFrame({"match_id": ["1"], "date": pd.to_datetime(["2026-08-19"]), "team1": ["Pakistan"], "team2": ["England"],
+                           "winner": None, "result": None})
+        three = {"a": leg([(30, 0.55), (2, 0.56)]), "d": leg([(30, 0.20), (2, 0.20)]), "b": leg([(30, 0.31), (2, 0.30)])}
+        dnb = {"a": leg([(30, 0.67), (2, 0.68)]), "b": leg([(30, 0.39), (2, 0.38)])}
+        late = {k: v.iloc[1:] for k, v in three.items()}                                  # the three-way opens after h24
+        t, _ = normalise([self.book("draw_no_bet", dnb, market_id="f/271"), self.book("three_binary", late)], fx)
+        self.assertEqual(len(t), 2)
+        self.assertEqual(t.set_index("state")["structure"].to_dict(), {"close": "three_binary", "h24": "draw_no_bet"})
+        self.assertEqual(t["liquidity_unit"].unique().tolist(), ["max stake at price"])
+        self.assertAlmostEqual(t.set_index("state").loc["h24", "p_team1_two_way"], 1 - 0.67 / (0.67 + 0.39))
+
+    def test_book_lists_are_consistent(self):
+        captured = {b for g in ODDSPAPI_BOOK_GROUPS for b in g}
+        self.assertTrue(set(DNB_BOOKS) <= captured)
+        self.assertTrue(set(FEEDS) <= captured)
+        self.assertTrue(all(len(g) <= 3 for g in ODDSPAPI_BOOK_GROUPS))                  # the API's limit per request
+        self.assertEqual(len(captured), sum(len(g) for g in ODDSPAPI_BOOK_GROUPS))
+
+
+@unittest.skipIf(price is None, "model dependencies not installed")
 class Staleness(unittest.TestCase):
     def test_price_never_after_the_state(self):
         m = market("kalshi", "two_way_half", {"a": leg([(30, 0.5), (20, 0.6), (-1, 0.9)]),
@@ -124,6 +178,20 @@ class Keying(unittest.TestCase):
         self.assertAlmostEqual(c.p_team1_two_way, 0.25)
         self.assertEqual(list(t.columns), COLS)
         self.assertEqual(len(u), 0)
+
+    def test_close_is_never_read_after_the_scheduled_start(self):
+        # the market lists its start an hour late: its last tick before that is from the first session
+        late = START + timedelta(hours=1)
+        legs = {"a": leg([(2, 0.60), (-0.5, 0.30)]), "b": leg([(2, 0.20), (-0.5, 0.40)]), "d": leg([(2, 0.20), (-0.5, 0.30)])}
+        own, _ = normalise([market("kalshi", "three_binary", legs, start=late)], self.fx, {})
+        self.assertAlmostEqual(own[own["state"] == "close"].iloc[0].p_team2, 0.30)
+        t, _ = normalise([market("kalshi", "three_binary", legs, start=late)], self.fx, {"1": START})
+        c = t[t["state"] == "close"].iloc[0]
+        self.assertAlmostEqual(c.p_team2, 0.60)
+        self.assertEqual(c.start, START)
+        # a scheduled start later than the market's own changes nothing
+        t, _ = normalise([market("kalshi", "three_binary", legs)], self.fx, {"1": late})
+        self.assertAlmostEqual(t[t["state"] == "close"].iloc[0].p_team2, 0.60)
 
     def test_unmatched_reported(self):
         t, u = normalise([market("kalshi", "x", {}, a="Afghanistan", b="Zimbabwe")], self.fx)

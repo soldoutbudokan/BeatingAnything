@@ -5,8 +5,10 @@ Every response is saved verbatim with its fetch time under data/raw/markets/<sou
 (prices.py) can change without re-fetching. Checked against live responses on 2026-11-19:
   Kalshi      series KXIPLGAME, 75 events from 2025-04-29 (all of IPL 2026). Settled markets and their
               one-minute candles (bid, ask, last) live under /historical/.
-  Polymarket  tag `ipl`, 89 closed events with a game start time, all IPL 2025; minute price history per
-              outcome token from the CLOB.
+  Polymarket  tag `ipl`, 89 closed events with a game start time, all IPL 2025; price history per outcome
+              token from data-api.polymarket.com/v2/prices-history (the CLOB endpoint the first captures used
+              answers 410 since 2026). Buckets get coarser as an event ages: five minutes for two months, three
+              hours or more after a quarter, so a closed market already saved is never fetched again.
   OddsPapi    tournament 2472, 75 fixtures (all of IPL 2026; history starts January 2026). /historical-odds is
               every price change per outcome, is not counted against the plan's 250 requests a month, and has a
               five-second cooldown. Market 271 is the winner including a super over: outcome 271 is
@@ -32,7 +34,7 @@ from models.ipl.team import SHORT, TEAM_ALIASES
 RAW = ROOT / "data" / "raw" / "markets"
 KALSHI = "https://api.elections.kalshi.com/trade-api/v2"
 GAMMA = "https://gamma-api.polymarket.com"
-CLOB = "https://clob.polymarket.com"
+POLY_HISTORY = "https://data-api.polymarket.com/v2/prices-history"
 KALSHI_SERIES = ("KXIPLGAME",)   # also listed: KXIPLTOTAL, KXIPLTEAMTOTAL, KXIPLFIRST6, KXIPLSIX, KXIPLFOUR
 FRANCHISES = set(SHORT) | set(TEAM_ALIASES)
 ODDSPAPI = "https://api.oddspapi.io/v4"
@@ -49,7 +51,7 @@ def get(url, params=None):
         url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     req = urllib.request.Request(url, headers={"User-Agent": "research-client", "Accept": "application/json",
                                                "Accept-Encoding": "gzip"})
-    for attempt in range(8):
+    for attempt in range(14):
         try:
             with urllib.request.urlopen(req, timeout=40) as r:
                 body = r.read()
@@ -60,8 +62,8 @@ def get(url, params=None):
         except urllib.error.HTTPError as e:
             if e.code != 429 and e.code < 500:
                 raise
-            time.sleep(2.0 * (attempt + 1))   # rate limited or a server error: back off and retry
-    raise RuntimeError(f"gave up on {url}")
+            time.sleep(min(60.0, 4.0 * (attempt + 1)))   # rate limited or a server error: back off and retry
+    raise RuntimeError(f"gave up on {url.split('apiKey=')[0]}")   # never the key in a message or a log
 
 
 def save(source, name, url, payload, gz=False):
@@ -125,6 +127,19 @@ def kalshi(refresh=False):
 # %% Polymarket: tagged events -> markets -> CLOB minute price history per outcome token
 
 
+def poly_history(token, start, end):
+    """One outcome token's price history between two epoch seconds. Rows are {timestamp, price,
+    resolution_seconds}: the book midpoint of the bucket that starts at `timestamp`. Paged by cursor."""
+    rows, cursor = [], None
+    while True:
+        r = get(POLY_HISTORY, {"token_id": token, "start": start, "end": end, "cursor": cursor})
+        rows += r.get("data", [])
+        page = r.get("pagination") or {}
+        cursor = page.get("next_cursor")
+        if not cursor or not page.get("has_more"):
+            return rows
+
+
 def polymarket(refresh=False):
     events, seen = [], set()
     for tag in ("ipl", "cricket"):
@@ -140,7 +155,7 @@ def polymarket(refresh=False):
                 events += [e for e in r if e["id"] not in seen]
                 seen |= {e["id"] for e in r}
                 off += 100
-    save("polymarket", "events", f"{GAMMA}/events?tag_slug=ipl|cricket", events)
+    save("polymarket", "events", f"{GAMMA}/events?tag_slug=ipl|cricket", events, gz=True)
     n = 0
     for ev in events:
         for mk in ev.get("markets", []):
@@ -150,17 +165,15 @@ def polymarket(refresh=False):
             if sum(n.lower() in title for n in FRANCHISES) < 2:
                 continue   # the cricket tag covers every league: keep fixtures between two IPL franchises
             path = RAW / "polymarket" / f"market_{mk['id']}.json"
-            if path.exists() and not refresh and mk.get("closed"):
-                continue
+            if path.exists() and mk.get("closed"):
+                continue   # also under --refresh: a second fetch of a closed market can only be coarser
             start = epoch(mk["gameStartTime"])
-            hist = {}
-            for tok in json.loads(mk["clobTokenIds"]):
-                # the two days before the first ball to six hours after; fidelity is in minutes
-                h = get(f"{CLOB}/prices-history", {"market": tok, "startTs": start - 2 * 86400, "endTs": start + 6 * 3600,
-                                                   "fidelity": 1})
-                hist[tok] = h.get("history", [])
-            save("polymarket", f"market_{mk['id']}", f"{GAMMA}/markets/{mk['id']}",
-                 {"market": mk, "event": {k: v for k, v in ev.items() if k != "markets"}, "history": hist})
+            # the two days before the first ball to six hours after
+            hist = {tok: poly_history(tok, start - 2 * 86400, min(start + 6 * 3600, int(time.time())))
+                    for tok in json.loads(mk["clobTokenIds"])}
+            save("polymarket", f"market_{mk['id']}", f"{POLY_HISTORY}?token_id=<each outcome token>&start&end",
+                 {"market": mk, "event": {k: v for k, v in ev.items() if k != "markets"}, "history": hist,
+                  "history_source": POLY_HISTORY})
             n += 1
     print(f"polymarket: {len(events)} events, {n} markets captured")
 

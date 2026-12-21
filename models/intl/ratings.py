@@ -877,7 +877,8 @@ def build_conditions(M, venues, shock):
     if fmt.key == "odi":
         cs = 1.2816 * shock["chase_sd"]
         cond["dew"] = {"normal": {}, "heavy": {"i2": r3(cs * dr)}, "none": {"i2": r3(-cs * dr)}}
-    return cond
+    return {g: {o: {k: [x if np.isfinite(x) else 0.0 for x in v] for k, v in t.items()} for o, t in opts.items()}
+            for g, opts in cond.items()}   # a dial the data cannot size does nothing (NaN is not valid JSON)
 
 
 # %% sim params export

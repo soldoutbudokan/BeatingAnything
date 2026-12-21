@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl import config
-from models.intl.backtest import elo, folds, market, scoring
+from models.intl.backtest import blend, elo, folds, market, scoring
 from models.intl.backtest.warm import warm_start
 
 
@@ -136,6 +136,47 @@ class EloNoLookAhead(unittest.TestCase):
             elo.tune(elo_matches(np.ones(5)), end="2023-03-01")
 
 
+class EloBlend(unittest.TestCase):
+    def rows(self):
+        return pd.DataFrame({"fold": ["a", "a", "b", "c"], "res": ["A", "B", "draw", "A"],
+                             "p_A": [0.60, 0.20, 0.45, 0.70], "p_B": [0.20, 0.60, 0.45, 0.10], "p_draw": [0.20, 0.20, 0.10, 0.20],
+                             "q_A": [0.64, 0.16, 0.45, 0.70], "q_B": [0.16, 0.64, 0.45, 0.10], "q_draw": [0.20, 0.20, 0.10, 0.20]})
+
+    def test_half_and_half_on_log_odds(self):
+        self.assertAlmostEqual(float(blend.two([0.75], [0.75])[0]), 0.75)
+        self.assertAlmostEqual(float(blend.two([0.9], [0.1])[0]), 0.5)
+        self.assertAlmostEqual(float(blend.two([0.8], [0.5])[0]), 2 / 3)        # log-odds log 4 and 0 average to log 2
+        self.assertAlmostEqual(float(blend.two([0.8], [0.5], 1.0)[0]), 0.8)     # all weight on the simulator
+        self.assertAlmostEqual(float(blend.two([0.8], [0.5], 0.3, 0.0)[0]), 1 / (1 + 4 ** -0.3))
+
+    def test_draw_is_kept_and_sides_share_the_rest(self):
+        x = self.rows()
+        out = blend.resplit(x, np.array([0.5, 0.5, 0.8, 0.875]))
+        np.testing.assert_allclose(out["p_draw"], x["p_draw"])
+        np.testing.assert_allclose(out["p_A"] + out["p_B"], x["p_A"] + x["p_B"])
+        self.assertAlmostEqual(out["p_A"].iloc[0], 0.8 * (np.sqrt(3) / (1 + np.sqrt(3))))   # 0.75 and 0.5 on log-odds
+        self.assertAlmostEqual(out["p_A"].iloc[2], 0.9 * (2 / 3))               # the simulator's coin against Elo's 0.8
+        self.assertAlmostEqual(out["p_A"].iloc[3], 0.8 * 0.875)                 # both say 0.875
+        self.assertAlmostEqual(out["q_A"].iloc[0], 0.8 * (2 / 3))               # toss known: 0.8 and 0.5
+        self.assertEqual(x["p_A"].iloc[0], 0.60)                                # the input rows are not changed
+
+    def test_fitted_weights_use_earlier_folds_only(self):
+        rng = np.random.default_rng(0)
+        n = 600
+        z = rng.normal(0, 1, n)
+        y = rng.random(n) < 1 / (1 + np.exp(-z))
+        e = 1 / (1 + np.exp(-(z + rng.normal(0, 0.5, n))))
+        x = pd.DataFrame({"fold": np.repeat(["a", "b", "c", "d"], n // 4), "res": np.where(y, "A", "B"),
+                          "p_A": 0.5, "p_B": 0.5})                              # the simulator knows nothing
+        w = blend.fitted_weights(x, e, ["a", "b", "c", "d"])
+        self.assertEqual((w["a"], w["b"]), ((0.5, 0.5), (0.5, 0.5)))            # nothing behind the first two folds
+        self.assertGreater(w["c"][1], 0.5)                                      # Elo carries the signal
+        x2 = x.copy()
+        x2.loc[x2["fold"] == "d", "res"] = "A"                                  # change the last fold's results
+        self.assertEqual(blend.fitted_weights(x2, e, ["a", "b", "c", "d"])["d"], w["d"])
+        self.assertEqual(blend.fitted_weights(x2, e, ["a", "b", "c", "d"])["c"], w["c"])
+
+
 class WarmStart(unittest.TestCase):
     def test_maps_by_block_and_label(self):
         W = np.arange(14, dtype=float).reshape(7, 2)
@@ -160,6 +201,17 @@ class WarmStart(unittest.TestCase):
 
 
 class Folds(unittest.TestCase):
+    def test_earlier_folds_are_optional_and_tile(self):
+        self.assertEqual(len(folds.STANDARD), 8)
+        self.assertEqual(len(folds.EARLY), 8)
+        self.assertTrue(all(f in folds.CUTS for f in folds.EARLY))
+        order = list(folds.EARLY) + folds.STANDARD
+        ends = [folds.window(f)[1] for f in order[:-1]]
+        self.assertEqual(ends, [folds.cut_of(f) for f in order[1:]])          # sixteen half-years, no gap or overlap
+        self.assertEqual(folds.FOLDS, order if folds.EXT else folds.STANDARD)
+        self.assertLessEqual(pd.Timestamp(elo.TUNE_END), min(folds.cut_of(f) for f in folds.FOLDS))
+
+    @unittest.skipIf(folds.EXT, "the published tables are on the eight standard folds")
     def test_windows_follow_the_cut_offs(self):
         self.assertEqual(len(folds.FOLDS), 8)
         lo, hi = folds.window("f2023")

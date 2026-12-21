@@ -28,6 +28,10 @@ jobs:
         run: python -m pip install "$(grep '^numpy==' requirements-lock.txt)" "$(grep '^pandas==' requirements-lock.txt)"
       - name: Fetch fixtures and simulate each
         # needs only the published exports under docs/models/{test,odi}/data; the simulator runs under node
+        env:
+          # Tests: half simulator, half results-only Elo on the two-way log-odds (models/intl/elo_blend.py), the
+          # declared test in reports/cricket-test-books-2026-12-20.md. Remove to publish the simulator alone.
+          INTL_TEST_ELO_BLEND: "0.5"
         run: python -m models.intl.schedule odi test
       - name: Publish the schedules
         run: |

@@ -11,6 +11,7 @@ writes lives under data/processed/intl/backtest/ (gitignored):
 # %% imports
 import contextlib
 import dataclasses
+import os
 import shutil
 from pathlib import Path
 
@@ -22,7 +23,16 @@ BASE = config.ROOT / "data" / "processed" / "intl" / "backtest"
 LIVE = config.ROOT / "data" / "processed" / "intl"
 CUTS = {"h2023a": "2023-01-01", "f2023": "2023-07-01", "h2024a": "2024-01-01", "f2024": "2024-07-01",
         "h2025a": "2025-01-01", "f2025": "2025-07-01", "h2026a": "2026-01-01", "h2026b": "2026-07-01"}
-FOLDS = list(CUTS)
+# eight earlier folds for more held-out Tests (added 20 December 2026). They are used only when the environment
+# variable BACKTEST_FOLDS is "ext"; the published tables are on the eight above. The hyperparameters and the
+# simulator were chosen on 2023-26 data, so these folds are fresh for match outcomes but not for those choices.
+EARLY = {"h2019a": "2019-01-01", "f2019": "2019-07-01", "h2020a": "2020-01-01", "f2020": "2020-07-01",
+         "h2021a": "2021-01-01", "f2021": "2021-07-01", "h2022a": "2022-01-01", "f2022": "2022-07-01"}
+EXT = os.environ.get("BACKTEST_FOLDS", "") == "ext"
+STANDARD = list(CUTS)
+CUTS = {**EARLY, **CUTS}
+FOLDS = list(CUTS) if EXT else STANDARD
+TAG = "_ext" if EXT else ""   # suffix of files that depend on the fold set (the Elo benchmark)
 MONTHS = 6
 DATA_FILES = ("balls.parquet", "matches.parquet", "frame.parquet")
 COPY_FILES = ("styles.parquet", "prep.json")

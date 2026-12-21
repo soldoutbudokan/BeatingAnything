@@ -1,6 +1,7 @@
 """Score walk-forward backtest forecasts of Tests against market prices: accuracy, information, betting, power.
 
     python -m models.intl.market.score VARIANT[:SIM] [VARIANT[:SIM] ...] [--prices PATH] [--out DIR] [--boot N]
+                                       [--sources kalshi,polymarket,...]
 
 An entry is a backtest variant and simulation name as in `python -m models.intl.backtest report` (":SIM" left out
 means "base"). Only matches every entry simulated are scored. Tables are printed and written as csv (plus
@@ -13,12 +14,15 @@ Design (declared in reports/cricket-test-market-scoring-2026-12-11.md before the
                 start has; a Polymarket bucket has only if it ends within TOSS_MIN minutes of the start. Older
                 Polymarket closes are compared with p_* and are not bet at the close.
   structure     three-way books (three_binary): three-way scores against the model's (pA, pB, pD) and two-way
-                scores against pA / (pA + pB). Two sides, no draw (Pinnacle, Betfair): two-way only, decided
-                matches. Draw settles half (two_way_half, some Kalshi and one Polymarket): the price of
-                P(A) + P(draw) / 2, scored against the outcome 1, 0 or 1/2 with the same log loss and Brier formula.
+                scores against pA / (pA + pB). Two sides, no draw (Pinnacle, Betfair, the Kambi books) and draw
+                no bet (DraftKings, ...): two-way only, decided matches. Draw settles half (two_way_half, some
+                Kalshi and one Polymarket): the price of P(A) + P(draw) / 2, scored against the outcome 1, 0 or 1/2
+                with the same log loss and Brier formula.
   consensus     per match and state: two-way = median of the usable two-way prices, draw = median of the
                 three-way books' draw prices, three-way = ((1 - d) t, (1 - d)(1 - t), d). At the close only
-                sources that saw the toss are used when there is one.
+                sources that saw the toss are used when there is one. Bookmakers that copy one odds feed
+                (prices.FEEDS) count once: the feed's median goes into the median across feeds. Declared on
+                20 December 2026, before any score against the other bookmakers was computed.
   Elo           the harness's results-only Elo (elo_A), two-way only, the same at both states.
   stacking      logistic regression without intercept on log-odds, decided matches, two-way consensus; scored
                 leave one match out (the priced matches fall in four folds, one of them with a single match).
@@ -26,8 +30,9 @@ Design (declared in reports/cricket-test-market-scoring-2026-12-11.md before the
                 largest edge = model P(payoff) - cost-inclusive price, at the cheapest venue for that payoff, if
                 the edge exceeds the threshold (EDGES; PRIMARY_EDGE is the headline). Flat one-unit stakes and
                 quarter Kelly capped at 5% of the bankroll. Costs: Kalshi ask = mid + spread / 2 plus the taker fee
-                0.07 p (1 - p); Polymarket mid + POLY_HALF_SPREAD; Pinnacle 1 / odds; Betfair back price with 5%
-                commission on net winnings.
+                0.07 p (1 - p); Polymarket mid + POLY_HALF_SPREAD; a bookmaker 1 / odds; Betfair back price with 5%
+                commission on net winnings. A draw-no-bet bet bought at c pays 1 on its side and c (the stake) on a
+                draw. Stake limits and account restrictions at bookmakers are not modelled.
   closing line  for bets at the h24 price: CLV = (value of the payoff at the closing consensus) / price paid - 1,
                 and move = closing fair value - h24 fair value (positive: the close moved toward the model).
                 Movement test on every match: slope of the consensus's move in two-way log-odds on the model's
@@ -48,12 +53,14 @@ from scipy.stats import chi2, norm
 
 from models.intl.backtest import scoring
 from models.intl.config import ROOT
-from models.intl.market.prices import BETFAIR_COMMISSION, KALSHI_FEE, POLY_HALF_SPREAD, load_prices
+from models.intl.market.collect import ODDSPAPI_BOOK_GROUPS
+from models.intl.market.prices import BETFAIR_COMMISSION, FEEDS, KALSHI_FEE, POLY_HALF_SPREAD, load_prices
 
 OUT = ROOT / "data" / "processed" / "intl" / "market_score"
 STATES = ("h24", "close")
 TOSS_MIN = 30                                  # the toss is about 30 minutes before the scheduled start
 FRESH_BOOKS = ("kalshi", "pinnacle", "betfair")  # record every change: the quote at the start has seen the toss
+BOOKMAKERS = {"pinnacle", *(b for g in ODDSPAPI_BOOK_GROUPS for b in g)}   # the margin is in the odds: cost 1 / odds
 EDGES = (0.0, 0.03, 0.06)
 PRIMARY_EDGE = 0.03
 KELLY_FRACTION, KELLY_CAP = 0.25, 0.05
@@ -62,7 +69,7 @@ MAX_PRICE = 0.99
 MIN_BOOT = 10                                  # no interval on fewer observations than this
 PAYOFF = {"A": (1, 0, 0), "B": (0, 1, 0), "draw": (0, 0, 1), "A_half": (1, 0, 0.5), "B_half": (0, 1, 0.5)}
 OFFERS = {"three_binary": (("A", "rA"), ("B", "rB"), ("draw", "rD")), "two_sides_no_draw": (("A", "rA"), ("B", "rB")),
-          "two_way_half": (("A_half", "rA"), ("B_half", "rB"))}
+          "two_way_half": (("A_half", "rA"), ("B_half", "rB")), "draw_no_bet": (("A_dnb", "rA"), ("B_dnb", "rB"))}
 Z80 = norm.ppf(0.975) + norm.ppf(0.8)          # two-sided 5% test with 80% power
 
 
@@ -113,7 +120,8 @@ def orient(prices, matches):
     return pd.DataFrame(dict(match_id=m["match_id"].astype(str), state=m["state"], source=m["source"], structure=m["structure"],
                              pA=pA, pB=pB, pD=m["p_draw"].astype(float), two=flip("p_team1_two_way"), half=flip("p_team1_half"),
                              rA=rA, rB=rB, rD=m["raw_draw"].astype(float), spread=m["spread"].astype(float),
-                             age_min=m["age_min"].astype(float), toss=toss.to_numpy()))
+                             age_min=m["age_min"].astype(float), toss=toss.to_numpy(),
+                             feed=m["source"].map(lambda x: FEEDS.get(x, x)).to_numpy()))
 
 
 def usable(g):
@@ -127,21 +135,31 @@ def consensus(o):
     rows = []
     for (mid, st), g in o.groupby(["match_id", "state"], sort=False):
         g = usable(g)
-        t, d = g["two"].median(), g["pD"].median()
+        f = g.groupby("feed")[["two", "pD", "half"]].median()   # one voice per odds feed
+        t, d = f["two"].median(), f["pD"].median()
         rows.append(dict(match_id=mid, state=st, source="consensus", structure="consensus", pA=(1 - d) * t, pB=(1 - d) * (1 - t),
-                         pD=d, two=t, half=g["half"].median(), toss=bool(g["toss"].any()), sources="+".join(sorted(g["source"]))))
+                         pD=d, two=t, half=f["half"].median(), toss=bool(g["toss"].any()), sources="+".join(sorted(g["source"])),
+                         feeds=len(f)))
     return pd.DataFrame(rows)
 
 
-def fair_value(g, payoff):
-    """Median over the rows of g that can value `payoff` (a key of PAYOFF) of its margin-free value."""
-    w = np.array(PAYOFF[payoff], float)
-    three = g[g["pD"].notna()]
-    v = list(three["pA"] * w[0] + three["pB"] * w[1] + three["pD"] * w[2])
-    if payoff.endswith("_half"):
-        h = g[g["structure"] == "two_way_half"]["half"]
-        v += list(h if payoff == "A_half" else 1 - h)
-    return float(np.median(v)) if v else np.nan
+def payoff(k, c=np.nan):
+    """What one contract of payoff k bought at c pays on (A, B, draw). Draw no bet returns the stake on a draw."""
+    return np.array({"A_dnb": (1, 0, c), "B_dnb": (0, 1, c)}.get(k) or PAYOFF[k], float)
+
+
+def fair_value(g, pay, c=np.nan):
+    """Margin-free value of payoff `pay` (bought at c, which only draw no bet uses): the median over odds feeds of
+    each feed's median over its rows that can value it."""
+    w = payoff(pay, c)
+    feed = g["feed"] if "feed" in g else pd.Series(np.arange(len(g)), index=g.index)
+    three = g["pD"].notna()
+    v = (g["pA"] * w[0] + g["pB"] * w[1] + g["pD"] * w[2]).where(three)
+    if pay.endswith("_half"):
+        h = g["half"].where(g["structure"] == "two_way_half")
+        v = v.fillna(h if pay == "A_half" else 1 - h)
+    v = v.dropna()
+    return float(v.groupby(feed.loc[v.index]).median().median()) if len(v) else np.nan
 
 
 # %% forecasts
@@ -321,7 +339,7 @@ def cost(source, raw, spread=np.nan):
     if source == "betfair":
         od = 1 / raw
         return 1 / (1 + (od - 1) * (1 - BETFAIR_COMMISSION))
-    if source == "pinnacle":
+    if source in BOOKMAKERS:
         return raw
     raise ValueError(f"no cost rule for {source}")
 
@@ -364,14 +382,14 @@ def bets(o, F, entries, edges=EDGES):
         got = np.array([res == "A", res == "B", res not in ("A", "B")], float)
         for e in entries:
             p3 = np.array([v[0] for v in probs(g.iloc[:1], e, [st == "close"])])
-            cand = sorted(((p3 @ np.array(PAYOFF[k], float) - c, k, c, s) for k, (c, s) in offers.items()), reverse=True)
+            cand = sorted(((p3 @ payoff(k, c) - c, k, c, s) for k, (c, s) in offers.items()), reverse=True)
             if not cand:
                 continue
             edge, pay, c, src = cand[0]
-            w = np.array(PAYOFF[pay], float)
+            w = payoff(pay, c)
             fk = min(KELLY_FRACTION * kelly(p3, w, c), KELLY_CAP)
-            vc = fair_value(close[mid], pay) if st == "h24" and mid in close else np.nan
-            v24 = fair_value(g, pay) if st == "h24" else np.nan
+            vc = fair_value(close[mid], pay, c) if st == "h24" and mid in close else np.nan
+            v24 = fair_value(g, pay, c) if st == "h24" else np.nan
             for t in edges:
                 if edge > t:
                     rows.append(dict(state=st, entry=e, edge_min=t, match_id=mid, date=f0["date"], payoff=pay, source=src, price=c,
@@ -532,11 +550,14 @@ def main(argv=None):
     ap.add_argument("--prices")
     ap.add_argument("--out")
     ap.add_argument("--boot", type=int, default=N_BOOT)
+    ap.add_argument("--sources", help="comma-separated: score against these sources only")
     a = ap.parse_args(argv)
     pd.set_option("display.width", 250)
     pd.set_option("display.max_columns", 40)
     F = load_forecasts(a.entries)
     prices = load_prices(state=None, path=a.prices)
+    if a.sources:
+        prices = prices[prices["source"].isin(a.sources.split(","))]
     r = run(F, prices, a.entries, a.boot)
     print(f"{len(F)} backtest Tests; entries {', '.join(a.entries)}; h24 prices against pre-toss forecasts, close prices against "
           f"toss-known ones where the price saw the toss. Intervals: 95% bootstrap, {a.boot} resamples.")
@@ -555,11 +576,12 @@ def main(argv=None):
     show(r["bet_mix"], f"bets at edge > {PRIMARY_EDGE} by payoff and venue")
     show(r["movement"], "movement: close minus h24 consensus (two-way log-odds) on model minus h24")
     show(r["power"], "power: priced Tests needed for 80% power at 5% (two-sided); mde_at_N: smallest difference found with N priced Tests", d=4)
-    out = Path(a.out) if a.out else OUT / "+".join(e.replace(":", "-") for e in a.entries)
+    out = Path(a.out) if a.out else OUT / ("+".join(e.replace(":", "-") for e in a.entries) + ("@" + a.sources.replace(",", "+") if a.sources else ""))
     out.mkdir(parents=True, exist_ok=True)
     for k, t in r.items():
         t.to_csv(out / f"{k}.csv", index=False, float_format="%.6g")
     (out / "meta.json").write_text(json.dumps(dict(entries=a.entries, prices=a.prices or "data/markets/test/prices.csv.gz", n_boot=a.boot,
+                                                   sources=a.sources or "all",
                                                    matches=len(F), edges=EDGES, primary_edge=PRIMARY_EDGE, kelly=[KELLY_FRACTION, KELLY_CAP],
                                                    toss_min=TOSS_MIN, poly_half_spread=POLY_HALF_SPREAD, kalshi_fee=KALSHI_FEE,
                                                    betfair_commission=BETFAIR_COMMISSION), indent=1))

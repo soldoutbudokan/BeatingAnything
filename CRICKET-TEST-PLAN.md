@@ -164,11 +164,58 @@ Rain explains draws; the forecast is weak evidence of rain; no test shows a bett
 draws went 350 overs or more, which weather cannot find. Details: `reports/cricket-test-weather-2026-12-12.md` and
 `reports/cricket-test-weather-forecasts-2026-12-12.md`.
 
+## Prices, earlier folds and an Elo blend (December 20)
+
+Declared in `reports/cricket-test-books-declaration-2026-12-20.md`; results in
+`reports/cricket-test-books-2026-12-20.md`, sources in `reports/cricket-odds-sources-2026-12-20.md`.
+
+| 154 held-out Tests, 136 decided (rebuilt) | Two-way | Three-way | Minus Elo, two-way |
+|---|---|---|---|
+| Model (`adopted:lofo`) | 0.630 | 0.897 | +0.023 [-0.019, +0.065] |
+| Blend: half model, half Elo frozen at cut-off | 0.609 | 0.878 | +0.002 [-0.022, +0.026] |
+| Elo | 0.607 | | |
+
+* **Prices.** 805 rows on 47 Tests: Kalshi, Polymarket, Pinnacle, Betfair and 21 bookmakers through OddsPapi
+  (feeds that copy one another count once). On the 34 decided Tests with a closing price the market scores 0.679;
+  the model is +0.029 [-0.058, +0.123] behind it, the blend -0.010 [-0.067, +0.047]. The new books priced the same
+  Tests as the old four, so the intervals did not narrow: a 0.03 gap needs about 885 priced Tests for the model,
+  350 for the blend.
+* **Start times.** Every market's start is checked against ESPN's schedule; prices are read at the earlier of the
+  two. One Test's close had been read an hour into play.
+* **Sixteen folds and the blend.** Eight earlier folds (cut-offs 2019 to mid-2022) take the walk-forward to 297
+  Tests, 258 decided. The declared test passes: half simulator, half Elo frozen at the cut-off beats the simulator
+  by 0.016 [-0.031, -0.001] two-way, mostly from 2023 on (2019-22 alone: -0.007 [-0.030, +0.014]), and is level
+  with Elo. It is in as `INTL_TEST_ELO_BLEND=0.5` for `models.intl.schedule` (ratings in
+  `docs/models/test/data/elo.json`), switched on in the scheduled refresh from 21 December. The ledger keeps the
+  simulator's own chances beside the published ones. Early folds with too few grounds had NaN pitch dials; those
+  dials are now zero.
+* **ODIs.** 82 priced ODIs (Kalshi, Polymarket). The declared benchmark, results-only Elo three hours before the
+  start: Elo minus market +0.008 [-0.062, +0.077]; neither beats a coin on 82.
+* **Forward record.** `data/markets/ledger.csv` sets the last projection published before each match beside the
+  result and the market. 15 played so far.
+
 ## Open items for the owner
 
-* Free price history is short: OddsPapi starts January 2026, prediction markets list few Tests. A paid archive
-  (The Odds API from 2020, or Betfair's historical data) would give several hundred priced Tests. About 300 priced
-  Tests are needed to detect a 0.05 log-loss difference from the market; 44 detect only about 0.13.
+* The Elo blend is switched on in `.github/workflows/cricket-schedule.yml`, which runs on `main`: it goes live
+  when this work is merged. It moves South Africa v England (26 December) from 0.47 to 0.61 for South Africa; draw
+  chances do not change. Remove `INTL_TEST_ELO_BLEND` there to publish the simulator alone again.
+* Price history is short: every free source reachable from here starts in 2025 or 2026, and the 21 bookmakers
+  added on December 20 priced the same 47 Tests. Two archives reach back far enough to measure a 0.03 gap (about
+  350 priced Tests for the blend): OddsPortal (closing odds from about 2009; needs `www.oddsportal.com` allowed in
+  the environment's network settings, then a browser scrape) and Betfair's historical data (needs a Betfair login
+  for the free Basic files; no importer yet).
+* The published ratings are stale. The ODI export was fitted on results to November 2, the Test export to
+  November 27; the Schedule projections ignore every match since (13 ODIs between Test nations, one Test), which is
+  why the ODI projection barely moves within a series. `python -m models.intl.run_all` refits both (it re-runs the
+  holdout as well, so allow a few hours on four cores).
+* ODIs have no match-level walk-forward, so the ODI model cannot be scored against the 82 priced ODIs. That is the
+  next ODI step; OddsPapi's ODI history (25 to 30 counted requests) is worth buying once it exists.
+* IPL: the OddsPortal closing-odds file (not in the repo; `python -m models.ipl.market.closing_file PATH`) can
+  price IPL 2024 and 2025 for the IPL process forecasts once the IPL walk-forward is rebuilt.
+* Cricsheet withholds Afghanistan's men's matches, so no model here can price them (28 of the unmatched ODI
+  markets).
+* Prediction-market history coarsens: capture Polymarket within two months of a match. Kalshi lists Test innings
+  totals (`KXTESTINNINGTOTAL`), a check on the simulator's run distributions that nothing uses yet.
 * Weather is in, from NOAA's public archives (no key). Hourly observations there stop on 24 August 2025;
   www.ncei.noaa.gov would extend them and is not on the allowed hosts. The first scheduled run on GitHub with the
   forecast should be checked.

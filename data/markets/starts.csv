@@ -1,0 +1,322 @@
+match_id,fmt,start_utc,name,league,league_id,panel_date
+1442990,odi,2024-08-02T09:00Z,Sri Lanka v India,India tour of Sri Lanka 2024,22748,20240802
+1442991,odi,2024-08-04T09:00Z,Sri Lanka v India,India tour of Sri Lanka 2024,22748,20240804
+1433365,test,2024-08-07T14:00Z,West Indies v South Africa,South Africa tour of West Indies 2024,22626,20240807
+1442992,odi,2024-08-07T09:00Z,Sri Lanka v India,India tour of Sri Lanka 2024,22748,20240807
+1433366,test,2024-08-15T14:00Z,West Indies v South Africa,South Africa tour of West Indies 2024,22626,20240815
+1445036,odi,2024-08-15T09:00Z,Netherlands v United States of America,ICC Men's Cricket World Cup League 2,19439,20240815
+1385694,test,2024-08-21T10:00Z,England v Sri Lanka,Sri Lanka tour of England 2024,21550,20240821
+1442213,test,2024-08-21T05:00Z,Pakistan v Bangladesh,Bangladesh tour of Pakistan 2024,22740,20240821
+1445039,odi,2024-08-21T09:00Z,Netherlands v United States of America,ICC Men's Cricket World Cup League 2,19439,20240821
+1385695,test,2024-08-29T10:00Z,England v Sri Lanka,Sri Lanka tour of England 2024,21550,20240829
+1442214,test,2024-08-30T04:45Z,Pakistan v Bangladesh,Bangladesh tour of Pakistan 2024,22740,20240830
+1385696,test,2024-09-06T10:00Z,England v Sri Lanka,Sri Lanka tour of England 2024,21550,20240906
+1445818,odi,2024-09-18T12:00Z,Afghanistan v South Africa,South Africa tour of United Arab Emirates 2024,22818,20240918
+1447096,test,2024-09-18T04:30Z,Sri Lanka v New Zealand,New Zealand tour of Sri Lanka 2024,22823,20240918
+1450691,odi,2024-09-18T07:30Z,United Arab Emirates v United States of America,ICC Men's Cricket World Cup League 2,19439,20240918
+1450697,odi,2024-09-18T15:00Z,Nepal v Oman,ICC Men's Cricket World Cup League 2,19439,20240918
+1385700,odi,2024-09-19T11:30Z,England v Australia,Australia tour of England 2024,21548,20240919
+1439891,test,2024-09-19T04:00Z,India v Bangladesh,Bangladesh tour of India 2024/25,22712,20240919
+1385701,odi,2024-09-21T10:00Z,England v Australia,,21548,20240921
+1385702,odi,2024-09-24T11:30Z,England v Australia,Australia tour of England 2024,21548,20240924
+1450694,odi,2024-09-24T07:30Z,United Arab Emirates v United States of America,ICC Men's Cricket World Cup League 2,19439,20240924
+1450700,odi,2024-09-24T15:00Z,Nepal v Oman,ICC Men's Cricket World Cup League 2,19439,20240924
+1447097,test,2024-09-26T04:30Z,Sri Lanka v New Zealand,New Zealand tour of Sri Lanka 2024,22823,20240926
+1450695,odi,2024-09-26T07:30Z,Namibia v United Arab Emirates,ICC Men's Cricket World Cup League 2,19439,20240926
+1450701,odi,2024-09-26T15:00Z,Canada v Oman,ICC Men's Cricket World Cup League 2,19439,20240926
+1385703,odi,2024-09-27T11:30Z,England v Australia,Australia tour of England 2024,21548,20240927
+1439892,test,2024-09-27T04:00Z,India v Bangladesh,Bangladesh tour of India 2024/25,22712,20240927
+1385704,odi,2024-09-29T10:00Z,England v Australia,Australia tour of England 2024,21548,20240929
+1431088,odi,2024-10-02T11:30Z,Ireland v South Africa,South Africa tour of United Arab Emirates 2024/25,22585,20241002
+1431089,odi,2024-10-04T11:30Z,Ireland v South Africa,South Africa tour of United Arab Emirates 2024/25,22585,20241004
+1431090,odi,2024-10-07T11:30Z,Ireland v South Africa,South Africa tour of United Arab Emirates 2024/25,22585,20241007
+1442215,test,2024-10-07T05:00Z,Pakistan v England,England tour of Pakistan 2024/25,22738,20241007
+1442216,test,2024-10-15T05:00Z,Pakistan v England,England tour of Pakistan 2024/25,22738,20241015
+1439896,test,2024-10-16T04:00Z,India v New Zealand,New Zealand tour of India 2024/25,22709,20241016
+1451817,odi,2024-10-20T09:00Z,Sri Lanka v West Indies,West Indies tour of Sri Lanka 2024/25,22905,20241020
+1453293,test,2024-10-21T04:00Z,Bangladesh v South Africa,South Africa tour of Bangladesh 2024/25,22942,20241021
+1451818,odi,2024-10-23T09:00Z,Sri Lanka v West Indies,West Indies tour of Sri Lanka 2024/25,22905,20241023
+1439897,test,2024-10-24T04:00Z,India v New Zealand,New Zealand tour of India 2024/25,22709,20241024
+1442217,test,2024-10-24T05:00Z,Pakistan v England,England tour of Pakistan 2024/25,22738,20241024
+1451819,odi,2024-10-26T09:00Z,Sri Lanka v West Indies,West Indies tour of Sri Lanka 2024/25,22905,20241026
+1450704,odi,2024-10-29T15:30Z,Nepal v Scotland,ICC Men's Cricket World Cup League 2,19439,20241029
+1453294,test,2024-10-29T04:00Z,Bangladesh v South Africa,South Africa tour of Bangladesh 2024/25,22942,20241029
+1433370,odi,2024-10-31T18:00Z,West Indies v England,England tour of West Indies 2024/25,22624,20241031
+1450705,odi,2024-10-31T15:30Z,United States of America v Scotland,ICC Men's Cricket World Cup League 2,19439,20241031
+1439898,test,2024-11-01T04:00Z,India v New Zealand,New Zealand tour of India 2024/25,22709,20241101
+1457464,odi,2024-11-01T06:00Z,Oman v United Arab Emirates,ICC Men's Cricket World Cup League 2,19439,20241101
+1433371,odi,2024-11-02T13:30Z,West Indies v England,,22624,20241102
+1450706,odi,2024-11-02T15:30Z,United States of America v Nepal,,19439,20241102
+1426549,odi,2024-11-04T03:30Z,Australia v Pakistan,Pakistan tour of Australia 2024/25,22113,20241104
+1450707,odi,2024-11-04T16:30Z,Nepal v Scotland,ICC Men's Cricket World Cup League 2,19439,20241104
+1433372,odi,2024-11-06T18:00Z,West Indies v England,England tour of West Indies 2024/25,22624,20241106
+1453070,odi,2024-11-06T10:00Z,Afghanistan v Bangladesh,Bangladesh tour of United Arab Emirates 2024/25,22929,20241106
+1426550,odi,2024-11-08T03:30Z,Australia v Pakistan,Pakistan tour of Australia 2024/25,22113,20241108
+1426551,odi,2024-11-10T03:30Z,Australia v Pakistan,Pakistan tour of Australia 2024/25,22113,20241110
+1456443,odi,2024-11-13T09:00Z,Sri Lanka v New Zealand,New Zealand tour of Sri Lanka 2024/25,22988,20241113
+1456444,odi,2024-11-17T09:00Z,Sri Lanka v New Zealand,,22988,20241117
+1456445,odi,2024-11-19T09:00Z,Sri Lanka v New Zealand,New Zealand tour of Sri Lanka 2024/25,22988,20241119
+1426555,test,2024-11-22T02:20Z,Australia v India,India tour of Australia 2024/25,22111,20241122
+1433378,test,2024-11-22T14:00Z,West Indies v Bangladesh,Bangladesh tour of West Indies 2024/25,22621,20241122
+1444649,odi,2024-11-24T07:30Z,Zimbabwe v Pakistan,Pakistan tour of Zimbabwe 2024/25,22788,20241124
+1444650,odi,2024-11-26T07:30Z,Zimbabwe v Pakistan,Pakistan tour of Zimbabwe 2024/25,22788,20241126
+1432209,test,2024-11-27T07:30Z,South Africa v Sri Lanka,Sri Lanka tour of South Africa 2024/25,22608,20241127
+1428554,test,2024-11-27T22:00Z,New Zealand v England,England tour of New Zealand 2024/25,22108,20241128
+1444651,odi,2024-11-28T07:30Z,Zimbabwe v Pakistan,Pakistan tour of Zimbabwe 2024/25,22788,20241128
+1433379,test,2024-11-30T15:00Z,West Indies v Bangladesh,Bangladesh tour of West Indies 2024/25,22621,20241130
+1432210,test,2024-12-05T08:00Z,South Africa v Sri Lanka,Sri Lanka tour of South Africa 2024/25,22608,20241205
+1426556,test,2024-12-06T04:00Z,Australia v India,India tour of Australia 2024/25,22111,20241206
+1428555,test,2024-12-05T22:00Z,New Zealand v England,England tour of New Zealand 2024/25,22108,20241206
+1433380,odi,2024-12-08T13:30Z,West Indies v Bangladesh,Bangladesh tour of West Indies 2024/25,22621,20241208
+1433382,odi,2024-12-12T13:30Z,West Indies v Bangladesh,Bangladesh tour of West Indies 2024/25,22621,20241212
+1426557,test,2024-12-14T00:20Z,Australia v India,India tour of Australia 2024/25,22111,20241214
+1428556,test,2024-12-13T22:00Z,New Zealand v England,England tour of New Zealand 2024/25,22108,20241214
+1432215,odi,2024-12-19T12:00Z,South Africa v Pakistan,,22603,20241219
+1457924,odi,2024-12-19T07:30Z,Zimbabwe v Afghanistan,Afghanistan tour of Zimbabwe 2024/25,23011,20241219
+1457925,odi,2024-12-21T07:30Z,Zimbabwe v Afghanistan,Afghanistan tour of Zimbabwe 2024/25,23011,20241221
+1426558,test,2024-12-25T23:30Z,Australia v India,India tour of Australia 2024/25,22111,20241226
+1432217,test,2024-12-26T08:00Z,South Africa v Pakistan,Pakistan tour of South Africa 2024/25,22603,20241226
+1457926,test,2024-12-26T08:00Z,Zimbabwe v Afghanistan,Afghanistan tour of Zimbabwe 2024/25,23011,20241226
+1426559,test,2025-01-02T23:30Z,Australia v India,India tour of Australia 2024/25,22111,20250103
+1432218,test,2025-01-03T08:30Z,South Africa v Pakistan,Pakistan tour of South Africa 2024/25,22603,20250103
+1457927,test,2025-01-02T08:00Z,Zimbabwe v Afghanistan,Afghanistan tour of Zimbabwe 2024/25,23011,20250103
+1443546,odi,2025-01-04T22:00Z,New Zealand v Sri Lanka,Sri Lanka tour of New Zealand 2024/25,22761,20250105
+1443548,odi,2025-01-11T01:00Z,New Zealand v Sri Lanka,Sri Lanka tour of New Zealand 2024/25,22761,20250111
+1442218,test,2025-01-17T05:30Z,Pakistan v West Indies,West Indies tour of Pakistan 2024/25,22736,20250117
+1442219,test,2025-01-25T04:30Z,Pakistan v West Indies,West Indies tour of Pakistan 2024/25,22736,20250125
+1459906,test,2025-01-29T04:30Z,Sri Lanka v Australia,,23036,20250129
+1439904,odi,2025-02-06T08:00Z,India v England,England tour of India 2024/25,22707,20250206
+1459907,test,2025-02-06T04:30Z,Sri Lanka v Australia,Australia tour of Sri Lanka 2024/25,23036,20250206
+1467700,test,2025-02-06T08:00Z,Zimbabwe v Ireland,Ireland tour of Zimbabwe 2024/25,23111,20250206
+1442220,odi,2025-02-08T09:00Z,Pakistan v New Zealand,Pakistan Tri-Nation Series,22742,20250208
+1468879,odi,2025-02-08T06:00Z,Namibia v United States of America,ICC Men's Cricket World Cup League 2,19439,20250208
+1439905,odi,2025-02-09T08:00Z,India v England,England tour of India 2024/25,22707,20250209
+1442221,odi,2025-02-10T04:30Z,New Zealand v South Africa,Pakistan Tri-Nation Series,22742,20250210
+1468880,odi,2025-02-10T06:00Z,Oman v Namibia,ICC Men's Cricket World Cup League 2,19439,20250210
+1439906,odi,2025-02-12T08:00Z,India v England,England tour of India 2024/25,22707,20250212
+1442222,odi,2025-02-12T09:00Z,Pakistan v South Africa,Pakistan Tri-Nation Series,22742,20250212
+1459908,odi,2025-02-12T04:30Z,Sri Lanka v Australia,Australia tour of Sri Lanka 2024/25,23036,20250212
+1468881,odi,2025-02-12T06:00Z,Oman v United States of America,ICC Men's Cricket World Cup League 2,19439,20250212
+1442223,odi,2025-02-14T09:00Z,Pakistan v New Zealand,Pakistan Tri-Nation Series,22742,20250214
+1467701,odi,2025-02-14T07:30Z,Zimbabwe v Ireland,Ireland tour of Zimbabwe 2024/25,23111,20250214
+1468882,odi,2025-02-14T06:00Z,Namibia v United States of America,ICC Men's Cricket World Cup League 2,19439,20250214
+1469168,odi,2025-02-14T04:30Z,Sri Lanka v Australia,Australia tour of Sri Lanka 2024/25,23036,20250214
+1467702,odi,2025-02-16T07:30Z,Zimbabwe v Ireland,Ireland tour of Zimbabwe 2024/25,23111,20250216
+1468883,odi,2025-02-16T06:00Z,Oman v Namibia,ICC Men's Cricket World Cup League 2,19439,20250216
+1467703,odi,2025-02-18T07:30Z,Zimbabwe v Ireland,Ireland tour of Zimbabwe 2024/25,23111,20250218
+1466414,odi,2025-02-19T09:00Z,Pakistan v New Zealand,ICC Champions Trophy (ICC KnockOut),8037,20250219
+1466415,odi,2025-02-20T09:00Z,Bangladesh v India,ICC Champions Trophy (ICC KnockOut),8037,20250220
+1466417,odi,2025-02-22T09:00Z,Australia v England,ICC Champions Trophy (ICC KnockOut),8037,20250222
+1466418,odi,2025-02-23T09:00Z,India v Pakistan,ICC Champions Trophy (ICC KnockOut),8037,20250223
+1466419,odi,2025-02-24T09:00Z,Bangladesh v New Zealand,ICC Champions Trophy (ICC KnockOut),8037,20250224
+1466424,odi,2025-03-01T09:00Z,England v South Africa,ICC Champions Trophy (ICC KnockOut),8037,20250301
+1466425,odi,2025-03-02T09:00Z,India v New Zealand,ICC Champions Trophy (ICC KnockOut),8037,20250302
+1466426,odi,2025-03-04T09:00Z,Australia v India,ICC Champions Trophy (ICC KnockOut),8037,20250304
+1466427,odi,2025-03-05T09:00Z,New Zealand v South Africa,ICC Champions Trophy (ICC KnockOut),8037,20250305
+1474409,odi,2025-03-05T07:30Z,Canada v Netherlands,ICC Men's Cricket World Cup League 2,19439,20250305
+1466428,odi,2025-03-09T09:00Z,India v New Zealand,ICC Champions Trophy (ICC KnockOut),8037,20250309
+1474411,odi,2025-03-09T07:30Z,Namibia v Canada,ICC Men's Cricket World Cup League 2,19439,20250309
+1443554,odi,2025-03-28T22:00Z,New Zealand v Pakistan,Pakistan tour of New Zealand 2024/25,22755,20250329
+1443556,odi,2025-04-04T22:00Z,New Zealand v Pakistan,Pakistan tour of New Zealand 2024/25,22755,20250405
+1476409,test,2025-04-20T04:00Z,Bangladesh v Zimbabwe,Zimbabwe tour of Bangladesh 2025,23203,20250420
+1476410,test,2025-04-28T04:00Z,Bangladesh v Zimbabwe,Zimbabwe tour of Bangladesh 2025,23203,20250428
+1392691,test,2025-05-22T10:00Z,England v Zimbabwe,,22040,20250522
+1472513,odi,2025-05-25T09:45Z,Ireland v West Indies,,23158,20250525
+1482568,odi,2025-05-25T14:00Z,United States of America v Canada,ICC Men's Cricket World Cup League 2,19439,20250525
+1448343,odi,2025-05-29T12:00Z,England v West Indies,West Indies tour of England 2025,22845,20250529
+1448344,odi,2025-06-01T10:00Z,England v West Indies,West Indies tour of England 2025,22845,20250601
+1448345,odi,2025-06-03T12:00Z,England v West Indies,West Indies tour of England 2025,22845,20250603
+1449769,test,2025-06-11T09:30Z,Australia v South Africa,ICC World Test Championship,19430,20250611
+1485503,test,2025-06-17T04:30Z,Sri Lanka v Bangladesh,Bangladesh tour of Sri Lanka 2025,23371,20250617
+1448349,test,2025-06-20T10:00Z,England v India,India tour of England 2025,22802,20250620
+1472517,test,2025-06-25T14:00Z,West Indies v Australia,Australia tour of West Indies 2025,23152,20250625
+1485504,test,2025-06-25T04:30Z,Sri Lanka v Bangladesh,Bangladesh tour of Sri Lanka 2025,23371,20250625
+1478863,test,2025-06-28T08:00Z,Zimbabwe v South Africa,South Africa tour of Zimbabwe 2025,23252,20250628
+1448350,test,2025-07-02T10:00Z,England v India,India tour of England 2025,22802,20250702
+1485505,odi,2025-07-02T09:00Z,Sri Lanka v Bangladesh,Bangladesh tour of Sri Lanka 2025,23371,20250702
+1472518,test,2025-07-03T14:00Z,West Indies v Australia,,23152,20250703
+1485506,odi,2025-07-05T09:00Z,Sri Lanka v Bangladesh,Bangladesh tour of Sri Lanka 2025,23371,20250705
+1478864,test,2025-07-06T08:00Z,Zimbabwe v South Africa,South Africa tour of Zimbabwe 2025,23252,20250706
+1485507,odi,2025-07-08T09:00Z,Sri Lanka v Bangladesh,Bangladesh tour of Sri Lanka 2025,23371,20250708
+1448351,test,2025-07-10T10:00Z,England v India,India tour of England 2025,22802,20250710
+1472519,test,2025-07-12T18:30Z,West Indies v Australia,Australia tour of West Indies 2025,23152,20250712
+1448352,test,2025-07-23T10:00Z,England v India,India tour of England 2025,22802,20250723
+1478872,test,2025-07-30T08:00Z,Zimbabwe v New Zealand,New Zealand tour of Zimbabwe 2025,23250,20250730
+1448353,test,2025-07-31T10:00Z,England v India,India tour of England 2025,22802,20250731
+1478873,test,2025-08-07T08:00Z,Zimbabwe v New Zealand,New Zealand tour of Zimbabwe 2025,23250,20250807
+1472528,odi,2025-08-08T18:00Z,West Indies v Pakistan,Pakistan tour of United States of America and West Indies 2025,23149,20250808
+1472529,odi,2025-08-10T13:30Z,West Indies v Pakistan,Pakistan tour of United States of America and West Indies 2025,23149,20250810
+1472530,odi,2025-08-12T13:30Z,West Indies v Pakistan,Pakistan tour of United States of America and West Indies 2025,23149,20250812
+1478902,odi,2025-08-22T04:30Z,Australia v South Africa,South Africa tour of Australia 2025,23268,20250822
+1478903,odi,2025-08-24T04:30Z,Australia v South Africa,South Africa tour of Australia 2025,23268,20250824
+1492821,odi,2025-08-29T07:30Z,Zimbabwe v Sri Lanka,Sri Lanka tour of Zimbabwe 2025,23740,20250829
+1498182,odi,2025-08-29T15:00Z,Namibia v Scotland,ICC Men's Cricket World Cup League 2,19439,20250829
+1492822,odi,2025-08-31T07:30Z,Zimbabwe v Sri Lanka,Sri Lanka tour of Zimbabwe 2025,23740,20250831
+1498183,odi,2025-08-31T15:00Z,Canada v Scotland,ICC Men's Cricket World Cup League 2,19439,20250831
+1448354,odi,2025-09-02T12:00Z,England v South Africa,South Africa tour of England 2025,22837,20250902
+1498184,odi,2025-09-02T15:00Z,Canada v Namibia,ICC Men's Cricket World Cup League 2,19439,20250902
+1448355,odi,2025-09-04T12:00Z,England v South Africa,South Africa tour of England 2025,22837,20250904
+1498185,odi,2025-09-04T15:00Z,Namibia v Scotland,ICC Men's Cricket World Cup League 2,19439,20250904
+1498186,odi,2025-09-06T15:00Z,Canada v Scotland,ICC Men's Cricket World Cup League 2,19439,20250906
+1479569,test,2025-10-02T04:00Z,India v West Indies,West Indies tour of India 2025/26,23279,20251002
+1479570,test,2025-10-10T04:00Z,India v West Indies,West Indies tour of India 2025/26,23279,20251010
+1501893,test,2025-10-12T05:00Z,Pakistan v South Africa,South Africa tour of Pakistan 2025/26,23908,20251012
+1505122,odi,2025-10-18T07:30Z,Bangladesh v West Indies,West Indies tour of Bangladesh 2025/26,23957,20251018
+1478904,odi,2025-10-19T03:30Z,Australia v India,India tour of Australia 2025/26,23265,20251019
+1501894,test,2025-10-20T05:00Z,Pakistan v South Africa,South Africa tour of Pakistan 2025/26,23908,20251020
+1505259,test,2025-10-20T08:00Z,Zimbabwe v Afghanistan,Afghanistan tour of Zimbabwe 2025/26,23962,20251020
+1505123,odi,2025-10-21T07:30Z,Bangladesh v West Indies,West Indies tour of Bangladesh 2025/26,23957,20251021
+1478906,odi,2025-10-25T03:30Z,Australia v India,India tour of Australia 2025/26,23265,20251025
+1491721,odi,2025-10-29T01:00Z,New Zealand v England,,23730,20251029
+1491722,odi,2025-11-01T01:00Z,New Zealand v England,England tour of New Zealand 2025/26,23730,20251101
+1507887,odi,2025-11-01T05:30Z,Nepal v United States of America,ICC Men's Cricket World Cup League 2,19439,20251101
+1501898,odi,2025-11-04T10:00Z,Pakistan v South Africa,South Africa tour of Pakistan 2025/26,23908,20251104
+1507889,odi,2025-11-05T05:30Z,United Arab Emirates v Nepal,ICC Men's Cricket World Cup League 2,19439,20251105
+1501899,odi,2025-11-06T10:00Z,Pakistan v South Africa,South Africa tour of Pakistan 2025/26,23908,20251106
+1501900,odi,2025-11-08T10:00Z,Pakistan v South Africa,South Africa tour of Pakistan 2025/26,23908,20251108
+1502167,odi,2025-11-11T09:30Z,Pakistan v Sri Lanka,Sri Lanka tour of Pakistan 2025/26,23911,20251111
+1506012,test,2025-11-11T03:30Z,Bangladesh v Ireland,Ireland tour of Bangladesh 2025/26,23966,20251111
+1479571,test,2025-11-14T04:00Z,India v South Africa,South Africa tour of India 2025/26,23277,20251114
+1502168,odi,2025-11-14T09:30Z,Pakistan v Sri Lanka,Sri Lanka tour of Pakistan 2025/26,23911,20251114
+1491728,odi,2025-11-16T01:00Z,New Zealand v West Indies,West Indies tour of New Zealand 2025/26,23727,20251116
+1502169,odi,2025-11-16T09:30Z,Pakistan v Sri Lanka,Sri Lanka tour of Pakistan 2025/26,23911,20251116
+1491729,odi,2025-11-19T01:00Z,New Zealand v West Indies,West Indies tour of New Zealand 2025/26,23727,20251119
+1506013,test,2025-11-19T03:30Z,Bangladesh v Ireland,Ireland tour of Bangladesh 2025/26,23966,20251119
+1455611,test,2025-11-21T02:20Z,Australia v England,England tour of Australia 2025/26,22976,20251121
+1479572,test,2025-11-22T03:30Z,India v South Africa,South Africa tour of India 2025/26,23277,20251122
+1491730,odi,2025-11-22T01:00Z,New Zealand v West Indies,West Indies tour of New Zealand 2025/26,23727,20251122
+1479573,odi,2025-11-30T08:00Z,India v South Africa,South Africa tour of India 2025/26,23277,20251130
+1491732,test,2025-12-01T22:00Z,New Zealand v West Indies,,23727,20251202
+1479574,odi,2025-12-03T08:00Z,India v South Africa,South Africa tour of India 2025/26,23277,20251203
+1455612,test,2025-12-04T04:00Z,Australia v England,England tour of Australia 2025/26,22976,20251204
+1479575,odi,2025-12-06T08:00Z,India v South Africa,South Africa tour of India 2025/26,23277,20251206
+1491733,test,2025-12-09T22:00Z,New Zealand v West Indies,West Indies tour of New Zealand 2025/26,23727,20251210
+1455613,test,2025-12-16T23:30Z,Australia v England,England tour of Australia 2025/26,22976,20251217
+1491734,test,2025-12-17T22:00Z,New Zealand v West Indies,West Indies tour of New Zealand 2025/26,23727,20251218
+1455614,test,2025-12-25T23:30Z,Australia v England,England tour of Australia 2025/26,22976,20251226
+1455615,test,2026-01-03T23:30Z,Australia v England,England tour of Australia 2025/26,22976,20260104
+1490231,odi,2026-01-11T08:00Z,India v New Zealand,New Zealand tour of India 2025/26,23694,20260111
+1490232,odi,2026-01-14T08:00Z,India v New Zealand,New Zealand tour of India 2025/26,23694,20260114
+1490233,odi,2026-01-18T08:00Z,India v New Zealand,New Zealand tour of India 2025/26,23694,20260118
+1507716,odi,2026-01-22T09:00Z,Sri Lanka v England,England tour of Sri Lanka 2025/26,23988,20260122
+1507717,odi,2026-01-24T09:00Z,Sri Lanka v England,England tour of Sri Lanka 2025/26,23988,20260124
+1507718,odi,2026-01-27T09:00Z,Sri Lanka v England,,23988,20260127
+1525652,odi,2026-03-11T08:15Z,Bangladesh v Pakistan,Pakistan tour of Bangladesh 2025/26,24209,20260311
+1525653,odi,2026-03-13T08:15Z,Bangladesh v Pakistan,Pakistan tour of Bangladesh 2025/26,24209,20260313
+1525654,odi,2026-03-15T08:15Z,Bangladesh v Pakistan,Pakistan tour of Bangladesh 2025/26,24209,20260315
+1528272,odi,2026-04-17T05:00Z,Bangladesh v New Zealand,New Zealand tour of Bangladesh 2026,24246,20260417
+1528273,odi,2026-04-20T05:00Z,Bangladesh v New Zealand,New Zealand tour of Bangladesh 2026,24246,20260420
+1528274,odi,2026-04-23T05:00Z,Bangladesh v New Zealand,New Zealand tour of Bangladesh 2026,24246,20260423
+1532486,test,2026-05-08T04:00Z,Bangladesh v Pakistan,Pakistan tour of Bangladesh 2026,24326,20260508
+1531704,odi,2026-05-16T03:45Z,Nepal v United States of America,ICC Men's Cricket World Cup League 2,19439,20260516
+1532487,test,2026-05-16T04:00Z,Bangladesh v Pakistan,Pakistan tour of Bangladesh 2026,24326,20260516
+1528547,test,2026-05-27T10:00Z,Ireland v New Zealand,New Zealand tour of Ireland 2026,24261,20260527
+1535645,odi,2026-05-30T11:30Z,Pakistan v Australia,Australia tour of Pakistan 2026,24379,20260530
+1535646,odi,2026-06-02T11:30Z,Pakistan v Australia,Australia tour of Pakistan 2026,24379,20260602
+1538304,odi,2026-06-03T14:30Z,West Indies v Sri Lanka,Sri Lanka tour of West Indies 2026,24423,20260603
+1496571,test,2026-06-04T10:00Z,England v New Zealand,,23813,20260604
+1535647,odi,2026-06-04T11:30Z,Pakistan v Australia,Australia tour of Pakistan 2026,24379,20260604
+1532480,odi,2026-06-09T05:00Z,Bangladesh v Australia,Australia tour of Bangladesh 2026,24324,20260609
+1532481,odi,2026-06-11T05:00Z,Bangladesh v Australia,Australia tour of Bangladesh 2026,24324,20260611
+1532482,odi,2026-06-14T05:00Z,Bangladesh v Australia,Australia tour of Bangladesh 2026,24324,20260614
+1538429,odi,2026-06-14T15:00Z,Netherlands v United States of America,,19439,20260614
+1496572,test,2026-06-17T10:00Z,England v New Zealand,New Zealand tour of England 2026,23813,20260617
+1527152,odi,2026-06-17T08:00Z,India v Afghanistan,Afghanistan tour of India 2026,24227,20260617
+1496573,test,2026-06-25T10:00Z,England v New Zealand,New Zealand tour of England 2026,23813,20260625
+1538311,test,2026-06-25T14:00Z,West Indies v Sri Lanka,Sri Lanka tour of West Indies 2026,24423,20260625
+1538297,test,2026-06-28T07:30Z,Zimbabwe v Bangladesh,Bangladesh tour of Zimbabwe 2026,24420,20260628
+1538312,test,2026-07-03T14:00Z,West Indies v Sri Lanka,Sri Lanka tour of West Indies 2026,24423,20260703
+1538298,odi,2026-07-06T07:30Z,Zimbabwe v Bangladesh,Bangladesh tour of Zimbabwe 2026,24420,20260706
+1538299,odi,2026-07-09T07:30Z,Zimbabwe v Bangladesh,Bangladesh tour of Zimbabwe 2026,24420,20260709
+1538300,odi,2026-07-11T07:30Z,Zimbabwe v Bangladesh,Bangladesh tour of Zimbabwe 2026,24420,20260711
+1538624,odi,2026-07-11T18:30Z,West Indies v New Zealand,New Zealand tour of West Indies 2026,24438,20260711
+1538625,odi,2026-07-13T18:30Z,West Indies v New Zealand,New Zealand tour of West Indies 2026,24438,20260713
+1496579,odi,2026-07-14T10:00Z,England v India,India tour of England 2026,23810,20260714
+1496580,odi,2026-07-16T12:00Z,England v India,India tour of England 2026,23810,20260716
+1538626,odi,2026-07-16T18:30Z,West Indies v New Zealand,New Zealand tour of West Indies 2026,24438,20260716
+1496581,odi,2026-07-19T10:00Z,England v India,India tour of England 2026,23810,20260719
+1538627,odi,2026-07-19T14:00Z,West Indies v New Zealand,New Zealand tour of West Indies 2026,24438,20260719
+1538628,odi,2026-07-21T18:30Z,West Indies v New Zealand,New Zealand tour of West Indies 2026,24438,20260721
+1544124,odi,2026-07-21T09:00Z,Namibia v Nepal,ICC Men's Cricket World Cup League 2,19439,20260721
+1538630,test,2026-07-25T14:00Z,West Indies v Pakistan,Pakistan tour of West Indies 2026,24436,20260725
+1544126,odi,2026-07-25T09:00Z,Netherlands v Namibia,ICC Men's Cricket World Cup League 2,19439,20260725
+1538631,test,2026-08-02T14:00Z,West Indies v Pakistan,Pakistan tour of West Indies 2026,24436,20260802
+1527273,test,2026-08-13T00:30Z,Australia v Bangladesh,Bangladesh tour of Australia 2026,24231,20260813
+1546003,odi,2026-08-13T10:00Z,Scotland v Canada,ICC Men's Cricket World Cup League 2,19439,20260813
+1528554,odi,2026-08-15T09:45Z,Ireland v Afghanistan,Afghanistan tour of Ireland 2026,24263,20260815
+1544001,test,2026-08-15T04:30Z,Sri Lanka v India,India tour of Sri Lanka 2026,24567,20260815
+1496582,test,2026-08-19T10:00Z,England v Pakistan,Pakistan tour of England 2026,23806,20260819
+1527274,test,2026-08-22T00:00Z,Australia v Bangladesh,Bangladesh tour of Australia 2026,24231,20260822
+1544002,test,2026-08-23T04:30Z,Sri Lanka v India,India tour of Sri Lanka 2026,24567,20260823
+1496583,test,2026-08-27T10:00Z,England v Pakistan,Pakistan tour of England 2026,23806,20260827
+1496584,test,2026-09-09T10:00Z,England v Pakistan,Pakistan tour of England 2026,23806,20260909
+1549531,odi,2026-09-09T07:30Z,Namibia v South Africa,South Africa tour of Namibia 2026,24670,20260909
+1530203,odi,2026-09-15T07:30Z,Zimbabwe v Australia,Australia tour of Zimbabwe 2026,24303,20260915
+1530204,odi,2026-09-18T07:30Z,Zimbabwe v Australia,Australia tour of Zimbabwe 2026,24303,20260918
+1530205,odi,2026-09-20T07:30Z,Zimbabwe v Australia,Australia tour of Zimbabwe 2026,24303,20260920
+1496588,odi,2026-09-22T11:30Z,England v Sri Lanka,Sri Lanka tour of England 2026,23802,20260922
+1496589,odi,2026-09-24T11:30Z,England v Sri Lanka,Sri Lanka tour of England 2026,23802,20260924
+1525655,odi,2026-09-24T08:00Z,South Africa v Australia,Australia tour of South Africa 2026/27,24203,20260924
+1496590,odi,2026-09-27T09:30Z,England v Sri Lanka,Sri Lanka tour of England 2026,23802,20260927
+1525656,odi,2026-09-27T08:00Z,South Africa v Australia,Australia tour of South Africa 2026/27,24203,20260927
+1529227,odi,2026-09-27T08:30Z,India v West Indies,West Indies tour of India 2026/27,24289,20260927
+1525657,odi,2026-09-30T11:30Z,South Africa v Australia,Australia tour of South Africa 2026/27,24203,20260930
+1529228,odi,2026-09-30T08:30Z,India v West Indies,West Indies tour of India 2026/27,24289,20260930
+1529229,odi,2026-10-03T08:30Z,India v West Indies,West Indies tour of India 2026/27,24289,20261003
+1554409,odi,2026-10-03T15:00Z,Namibia v United Arab Emirates,ICC Men's Cricket World Cup League 2,19439,20261003
+1525659,test,2026-10-09T07:30Z,South Africa v Australia,Australia tour of South Africa 2026/27,24203,20261009
+1554412,odi,2026-10-09T15:00Z,Namibia v United Arab Emirates,ICC Men's Cricket World Cup League 2,19439,20261009
+1554415,odi,2026-10-09T06:00Z,Oman v Canada,ICC Men's Cricket World Cup League 2,19439,20261009
+1555116,test,2026-10-09T06:00Z,Afghanistan v Bangladesh,Bangladesh tour of United Arab Emirates 2026/27,24801,20261009
+1554419,odi,2026-10-17T06:00Z,Canada v Nepal,ICC Men's Cricket World Cup League 2,19439,20261017
+1555117,odi,2026-10-17T11:30Z,Bangladesh v Zimbabwe,United Arab Emirates Tri-Nation Series,10931,20261017
+1525660,test,2026-10-18T08:00Z,South Africa v Australia,Australia tour of South Africa 2026/27,24203,20261018
+1550713,odi,2026-10-18T08:00Z,Pakistan v Sri Lanka,Pakistan ODI Tri-Series,1550706,20261018
+1550714,odi,2026-10-20T08:00Z,Pakistan v England,Pakistan ODI Tri-Series,1550706,20261020
+1550715,odi,2026-10-22T08:00Z,England v Sri Lanka,Pakistan ODI Tri-Series,1550706,20261022
+1558231,odi,2026-10-22T07:30Z,Namibia v Ireland,Ireland tour of Namibia 2026/27,24830,20261022
+1550716,odi,2026-10-25T08:00Z,Pakistan v England,Pakistan ODI Tri-Series,1550706,20261025
+1559563,odi,2026-10-25T05:30Z,United Arab Emirates v Netherlands,ICC Men's Cricket World Cup League 2,19439,20261025
+1525661,test,2026-10-27T08:30Z,South Africa v Australia,Australia tour of South Africa 2026/27,24203,20261027
+1550717,odi,2026-10-27T08:00Z,Pakistan v Sri Lanka,Pakistan ODI Tri-Series,1550706,20261027
+1558233,odi,2026-10-27T07:30Z,Namibia v Ireland,Ireland tour of Namibia 2026/27,24830,20261027
+1559564,odi,2026-10-27T05:30Z,Netherlands v Oman,ICC Men's Cricket World Cup League 2,19439,20261027
+1553295,test,2026-10-28T04:00Z,Bangladesh v West Indies,West Indies tour of Bangladesh 2026/27,24756,20261028
+1550718,odi,2026-10-29T08:00Z,England v Sri Lanka,Pakistan ODI Tri-Series,1550706,20261029
+1559565,odi,2026-10-29T05:30Z,United Arab Emirates v Oman,ICC Men's Cricket World Cup League 2,19439,20261029
+1550719,odi,2026-10-31T08:00Z,Pakistan v Sri Lanka,Pakistan ODI Tri-Series,1550706,20261031
+1559566,odi,2026-10-31T05:30Z,United Arab Emirates v Netherlands,ICC Men's Cricket World Cup League 2,19439,20261031
+1539437,odi,2026-11-04T02:00Z,New Zealand v India,India tour of New Zealand 2026/27,24469,20261104
+1559568,odi,2026-11-04T05:30Z,United Arab Emirates v Oman,ICC Men's Cricket World Cup League 2,19439,20261104
+1553296,test,2026-11-05T04:00Z,Bangladesh v West Indies,West Indies tour of Bangladesh 2026/27,24756,20261105
+1555123,test,2026-11-05T06:00Z,Afghanistan v Zimbabwe,Zimbabwe tour of United Arab Emirates 2026/27,24799,20261105
+1539438,odi,2026-11-07T02:00Z,New Zealand v India,India tour of New Zealand 2026/27,24469,20261107
+1550711,test,2026-11-09T04:30Z,Pakistan v Sri Lanka,Sri Lanka tour of Pakistan 2026/27,24707,20261109
+1528703,odi,2026-11-13T03:30Z,Australia v England,England tour of Australia 2026/27,24273,20261113
+1539440,odi,2026-11-13T02:00Z,New Zealand v India,India tour of New Zealand 2026/27,24469,20261113
+1555124,test,2026-11-13T06:00Z,Afghanistan v Zimbabwe,Zimbabwe tour of United Arab Emirates 2026/27,24799,20261113
+1525662,test,2026-11-15T08:00Z,South Africa v Bangladesh,Bangladesh tour of South Africa 2026/27,24484,20261115
+1528704,odi,2026-11-15T03:30Z,Australia v England,England tour of Australia 2026/27,24273,20261115
+1539441,odi,2026-11-15T02:00Z,New Zealand v India,India tour of New Zealand 2026/27,24469,20261115
+1550712,test,2026-11-17T04:30Z,Pakistan v Sri Lanka,Sri Lanka tour of Pakistan 2026/27,24707,20261117
+1528705,odi,2026-11-18T03:30Z,Australia v England,England tour of Australia 2026/27,24273,20261118
+1539442,test,2026-11-18T22:00Z,New Zealand v India,India tour of New Zealand 2026/27,24469,20261119
+1525663,test,2026-11-23T08:00Z,South Africa v Bangladesh,Bangladesh tour of South Africa 2026/27,24484,20261123
+1539443,test,2026-11-26T22:00Z,New Zealand v India,India tour of New Zealand 2026/27,24469,20261127
+1525664,odi,2026-12-01T08:00Z,South Africa v Bangladesh,Bangladesh tour of South Africa 2026/27,24484,20261201
+1525665,odi,2026-12-04T11:30Z,South Africa v Bangladesh,Bangladesh tour of South Africa 2026/27,24484,20261204
+1561100,odi,2026-12-04T03:15Z,Nepal v Italy,ICC Cricket World Cup Qualifier Play-off,21320,20261204
+1561101,odi,2026-12-04T03:15Z,Namibia v Uganda,ICC Cricket World Cup Qualifier Play-off,21320,20261204
+1525666,odi,2026-12-07T11:30Z,South Africa v Bangladesh,Bangladesh tour of South Africa 2026/27,24484,20261207
+1561106,odi,2026-12-07T03:15Z,Jersey v Kuwait,ICC Cricket World Cup Qualifier Play-off,21320,20261207
+1561107,odi,2026-12-07T03:15Z,Canada v United Arab Emirates,ICC Cricket World Cup Qualifier Play-off,21320,20261207
+1528711,test,2026-12-09T02:20Z,Australia v New Zealand,New Zealand tour of Australia 2026/27,24270,20261209
+1561108,odi,2026-12-09T03:15Z,Canada v Italy,ICC Cricket World Cup Qualifier Play-off,21320,20261209
+1561109,odi,2026-12-09T03:15Z,Jersey v Uganda,ICC Cricket World Cup Qualifier Play-off,21320,20261209
+1529235,odi,2026-12-13T08:30Z,India v Sri Lanka,Sri Lanka tour of India 2026/27,24286,20261213
+1561114,odi,2026-12-13T03:15Z,Kuwait v Uganda,ICC Cricket World Cup Qualifier Play-off,21320,20261213
+1561115,odi,2026-12-13T03:15Z,Italy v United Arab Emirates,ICC Cricket World Cup Qualifier Play-off,21320,20261213
+1529236,odi,2026-12-16T08:30Z,India v Sri Lanka,Sri Lanka tour of India 2026/27,24286,20261216
+1525671,test,2026-12-17T08:00Z,South Africa v England,England tour of South Africa 2026/27,24198,20261219
+1528712,test,2026-12-17T00:30Z,Australia v New Zealand,New Zealand tour of Australia 2026/27,24270,20261219
+1529237,odi,2026-12-19T08:30Z,India v Sri Lanka,Sri Lanka tour of India 2026/27,24286,20261219
