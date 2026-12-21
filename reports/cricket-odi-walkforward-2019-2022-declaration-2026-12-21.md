@@ -82,3 +82,9 @@ purpose. The XIs, batting orders and overs bowled are the real ones.
 * Results of 2019 to 2022 ODIs, through the first run's Elo, which was tuned on 2008 to 2022.
 * The number of ODIs in each fold.
 * No fold before 2023 has been fitted for ODIs, and no walk-forward forecast of these matches exists.
+
+## Clarification, December 21, 23:43 UTC
+
+Written while the first fold was being fitted; nothing had been forecast. R4 resamples matches, as in the first run; R1,
+R2b, R2d and R5 are about first innings and resample whole series. The scoring code is
+`models/intl/backtest/odi_early.py`, committed with this note.
