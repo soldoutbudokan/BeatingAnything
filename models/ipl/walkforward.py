@@ -10,12 +10,11 @@ at its two information states (pre_news, post_toss). A results-only Elo is carri
     python -m models.ipl.walkforward forecast 2023 2024 2025 2026 (simulations; one process per season is fine)
     python -m models.ipl.walkforward table                        (data/backtest/ipl/forecasts.csv, with Elo)
 
-The same three commands with 2015 ... 2022 make the earlier block, eleven a side, in forecasts_2015_2022.csv. The shock
-build sizes the match and innings shocks on the other seasons' held-out innings:
+The same three commands with 2015 ... 2022 make the earlier block, eleven a side, in forecasts_2015_2022.csv. The process as
+repaired on December 22, 2026, without and with the season's corrections (models/ipl/form.py):
 
-    python -m models.ipl.walkforward spread 2015 ... 2026         (how far each season's innings landed from its fold)
-    python -m models.ipl.walkforward shock 2015 ... 2026          (forecasts with those sizes; one process per season is fine)
-    python -m models.ipl.walkforward shock                        (all twelve seasons into forecasts_shock.csv)
+    python -m models.ipl.walkforward repaired 2015 ... 2026       (simulations; one process per season is fine)
+    python -m models.ipl.walkforward repaired                     (all twelve seasons into forecasts_repaired.csv)
 
 What is and is not walk-forward is set out in reports/cricket-ipl-walkforward-declaration-2026-12-21.md and
 reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md. Scoring against prices is
@@ -41,9 +40,7 @@ MAIN_FROM = 2023            # the first block's seasons; an earlier block has it
 EXTRAS_SEASONS = 3          # extras tables: this many IPL seasons before the forecast season
 SHOCK_SEASONS = 4           # match shock: residuals of this many IPL seasons before it
 MAXITER = 800
-SIMS_LONG = 20000           # simulations a match for the earlier block and both sides of the shock comparison, where
-                            # the noise of 4,000 would be as large as the change being measured
-HELD_OUT = tuple(range(2015, 2027))   # the seasons whose held-out innings size the shocks: all of them, always
+SIMS_LONG = 20000           # simulations a match for the first build of the earlier block, as declared
 ELO_START, ELO_BASE = 2008, 1500.0
 ELO_GRID = dict(K=(8, 12, 16, 20, 24, 32), carry=(0.5, 0.7, 0.85, 1.0))
 ELO_TUNE_FROM = 2012        # Elo settings are picked on seasons from here to the one before the first scored season
@@ -180,67 +177,18 @@ def write_params(year, f=None, styles=None):
     return info
 
 
-# %% shocks sized on held-out innings
-def held_out_spread(year, f=None, styles=None):
-    """How far season `year`'s innings landed from its fold's expectation given who batted and bowled, by the recipe
-    of ratings.estimate_match_shock: the covariance of a match's two innings and each innings' spread beyond that and
-    ball-by-ball noise, in squared runs a delivery. The season is played in the environment of the one before, and the
-    mean miss of its first innings and of its second innings is taken out. Matches without a result are left out: rain
-    ended two chases after an over. Reads the season's scores, not who won."""
-    from models.ipl.ratings import Model, estimate_match_shock, extras_dists, folded_players, last_played
-    from models.ipl.tune import map_env
-    M = Model(model_path(year))
-    if f is None:
-        f = pd.read_parquet(PROC / "frame.parquet")
-        f = f[~f["reduced"]].reset_index(drop=True)
-    if styles is None:
-        styles = pd.read_parquet(PROC / "styles.parquet")
-    cut = pd.Timestamp(M.m["cutoff"])
-    train = f[f["date"] < cut].reset_index(drop=True)
-    m = ipl_matches()
-    played = set(m.loc[m["result"].isin(["win", "tie"]), "match_id"].astype(str))
-    own = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == year) & f["match_id"].astype(str).isin(played)].reset_index(drop=True)
-    cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
-    BAT, BOWL, _, _ = folded_players(M, cov, styles, last_top=last_played(train), ref_date=cut, proj_date=f"{year}-04-15")
-    _, exs = extras_dists(train, since=f"{year - EXTRAS_SEASONS}-01-01")
-    way = json.loads(params_path(year).read_text())["match_shock"]["dir"]
-    s = estimate_match_shock(M, map_env(train, own), cov, BAT, BOWL, exs, since=f"{year}-01-01", direction=way)
-    unit = json.loads((PROC / f"wf_fold_{year}.json").read_text())["shock_runs_per_unit"]   # from before the cut-off
-    out = dict(year=year, matches=s["n_matches"], cov=s["residual_cov"], excess=float(np.mean(s["innings_excess_var"])),
-               fold_runs_per_unit=unit)
-    (PROC / f"wf_spread_{year}.json").write_text(json.dumps(out, indent=1))
-    return out
-
-
-def held_out_shock(year, spreads):
-    """Match and innings shock sizes for fold `year` from the other seasons' held-out innings (spreads: rows of
-    held_out_spread), averaged by matches and put in the fold's own units. Its own season is left out. Every season of
-    HELD_OUT must be there: sizes from a part of them are other sizes."""
-    if sorted(s["year"] for s in spreads) != list(HELD_OUT):
-        raise ValueError(f"the shock sizes need every season from {HELD_OUT[0]} to {HELD_OUT[-1]}, once each")
-    rest = [s for s in spreads if s["year"] != year]
-    own = next(s for s in spreads if s["year"] == year)
-    w = np.array([s["matches"] for s in rest], float)
-    cov, exc = (float(np.average([s[k] for s in rest], weights=w)) for k in ("cov", "excess"))
-    return dict(sd=float(np.sqrt(max(cov, 0.0)) / own["fold_runs_per_unit"]),
-                innings_sd=float(np.sqrt(max(exc, 0.0)) / own["fold_runs_per_unit"]), seasons=sorted(s["year"] for s in rest))
-
-
 # %% forecasts
-def forecast_season(year, n=None, verbose=True, shock=None, suffix="", corrected=False):
+def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
     """Both information states for every full-length IPL match of `year` with a result, from the fold's parameters. Same loop
     and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates. n: simulations a match (default:
-    4,000 from 2023, as declared for the first block, and SIMS_LONG before). shock: {sd, innings_sd} to play with in place
-    of the fold's own (the direction stays). corrected: put back, before each match, what the ratings have missed so far
-    (models/ipl/form.py). Saved as process_<year><suffix>.parquet with n and the sizes in each row."""
+    4,000 from 2023, as declared for the first block, and SIMS_LONG before). corrected: put back, before each match, what the
+    ratings have missed so far (models/ipl/form.py). Saved as process_<year><suffix>.parquet."""
     from models.ipl import form, process
     from models.ipl.sim import Params
     H = process.History()
     H.cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
     n = n or (process.N_SIMS if year >= MAIN_FROM else SIMS_LONG)
     P = Params.load(params_path(year))
-    if shock is not None:
-        P.shock_sd, P.shock_inn_sd = float(shock["sd"]), float(shock["innings_sd"])
     F, unit = (form.load(year), form.unit_of(year)) if corrected else (None, None)
     ms = H.m[(H.m["year"] == year) & (H.m["result"].isin(["win", "tie"])) & (~H.m["reduced"])]
     rows = []
@@ -253,8 +201,7 @@ def forecast_season(year, n=None, verbose=True, shock=None, suffix="", corrected
             rows.append(dict(match_id=r.match_id, date=r.date, year=year, team1=r.team1, team2=r.team2, venue=r.venue,
                              state=state, result=r.result, team1_won=0.5 if not r.winner else float(r.winner == r.team1),
                              team1_bat_first=float(H.bat_first.get(r.match_id) == r.team1),
-                             t1_actual=float(H.t1.get(r.match_id, np.nan)), sims=n, shock_sd=float(P.shock_sd),
-                             shock_innings_sd=float(P.shock_inn_sd), **fc))
+                             t1_actual=float(H.t1.get(r.match_id, np.nan)), sims=n, **fc))
         if verbose and k % 20 == 0:
             print(f"forecast {year}{suffix}: {k + 1}/{len(ms)}", flush=True)
     out = pd.DataFrame(rows)
@@ -262,25 +209,6 @@ def forecast_season(year, n=None, verbose=True, shock=None, suffix="", corrected
     out.to_parquet(path.with_suffix(f".{os.getpid()}.tmp"), index=False)
     os.replace(path.with_suffix(f".{os.getpid()}.tmp"), path)
     return out
-
-
-def forecast_is_current(year, suffix, sizes, n=SIMS_LONG):
-    """True if process_<year><suffix>.parquet was simulated n times a match with these shock sizes."""
-    path = PROC / f"process_{year}{suffix}.parquet"
-    if not path.exists():
-        return False
-    d = pd.read_parquet(path)
-    return ("sims" in d and bool((d["sims"] == n).all()) and np.allclose(d["shock_sd"], sizes["sd"], rtol=0, atol=1e-9)
-            and np.allclose(d["shock_innings_sd"], sizes["innings_sd"], rtol=0, atol=1e-9))
-
-
-def shock_pair(year, sizes):
-    """Suffixes of the two forecasts X4 compares, both simulated SIMS_LONG times: the fold's own shocks and the held-out
-    ones. `sizes` is held_out_shock's answer."""
-    own = json.loads(params_path(year).read_text())["match_shock"]
-    own = dict(sd=own["sd"], innings_sd=own["innings_sd"])
-    base = "" if forecast_is_current(year, "", own) else "_long"          # the first block has 4,000 a match in its own file
-    return {base: own, "_shock": sizes}
 
 
 # %% Elo
@@ -396,28 +324,6 @@ def repaired_table(years=tuple(range(2015, 2027))):
     return out
 
 
-def shock_table(sizes, spreads):
-    """forecasts_shock.csv: team1's chance with the held-out shocks (p_*) and with the fold's own (base_*), both simulated
-    SIMS_LONG times, for every season of HELD_OUT; and meta_shock.json, the sizes and the spreads behind them."""
-    rows = []
-    for y in HELD_OUT:
-        sides = []
-        for suffix, s in shock_pair(y, sizes[str(y)]).items():
-            if not forecast_is_current(y, suffix, s):
-                raise RuntimeError(f"process_{y}{suffix}.parquet is missing or was made with other sizes: run `shock {y}`")
-            d = pd.read_parquet(PROC / f"process_{y}{suffix}.parquet")
-            w = d[d["result"] == "win"].pivot(index=["year", "match_id"], columns="state", values="p_team1")
-            sides.append(w.rename(columns=lambda st: ("p_" if suffix == "_shock" else "base_") + st))
-        if not sides[0].index.equals(sides[1].index) or any(x.isna().any(axis=None) for x in sides):
-            raise RuntimeError(f"the two builds of {y} do not cover the same matches")
-        rows.append(pd.concat(sides, axis=1))
-    w = pd.concat(rows)[["p_pre_news", "p_post_toss", "base_pre_news", "base_post_toss"]].round(5).reset_index()
-    OUT.mkdir(parents=True, exist_ok=True)
-    w.to_csv(OUT / "forecasts_shock.csv", index=False)
-    (OUT / "meta_shock.json").write_text(json.dumps(dict(sims=SIMS_LONG, sizes=sizes, spread=spreads), indent=1))
-    return w
-
-
 # %% run
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -440,19 +346,6 @@ def main(argv=None):
         for y in years:
             d = forecast_season(y)
             print(y, d["match_id"].nunique(), "matches forecast,", int(d["sims"].iloc[0]), "simulations each", flush=True)
-    elif cmd == "spread":
-        for y in years:
-            print(held_out_spread(y), flush=True)
-    elif cmd == "shock":
-        spreads = [json.loads((PROC / f"wf_spread_{y}.json").read_text()) for y in HELD_OUT]
-        sizes = {str(y): held_out_shock(y, spreads) for y in HELD_OUT}
-        for y in years:
-            print(y, {k: round(v, 3) for k, v in sizes[str(y)].items() if k != "seasons"}, flush=True)
-            for suffix, s in shock_pair(y, sizes[str(y)]).items():
-                if not forecast_is_current(y, suffix, s):
-                    forecast_season(y, n=SIMS_LONG, shock=s, suffix=suffix)
-        if not years:
-            print(len(shock_table(sizes, spreads)), "matches")
     elif cmd == "table":
         out, cfg = table(years or None)
         print(cfg)
