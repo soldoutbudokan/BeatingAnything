@@ -186,6 +186,18 @@ def load(year, **kw):
     return Form(year, misses(year), cov(year), group_offsets([misses(y) for y in past], {y: cov(y) for y in past}), **kw)
 
 
+def applied(year, F=None):
+    """The season's deliveries (misses) with the correction each batter (`groups_bat`, `own`) and bowler (`groups_bowl`) and the
+    season (`level`) had on the morning of the match: what the corrections said against what happened."""
+    F = load(year) if F is None else F
+    out = []
+    for day, g in misses(year).groupby("date"):
+        bat, _, level = F.before(day)
+        gb, gw = F.group("bat", g["batter"]), F.group("bowl", g["bowler"])
+        out.append(g.assign(groups_bat=gb, groups_bowl=gw, own=np.array([bat(p) for p in g["batter"]]) - gb, level=level))
+    return pd.concat(out, ignore_index=True)
+
+
 # %% ratings with the corrections on
 class Adjusted(Params):
     """Simulator parameters with a batter's, a bowler's and the season's correction added along the scoring direction. unit:

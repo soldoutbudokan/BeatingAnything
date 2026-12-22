@@ -374,6 +374,28 @@ def table(years=None):
     return out, cfg
 
 
+def repaired_table(years=tuple(range(2015, 2027))):
+    """data/backtest/ipl/forecasts_repaired.csv: team1's chance in each state as first built (first_*), with the bowling plans and
+    the Impact Player repaired (plan_*) and with the season corrections too (p_*), beside Elo and the result, for every match of
+    the two first-build tables; and the first innings as forecast and as made."""
+    old = pd.concat([pd.read_csv(p, dtype={"match_id": str}) for p in (OUT / "forecasts_2015_2022.csv", FORECASTS)], ignore_index=True)
+    old = old[old["year"].isin(years)].rename(columns={"p_" + s: "first_" + s for s in STATES})
+    for kind, pre in (("plan", "plan_"), ("form", "p_")):
+        d = pd.concat([pd.read_parquet(PROC / f"process_{y}_{kind}.parquet") for y in years], ignore_index=True)
+        d["match_id"] = d["match_id"].astype(str)
+        w = d.pivot(index="match_id", columns="state", values="p_team1").rename(columns=lambda s: pre + s)
+        t = d[d["state"] == "post_toss"].set_index("match_id")["t1_mean"].rename("t1_" + kind)
+        old = old.merge(w.join(t).reset_index(), on="match_id", how="left")
+        if kind == "form":
+            old = old.merge(d[d["state"] == "post_toss"][["match_id", "t1_actual"]], on="match_id", how="left")
+    if old[["plan_pre_news", "p_post_toss"]].isna().any(axis=None):
+        raise RuntimeError("a match of the first build has no repaired forecast")
+    keep = ["match_id", "date", "year", "team1", "team2", "venue", "team1_won", "p_elo"]
+    out = old[keep + [a + s for a in ("first_", "plan_", "p_") for s in STATES] + ["t1_actual", "t1_plan", "t1_form"]]
+    out.sort_values(["date", "match_id"]).round(4).to_csv(OUT / "forecasts_repaired.csv", index=False)
+    return out
+
+
 def shock_table(sizes, spreads):
     """forecasts_shock.csv: team1's chance with the held-out shocks (p_*) and with the fold's own (base_*), both simulated
     SIMS_LONG times, for every season of HELD_OUT; and meta_shock.json, the sizes and the spreads behind them."""
@@ -436,6 +458,13 @@ def main(argv=None):
         print(cfg)
         print(out.groupby("year").size().to_string())
         print("left out, no projected lineup:", out.attrs["left_out"])
+    elif cmd == "repaired":
+        for y in years:
+            for kind in ("plan", "form"):
+                forecast_season(y, n=4000, suffix="_" + kind, corrected=kind == "form", verbose=False)
+                print(y, kind, "done", flush=True)
+        if not years:
+            print(len(repaired_table()), "matches")
     else:
         raise SystemExit(__doc__)
 

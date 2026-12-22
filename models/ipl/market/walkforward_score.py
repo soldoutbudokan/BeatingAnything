@@ -1,13 +1,13 @@
 """Score the IPL walk-forward (models/ipl/walkforward.py) against closing odds, captured prices and Elo.
 
     python -m models.ipl.market.walkforward_score ODDS_CSV [PRICES_CSV ...]
-    python -m models.ipl.market.walkforward_score ODDS_CSV --early      (2015 to 2022, and pooled with the first run)
+    python -m models.ipl.market.walkforward_score ODDS_CSV --repaired   (the repaired process on 2015 to 2022, closed until then)
 
 ODDS_CSV is the third-party OddsPortal closing-odds file read by models/ipl/market/closing_file.py. It stays
 outside the repository: only summary numbers are written (reports/cricket-ipl-walkforward-2026-12-21.json).
 PRICES_CSV adds a price table to the tracked one, such as data/processed/intl/betfair_archive/ipl.csv.gz. The tests
 and pass rules are in reports/cricket-ipl-walkforward-declaration-2026-12-21.md and, for the earlier seasons and the
-two fixes tried there, reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md.
+repaired process, reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md (second amendment).
 """
 # %% imports
 import json
@@ -21,10 +21,11 @@ from models.ipl.market import closing_file as cf
 
 FORECASTS = ROOT / "data" / "backtest" / "ipl" / "forecasts.csv"
 PRICES = ROOT / "data" / "markets" / "ipl" / "prices.csv.gz"
-EARLY = FORECASTS.with_name("forecasts_2015_2022.csv")
-SHOCK = FORECASTS.with_name("forecasts_shock.csv")
+REPAIRED = FORECASTS.with_name("forecasts_repaired.csv")
 RESULTS = ROOT / "reports" / "cricket-ipl-walkforward-2026-12-21.json"
-RESULTS_EARLY = ROOT / "reports" / "cricket-ipl-walkforward-2015-2022-2026-12-21.json"
+RESULTS_REPAIRED = ROOT / "reports" / "cricket-ipl-walkforward-2015-2022-2026-12-22.json"
+FIRST_RUN_FROM = 2023      # the first run's seasons: seen, and where the faults were found
+OLD_SHRINK, SHRINK = 0.203, 0.5   # declared: the slope of the first build and of the repaired process on the first run
 N_BOOT, SEED = 10000, 0
 STATES = ("pre_news", "post_toss")
 COIN = float(np.log(2))
@@ -202,70 +203,78 @@ def run(fc, odds, matches, prices):
     return out, d
 
 
-# %% the earlier seasons and the two fixes
+# %% the repaired process on the seasons kept closed
 def shrink(p, c):
     """The chance with its log odds multiplied by c: 1 leaves it, 0 makes it a half."""
     p = np.clip(np.asarray(p, float), 1e-3, 1 - 1e-3)
     return 1.0 / (1.0 + np.exp(-c * np.log(p / (1 - p))))
 
 
-def fit_shrink(d):
-    """One constant for both information states: the calibration slope of the two states' forecasts of d, stacked."""
-    y = np.concatenate([d["team1_won"].to_numpy(float)] * len(STATES))
-    p = np.clip(np.concatenate([d["p_" + s].to_numpy(float) for s in STATES]), 1e-3, 1 - 1e-3)
-    return float(slope_fit(np.where(y == 1, 1, -1) * np.log(p / (1 - p)))[0])
+def share_kept(d, cols, keep=None):
+    """How much of a correction to the ratings the deliveries bear out: the slope of runs beyond the forecast on the sum of
+    `cols`, both measured from their mean in the season, innings and phase, with a standard error by match. d: form.applied."""
+    d = d if keep is None else d[keep]
+    cell = [d["year"], d["innings"], d["phase"]]
+    x, r = d[cols].sum(axis=1), (d["runs_total"] - d["x"]).astype(float)
+    x, r = x - x.groupby(cell).transform("mean"), r - r.groupby(cell).transform("mean")
+    h = float((x * x).sum())
+    if h == 0:
+        return None
+    b = float((x * r).sum() / h)
+    se = float(np.sqrt(((x * (r - b * x)).groupby([d["year"], d["match_id"]]).sum() ** 2).sum()) / h)
+    return dict(deliveries=int(len(d)), slope=b, se=se, lo=b - 1.96 * se, hi=b + 1.96 * se, spread_per_120=float(120 * x.std()))
 
 
-def extension(new, first, shock, odds, matches):
-    """The declared tests of the second run. new: forecasts of 2015 to 2022; first: the first run's; shock: both blocks'
-    chances with shocks sized on held-out innings (p_*) and with the folds' own (base_*), simulated equally often."""
-    d = with_closing(pd.concat([new, first], ignore_index=True), odds, matches)
-    s = shock.assign(match_id=shock["match_id"].astype(str)).rename(columns={"p_pre_news": "shock_pre_news", "p_post_toss": "shock_post_toss"})
-    d = d.merge(s[["match_id"] + [a + b for a in ("shock_", "base_") for b in STATES]], on="match_id", how="left")
-    if d[["shock_post_toss", "base_post_toss"]].isna().any(axis=None) or len(s) != len(d):
-        raise ValueError("the shock comparison and the forecast tables do not hold the same matches")
-    y = d["team1_won"].to_numpy(float)
-    is_new = d["match_id"].isin(set(new["match_id"].astype(str))).to_numpy()
-    c = {"fitted on the first run": fit_shrink(d[~is_new]), "fitted on the new seasons": fit_shrink(d[is_new]),
-         "fitted on all": fit_shrink(d)}
-    for st in STATES:                      # each block is shrunk by the constant the other block gives
-        d["shrink_" + st] = np.where(is_new, shrink(d["p_" + st], c["fitted on the first run"]),
-                                     shrink(d["p_" + st], c["fitted on the new seasons"]))
-    ll = {k: np.where(d[k].notna(), log_loss(d[k].fillna(0.5), y), np.nan) for k in d.columns if k.startswith(("p_", "shrink_", "shock_", "base_"))}
-    ll["coin"] = np.full(len(d), COIN)
+def repaired(d, balls, odds, matches):
+    """The declared tests of the second amendment. d: forecasts_repaired.csv; balls: form.applied of every season."""
+    d = with_closing(d, odds, matches)
+    y, is_new = d["team1_won"].to_numpy(float), (d["year"] < FIRST_RUN_FROM).to_numpy()
+    for st in STATES:
+        d["half_" + st], d["shrunk_first_" + st] = shrink(d["p_" + st], SHRINK), shrink(d["first_" + st], OLD_SHRINK)
+    names = [k for k in d.columns if k.startswith(("p_", "first_", "plan_", "half_", "shrunk_"))]
+    ll = {k: np.where(d[k].notna(), log_loss(d[k].fillna(0.5), y), np.nan) for k in names} | {"coin": np.full(len(d), COIN)}
     has = d["p_close"].notna().to_numpy()
-    parts = {"new": is_new, "first_run": ~is_new, "pooled": np.ones(len(d), bool),
+    parts = {"new": is_new, "first_run": ~is_new, "all": np.ones(len(d), bool),
              **{str(int(v)): (d["year"] == v).to_numpy() for v in sorted(d["year"].unique())}}
 
-    def diff(a, b, where=None, also=None):
-        k0 = np.ones(len(d), bool) if where is None else where
-        return {n: paired(ll[a][k & k0], ll[b][k & k0], also=also) for n, k in parts.items() if (k & k0).any()}
+    def diff(a, b, priced=False, also=None):
+        return {n: paired(ll[a][k & (has | (not priced))], ll[b][k & (has | (not priced))], also=also) for n, k in parts.items()}
+    kept = {"all three": ["groups_bat", "groups_bowl", "own"], "groups, batters": ["groups_bat"], "groups, bowlers": ["groups_bowl"],
+            "batters' own form": ["own"]}
+    new_balls = (balls["year"] < FIRST_RUN_FROM).to_numpy()
+    first = d["t1_actual"]
+    totals = {n: {k: dict(miss=float((first - d[c])[w].mean()), rms=float(np.sqrt(((first - d[c])[w] ** 2).mean()))) for k, c in (("plans only", "t1_plan"), ("corrected", "t1_form"))}
+              for n, w in parts.items()}
     out = {"matches": {n: dict(matches=int(k.sum()), with_closing=int((k & has).sum())) for n, k in parts.items()},
-           "shrink": c,
            "log_loss": {n: {a: float(np.nanmean(v[k])) for a, v in ll.items() if a != "coin" and np.isfinite(v[k]).any()} for n, k in parts.items()},
-           "X1_post_toss_minus_closing": diff("p_post_toss", "p_close", has),
-           "X3_shrink_minus_model": {st: diff("shrink_" + st, "p_" + st, also=97.5) for st in STATES},
-           "X3_shrink_minus_coin": {st: diff("shrink_" + st, "coin") for st in STATES},
-           "X4_shock_minus_model": {st: diff("shock_" + st, "base_" + st, also=97.5) for st in STATES},
-           "X5": {"pre_news_minus_closing": diff("p_pre_news", "p_close", has), "pre_news_minus_elo": diff("p_pre_news", "p_elo"),
-                  "post_toss_minus_elo": diff("p_post_toss", "p_elo"), "closing_minus_elo": diff("p_close", "p_elo", has),
-                  "pre_news_minus_coin": diff("p_pre_news", "coin"), "post_toss_minus_coin": diff("p_post_toss", "coin"),
-                  "elo_minus_coin": diff("p_elo", "coin"), "closing_minus_coin": diff("p_close", "coin", has),
-                  "post_toss_minus_pre_news": diff("p_post_toss", "p_pre_news")}}
-    slopes, rel = {}, {}
-    for name in ("p_post_toss", "p_pre_news", "p_elo", "p_close", "shock_post_toss", "shock_pre_news"):
+           "log_loss_priced": {n: {a: float(v[k & has].mean()) for a, v in ll.items() if a != "coin"} for n, k in parts.items() if (k & has).any()},
+           "N1_share_kept": {n: {a: share_kept(balls, c, k) for a, c in kept.items()} for n, k in
+                             (("new", new_balls), ("first_run", ~new_balls), *((str(v), (balls["year"] == v).to_numpy()) for v in sorted(balls["year"].unique())))},
+           "N2_corrected_minus_plans": {st: diff("p_" + st, "plan_" + st) for st in STATES},
+           "N3_corrected_minus_closing": {st: diff("p_" + st, "p_close", True) for st in STATES},
+           "N5_half_minus_corrected": {st: diff("half_" + st, "p_" + st, also=97.5) for st in STATES},
+           "N6": {**{f"{a}_{st}_minus_{b}": diff(f"{a}_{st}", f"{b}_{st}" if b in ("first", "plan") else "p_elo" if b == "elo" else "coin")
+                     for st in STATES for a, b in (("p", "first"), ("plan", "first"), ("p", "elo"), ("p", "coin"), ("half", "coin"), ("half", "elo"))},
+                  "elo_minus_coin": diff("p_elo", "coin"), "closing_minus_coin": diff("p_close", "coin", True),
+                  "closing_minus_elo": diff("p_close", "p_elo", True), "half_post_toss_minus_closing": diff("half_post_toss", "p_close", True),
+                  "post_toss_minus_pre_news": diff("p_post_toss", "p_pre_news")},
+           "first_build": {"X1_post_toss_minus_closing": diff("first_post_toss", "p_close", True),
+                           "X3_shrink_minus_model": {st: diff("shrunk_first_" + st, "first_" + st, also=97.5) for st in STATES}},
+           "first_innings": totals}
+    slopes = {}
+    for name in [a + st for a in ("p_", "plan_", "first_") for st in STATES] + ["p_elo", "p_close"]:
         ok = d[name].notna().to_numpy()
         slopes[name] = {n: calibration(d.loc[k & ok, name], y[k & ok]) for n, k in parts.items() if (k & ok).any()}
-        rel[name] = {n: reliability(d.loc[parts[n] & ok, name], y[parts[n] & ok]) for n in ("new", "pooled")}
-    out["X2_slope"], out["reliability"] = slopes, rel
+    out["N4_slope"] = slopes
+    out["reliability"] = {a: {n: reliability(d.loc[parts[n], a], y[parts[n]]) for n in ("new", "all")} for a in ("p_pre_news", "p_post_toss")}
     return out, d
 
 
 # %% run
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    early = "--early" in argv
-    argv = [a for a in argv if a != "--early"]
+    second = "--repaired" in argv
+    argv = [a for a in argv if a != "--repaired"]
     if not argv:
         raise SystemExit(__doc__)
     from models.ipl.walkforward import ipl_matches
@@ -274,10 +283,12 @@ def main(argv=None):
     m = ipl_matches()
     m["date"] = m["date"].dt.strftime("%Y-%m-%d")
     m["winner"] = m["winner"].where(m["winner"] != "", None)
-    if early:
-        out, _ = extension(pd.read_csv(EARLY), fc, pd.read_csv(SHOCK), odds, m[["match_id", "date", "team1", "team2", "winner"]])
-        out["meta"] = {k: json.loads((FORECASTS.parent / f"meta_{k}.json").read_text()) for k in ("2015_2022", "shock")}
-        RESULTS_EARLY.write_text(json.dumps(out, indent=1) + "\n")
+    if second:
+        from models.ipl import form
+        d = pd.read_csv(REPAIRED)
+        balls = pd.concat([form.applied(int(v)) for v in sorted(d["year"].unique())], ignore_index=True)
+        out, _ = repaired(d, balls, odds, m[["match_id", "date", "team1", "team2", "winner"]])
+        RESULTS_REPAIRED.write_text(json.dumps(out, indent=1) + "\n")
         print(json.dumps(out, indent=1))
         return
     prices = pd.concat([pd.read_csv(p) for p in (PRICES, *argv[1:])], ignore_index=True)

@@ -113,7 +113,7 @@ before 2023 had been forecast. The text above is as first written; where the two
 * The forecast step used to print each season's log loss against a coin. It now prints counts only, so nothing about
   results is seen before the shock sizes are fixed.
 
-## Second amendment, December 22, 02:45 UTC
+## Second amendment, December 22, 02:36 UTC
 
 A fresh reviewer who saw only the 2023 to 2026 matches found faults in how a forecast is made. The forecasts of 2015 to
 2022 had been built by then. **Nobody has scored them**, so these seasons are still a clean test, and it will be used once,
@@ -157,3 +157,7 @@ first build, as declared. X4 is dropped: its sizes were built on the faulty plan
 
 **Also seen since**: 2015 to 2022 matches were counted and their lineups checked. The home side's record was looked up for
 2008 to 2014 (55.6% of 329) and 2023 to 2026 (46.5% of 275) only; together they give no reason for a home term.
+
+**Reading N1** (added at 02:38 UTC, still before any scoring): both sides are measured from their mean in the season, innings
+and phase, so the season's level, which moves totals and not winners, drops out. The level is judged on first-innings totals,
+as context. The corrections of a season's first match are the groups' alone.

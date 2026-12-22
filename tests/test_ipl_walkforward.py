@@ -552,51 +552,48 @@ class Scoring(unittest.TestCase):
         np.testing.assert_allclose(ws.shrink([0.2, 0.8], 0.5), [1 / 3, 2 / 3])
         self.assertAlmostEqual(ws.paired([0.1, 0.2], [0.0, 0.0], n_boot=50, also=97.5)["hi_975"], 0.2)
 
-    def blocks(self):
-        """Two seasons of forecasts twice as sure as they should be, the second quoted by a price."""
+    def closed(self):
+        """Two seasons of forecasts twice as sure as they should be, one of them seen, with deliveries whose misses bear out half
+        of what the corrections said."""
         rng = np.random.default_rng(3)
         n = 1200
         z = rng.normal(0, 0.8, n)
         y = (rng.random(n) < 1 / (1 + np.exp(-z))).astype(float)
-        d = pd.DataFrame(dict(match_id=np.arange(n), year=np.repeat([2022, 2023], n // 2), team1="Delhi Capitals", team2="Punjab Kings", team1_won=y,
-                              p_pre_news=1 / (1 + np.exp(-2 * z)), p_post_toss=1 / (1 + np.exp(-2 * z)), p_elo=0.5))
+        sure = 1 / (1 + np.exp(-2 * z))
+        d = pd.DataFrame(dict(match_id=np.arange(n).astype(str), year=np.repeat([2022, 2023], n // 2), team1="Delhi Capitals", team2="Punjab Kings",
+                              team1_won=y, p_elo=0.5, t1_actual=170.0, t1_plan=160.0, t1_form=168.0))
+        for a in ("first_", "plan_", "p_"):
+            d[a + "pre_news"], d[a + "post_toss"] = (0.5, 0.5) if a == "plan_" else (sure, sure)
         d["date"] = (pd.Timestamp("2015-01-01") + pd.to_timedelta(np.arange(n) * 4, unit="D")).strftime("%Y-%m-%d")
-        cs = d[["match_id", "date", "team1", "team2"]].astype({"match_id": str}).assign(winner=np.where(y == 1, "Delhi Capitals", "Punjab Kings"))
+        cs = d[["match_id", "date", "team1", "team2"]].assign(winner=np.where(y == 1, "Delhi Capitals", "Punjab Kings"))
         odds = pd.DataFrame(dict(date=d["date"], team1="Delhi", team2="Punjab", odds1=1.9, odds2=1.9))[::2]
-        shock = d[["match_id", "year", "p_pre_news", "p_post_toss"]].copy()
-        shock[["base_pre_news", "base_post_toss"]] = d[["p_pre_news", "p_post_toss"]]
-        shock["p_pre_news"], shock["p_post_toss"] = 0.5, ws.shrink(d["p_post_toss"], 0.5)
-        return d[d["year"] == 2022], d[d["year"] == 2023], shock[::-1], odds, cs
+        k = 40000
+        b = pd.DataFrame(dict(match_id=rng.integers(0, 80, k).astype(str), year=np.repeat([2022, 2023], k // 2), innings=rng.integers(1, 3, k),
+                              phase=rng.integers(0, 3, k), groups_bat=rng.normal(0, 0.3, k), groups_bowl=0.0, own=rng.normal(0, 0.3, k), x=1.4, level=0.0))
+        b["runs_total"] = 1.4 + 0.5 * (b["groups_bat"] + b["own"]) + 0.4 * b["innings"] + rng.normal(0, 0.5, k)
+        return d, b, odds, cs
 
-    def test_each_block_is_shrunk_by_the_other_blocks_constant(self):
-        new, first, shock, odds, cs = self.blocks()
-        with mock.patch.object(ws, "N_BOOT", 200), mock.patch.object(ws, "boot_counts", side_effect=lambda n, *a, f=ws.boot_counts: f(n, 200)):
-            out, d = ws.extension(new, first, shock, odds, cs)
-            turned = new.assign(team1_won=1 - new["team1_won"])
-            out2, d2 = ws.extension(turned, first, shock, odds, cs)
-        c = out["shrink"]
-        self.assertAlmostEqual(c["fitted on the first run"], 0.5, delta=0.1)
-        self.assertEqual(c["fitted on the first run"], out2["shrink"]["fitted on the first run"])   # the new results cannot move it
-        self.assertNotEqual(c["fitted on the new seasons"], out2["shrink"]["fitted on the new seasons"])
-        a = (d["year"] == 2022).to_numpy()
-        np.testing.assert_allclose(d.loc[a, "shrink_post_toss"], ws.shrink(d.loc[a, "p_post_toss"], c["fitted on the first run"]))
-        np.testing.assert_allclose(d.loc[~a, "shrink_post_toss"], ws.shrink(d.loc[~a, "p_post_toss"], c["fitted on the new seasons"]))
-        self.assertLess(out["X3_shrink_minus_model"]["post_toss"]["new"]["hi"], 0)
-        self.assertLess(out["X2_slope"]["p_post_toss"]["new"]["hi"], 1)
-        self.assertAlmostEqual(out["X3_shrink_minus_coin"]["post_toss"]["new"]["diff"],
-                               out["X3_shrink_minus_model"]["post_toss"]["new"]["diff"] + out["X5"]["post_toss_minus_coin"]["new"]["diff"])
-        # the price covers every other match; the shock build is joined by match and here is a coin before the news and right after the toss
-        self.assertEqual((out["matches"]["new"], out["X1_post_toss_minus_closing"]["new"]["n"]), (dict(matches=600, with_closing=300), 300))
-        self.assertAlmostEqual(out["X4_shock_minus_model"]["pre_news"]["pooled"]["diff"], -out["X5"]["pre_news_minus_coin"]["pooled"]["diff"])
-        self.assertAlmostEqual(d["shock_post_toss"].iloc[7], ws.shrink(d["p_post_toss"], 0.5)[7])
-        self.assertLess(out["X4_shock_minus_model"]["post_toss"]["new"]["hi_975"], 0)
-        base = shock.assign(base_post_toss=0.5)                              # X4 is against the comparison's own base, not the forecast table
-        with mock.patch.object(ws, "boot_counts", side_effect=lambda n, *a, f=ws.boot_counts: f(n, 50)):
-            x = ws.extension(new, first, base, odds, cs)[0]
-        self.assertAlmostEqual(x["X4_shock_minus_model"]["post_toss"]["pooled"]["diff"], x["log_loss"]["pooled"]["shock_post_toss"] - np.log(2))
-        self.assertAlmostEqual(x["log_loss"]["new"]["p_close"], np.log(2))   # on the priced matches alone
-        with self.assertRaisesRegex(ValueError, "same matches"):
-            ws.extension(new, first, shock[1:], odds, cs)
+    def test_the_repaired_process_is_scored_as_declared(self):
+        d, b, odds, cs = self.closed()
+        with mock.patch.object(ws, "boot_counts", side_effect=lambda n, *a, f=ws.boot_counts: f(n, 200)):
+            out, x = ws.repaired(d, b, odds, cs)
+        # the seen season and the closed ones are kept apart, and only priced matches meet the price
+        self.assertEqual(out["matches"]["new"], dict(matches=600, with_closing=300))
+        self.assertEqual((out["N3_corrected_minus_closing"]["post_toss"]["new"]["n"], out["N2_corrected_minus_plans"]["pre_news"]["new"]["n"]), (300, 600))
+        kept = out["N1_share_kept"]["new"]
+        for name in ("all three", "groups, batters", "batters' own form"):
+            self.assertAlmostEqual(kept[name]["slope"], 0.5, delta=0.05)
+            self.assertLess(kept[name]["lo"], kept[name]["slope"])
+        self.assertIsNone(kept["groups, bowlers"])                           # no correction, nothing to bear out
+        self.assertLess(out["N4_slope"]["p_post_toss"]["new"]["hi"], 1)
+        np.testing.assert_allclose(x["half_post_toss"], ws.shrink(d["p_post_toss"], 0.5))
+        np.testing.assert_allclose(x["shrunk_first_pre_news"], ws.shrink(d["first_pre_news"], ws.OLD_SHRINK))
+        self.assertLess(out["N5_half_minus_corrected"]["post_toss"]["new"]["hi_975"], 0)
+        self.assertAlmostEqual(out["N2_corrected_minus_plans"]["pre_news"]["new"]["diff"], out["N6"]["p_pre_news_minus_coin"]["new"]["diff"])
+        self.assertEqual(out["N6"]["p_pre_news_minus_first"]["all"]["diff"], 0.0)
+        self.assertAlmostEqual(out["log_loss_priced"]["new"]["p_close"], np.log(2))
+        self.assertAlmostEqual(out["first_innings"]["new"]["plans only"]["miss"], 10.0)
+        self.assertAlmostEqual(out["first_innings"]["new"]["corrected"]["rms"], 2.0)
 
 
 if __name__ == "__main__":
