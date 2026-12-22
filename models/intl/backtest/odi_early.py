@@ -47,6 +47,19 @@ def mean_ci(x, groups=None, n_boot=10000, also=None):
     return out
 
 
+def fold_ci(x, fold, level):
+    """Mean of x with a t interval on the folds' means, weighted by their size. For an error that drifts from one
+    half-year to the next: matches or series drawn afresh would hide the drift."""
+    from scipy import stats
+    g = pd.Series(np.asarray(x, float)).groupby(np.asarray(fold)).agg(["mean", "size"])
+    w, k = (g["size"] / g["size"].sum()).to_numpy(), len(g)
+    m = float((w * g["mean"]).sum())
+    if k < 3:
+        return dict(folds=k, mean=m, lo=float("nan"), hi=float("nan"))
+    half = stats.t.ppf(0.5 + level / 200, k - 1) * np.sqrt((w ** 2 * (g["mean"] - m) ** 2).sum() * k / (k - 1))
+    return dict(folds=k, mean=m, lo=float(m - half), hi=float(m + half))
+
+
 def block(fold_list, elo, base=None):
     """One row per ODI of the folds: facts, Elo, and both builds' chances and first-innings ranges (`_shock`)."""
     d = odi.frame(fold_list, base=base, elo=elo, also=[("shock", odi.VARIANT, "shock")])
@@ -89,17 +102,25 @@ def tests(d, new, n_boot=10000):
     out["shock_minus_base"] = {n: loss("shock", "model", k) for n, k in parts.items()}
     out["R3_blend_minus_model_associates"] = {n: loss("blend", "model", k & assoc, THREE) for n, k in parts.items()}
     out["R4_home_won_minus_quoted"] = {n: mean_ci((y - d["f_pre"].to_numpy(float))[k & home], None, n_boot, THREE) for n, k in parts.items()}
-    out["R5_first_innings_minus_actual"] = {n: mean_ci((d["x_t1"].to_numpy(float) - t1)[k & full], series[k & full], n_boot, THREE) for n, k in parts.items()}
+    err, fold = d["x_t1"].to_numpy(float) - t1, d["fold"].to_numpy()
+    out["R5_first_innings_minus_actual"] = {n: dict(mean_ci(err[k & full], series[k & full], n_boot, THREE),
+                                                    folds_95=fold_ci(err[k & full], fold[k & full], 95), folds_983=fold_ci(err[k & full], fold[k & full], THREE))
+                                            for n, k in parts.items()}
     out["R6"] = {f"{a} minus {b}": {n: loss(a, b, k) for n, k in parts.items()}
                  for a, b in (("model", "Elo"), ("model", "coin"), ("blend", "model"), ("blend", "Elo"), ("Elo", "coin"))}
+    out["rules"] = rules(out)
+    return out
+
+
+def rules(out):
+    """The declared decisions, read off the numbers: every one from the new matches, but for R2c (both runs)."""
     base, fix = out["coverage"]["in_90"]["new, base"], out["coverage"]["in_90"]["new, shock"]
     r2 = {"a": bool(base["hi"] < 0.9), "b": bool(fix["lo"] <= 0.9 <= fix["hi"]), "c": bool(out["shock_minus_base"]["both"]["hi"] < NOT_WORSE),
           "d": bool(out["interval_score"]["new"]["shock_minus_base"]["lo"] <= 0)}
-    out["rules"] = {"R1 the range is too narrow": r2["a"], "R2 held-out shocks mend it": all(r2.values()), "R2 parts": r2,
-                    "R3 confirmed": bool(out["R3_blend_minus_model_associates"]["new"]["hi_wide"] < 0),
-                    "R4 confirmed": bool(out["R4_home_won_minus_quoted"]["new"]["lo_wide"] > 0),
-                    "R5 confirmed": bool(out["R5_first_innings_minus_actual"]["new"]["hi_wide"] < 0)}
-    return out
+    return {"R1 the range is too narrow": r2["a"], "R2 all four parts hold": all(r2.values()), "R2 parts": r2,
+            "R3 confirmed": bool(out["R3_blend_minus_model_associates"]["new"]["hi_wide"] < 0),
+            "R4 confirmed": bool(out["R4_home_won_minus_quoted"]["new"]["lo_wide"] > 0),
+            "R5 confirmed": bool(out["R5_first_innings_minus_actual"]["new"]["folds_983"]["hi"] < 0)}
 
 
 # %% run
@@ -112,7 +133,7 @@ def main():
     out = tests(d, np.arange(len(d)) < len(new))
     e = early.iloc[0]
     out["elo"] = {k: float(e[k]) for k in ("K", "H", "decay", "assoc", "tune_ll", "tune_n")} | {"tuned_to": str(e["tuned_to"])}
-    out["folds"] = [{k: m[k] for k in ("fold", "cut", "iters", "secs", "message")} for m in
+    out["folds"] = [{k: m.get(k) for k in ("fold", "cut", "iters", "secs", "warm_from", "message")} for m in
                     (json.loads((folds.fold_dir(odi.VARIANT, f) / "meta.json").read_text()) for f in folds.EARLY)]
     keep = ["match_id", "date", "fold", "A", "B", "team1", "team2", "country", "venue", "home", "first", "res", "y", "reduced", "unrated", "p_A", "p_B",
             "p_tie", "q_A", "q_B", "q_tie", "f_pre", "f_toss", "f_pre_shock", "f_toss_shock", "elo_A", "elo_cut_A", "t1", "t1_full"]

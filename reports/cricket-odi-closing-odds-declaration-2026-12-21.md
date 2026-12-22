@@ -58,3 +58,23 @@ side, with 200 pooled 0.026. A gap of 0.02 would still not show.
   (`reports/cricket-odi-walkforward-2026-12-21.md`).
 
 Code: `models/intl/market/betbetter.py`, tested on made-up rows only.
+
+## Amendment, December 22, 00:14 UTC
+
+Still before any row of the file was seen. A second reader went over the importer with made-up rows.
+
+* **Check first, one more condition.** Kalshi's and Polymarket's prices from the day before, passed off as the file's,
+  cleared the first two (median gap 0.016, correlation 0.985). The model with the toss known would then be set against a
+  price that knew neither the toss nor the sides. So the file's price also has to be closer to the ten-minute price than to
+  the one a day before, on ODIs that have both. If any condition fails, the command stops before it scores or writes
+  anything.
+* **What the check cannot see.** Prices in hand start in September 2025. A price taken during play in an earlier match would
+  pass unseen and flatter the market.
+* **Rows without both totals are turned away.** The code let them in on sides, day and winner. A made-up T20I on the day
+  after an ODI, with no scores, took the ODI's place.
+* **Names.** The file's side names that match no forecast are printed with their row counts, so another spelling cannot drop
+  matches unseen.
+* **C3 can show little.** With 150 matches the interval on the weight is about 0.77 either side, so only a weight near 0.8
+  would clear zero. A price that is 15% to 30% too sure gives even a coin a weight above zero 10% to 14% of the time. The
+  weights of the coin and of the forecast with projected bowling plans will stand beside the model's; a weight that the coin
+  gets too says nothing about the model.

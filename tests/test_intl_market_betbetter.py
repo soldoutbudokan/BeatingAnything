@@ -25,13 +25,17 @@ class Keying(unittest.TestCase):
         ("2024-02-07T03:00:00Z", "Australia", "West Indies", 0.80, 1, 213, 202),              # a T20I the next day
         ("2024-06-01T10:00:00Z", "UAE", "USA", 0.40, 0, 150, 154),
         ("2024-09-01T10:00:00Z", "England", "Ireland", 0.75, 0, 250, 251),                    # the file has the other winner
-        ("2024-10-01T10:00:00Z", "Nepal", "Oman", 0.55, 1, None, None)],
+        ("2024-10-01T10:00:00Z", "Nepal", "Oman", 0.55, 1, 200, 190),
+        ("2024-11-01T10:00:00Z", "Scotland", "Namibia", 0.70, 0, 180, 180),                   # a tie: the file has to name somebody
+        ("2024-12-01T10:00:00Z", "Nepal", "Hong Kong, China", 0.55, 1, 150, 90)],
         columns=["date_utc", "home_team", "away_team", "home_no_vig_close_prob", "home_won", "home_score", "away_score"]).assign(n_books=4, week=1)
     FC = pd.DataFrame([("1", "2023-10-08", "Australia", "India", 0.0), ("2", "2024-02-06", "Australia", "West Indies", 1.0),
                        ("3", "2024-06-01", "United States of America", "United Arab Emirates", 1.0), ("4", "2024-09-01", "England", "Ireland", 1.0),
-                       ("5", "2024-10-01", "Nepal", "Oman", 1.0), ("6", "2025-01-01", "India", "Australia", 1.0)], columns=["match_id", "date", "A", "B", "y"])
+                       ("5", "2024-10-01", "Nepal", "Oman", 1.0), ("6", "2025-01-01", "India", "Australia", 1.0),
+                       ("7", "2024-11-01", "Namibia", "Scotland", 0.5)], columns=["match_id", "date", "A", "B", "y"])
     TOTALS = {"1": {"Australia": 199, "India": 201}, "2": {"Australia": 87, "West Indies": 86}, "4": {"England": 250, "Ireland": 250},
-              "3": {"United States of America": 154, "United Arab Emirates": 150}, "5": {"Nepal": 200, "Oman": 190}, "6": {"India": 300, "Australia": 200}}
+              "3": {"United States of America": 154, "United Arab Emirates": 150}, "5": {"Nepal": 200, "Oman": 190}, "6": {"India": 300, "Australia": 200},
+              "7": {"Namibia": 180, "Scotland": 180}}
 
     def keyed(self, rows=None):
         with tempfile.TemporaryDirectory() as tmp:
@@ -42,19 +46,36 @@ class Keying(unittest.TestCase):
     def test_a_row_goes_to_its_own_match_and_side(self):
         k, r = self.keyed()
         k = k.set_index("match_id")
-        self.assertEqual(sorted(k.index), ["1", "2", "3", "5"])
+        self.assertEqual(sorted(k.index), ["1", "2", "3", "5", "7"])
         self.assertAlmostEqual(k.loc["1", "p_close_A"], 0.38)              # side A is the file's away side
         self.assertAlmostEqual(k.loc["2", "p_close_A"], 0.90)              # the ODI's row, a day off in UTC, not the T20I's
         self.assertAlmostEqual(k.loc["3", "p_close_A"], 0.60)
-        self.assertEqual(k["keyed_by"].to_dict(), {"1": "totals", "2": "totals", "3": "totals", "5": "winner"})
+        self.assertAlmostEqual(k.loc["7", "p_close_A"], 0.30)              # a tie has no winner to disagree about
         self.assertEqual(r[["match_id", "why"]].values.tolist(), [["4", "winner"]])
 
-    def test_two_fitting_rows_and_wrong_totals_are_turned_away(self):
-        twice = pd.concat([self.FILE, self.FILE.iloc[[5]].assign(home_no_vig_close_prob=0.7)])
-        self.assertEqual(self.keyed(twice)[1].set_index("match_id")["why"].to_dict(), {"4": "winner", "5": "two rows fit"})
-        far = self.FILE.iloc[[0]].assign(home_score=260)
-        k, r = self.keyed(far)
-        self.assertEqual((len(k), r["why"].tolist()), (0, ["totals"]))
+    def why(self, rows):
+        return self.keyed(rows)[1].set_index("match_id")["why"].to_dict()
+
+    def test_what_is_turned_away(self):
+        one = self.FILE.iloc[[0]]                                          # India 201, Australia 199
+        self.assertEqual(self.why(pd.concat([one, one.assign(home_no_vig_close_prob=0.7)])), {"1": "two rows fit"})
+        for home, away, want in ((203, 197, {}), (204, 199, {"1": "totals"}), (201, 202, {"1": "totals"}), (199, 201, {}), (None, 199, {"1": "no totals"}),
+                                 (201, None, {"1": "no totals"}), (None, None, {"1": "no totals"})):
+            self.assertEqual(self.why(one.assign(home_score=home, away_score=away)), want, (home, away))
+        self.assertEqual(self.why(one.assign(date_utc="2023-10-07T23:00:00Z")), {})
+        self.assertEqual(self.why(one.assign(home_won=0)), {"1": "winner"})
+        k, r = self.keyed(one.assign(date_utc="2023-10-10T08:00:00Z"))     # two days off: another match, not a rejected one
+        self.assertEqual((len(k), len(r)), (0, 0))
+
+    def test_a_t20i_without_scores_next_day_is_not_taken_for_the_odi(self):
+        t20 = self.FILE.iloc[[0]].assign(date_utc="2023-10-09T08:00:00Z", home_no_vig_close_prob=0.5, home_score=None, away_score=None)
+        self.assertEqual(self.why(t20), {"1": "no totals"})
+        k, r = self.keyed(pd.concat([t20, self.FILE.iloc[[0]]]))
+        self.assertEqual((k["p_close_A"].round(2).tolist(), len(r)), ([0.38], 0))
+
+    def test_names_that_match_nothing_are_listed(self):
+        d = self.FILE.assign(home=self.FILE["home_team"].map(bb.side), away=self.FILE["away_team"].map(bb.side))
+        self.assertEqual(bb.strangers(d, self.FC), {"Hong Kong, China": 1})
 
     def test_reading(self):
         self.assertEqual([bb.runs(x) for x in ("311/5", 311, "311.0")], [311.0] * 3)
@@ -109,33 +130,83 @@ class Tests(unittest.TestCase):
         y[:100] = 0.5
         self.assertEqual(bb.market_weight(s(z), s(z + e), y, n_boot=10)["n"], 3900)
 
-    def test_a_file_that_disagrees_with_the_prices_in_hand_does_not_count(self):
-        d = self.frame(60)
-        d["mkt_post_toss_any"] = d["p_close_A"]
-        self.assertTrue(bb.agreement(d)["usable"])
-        self.assertEqual(bb.agreement(d)["n"], 40)
-        d["mkt_post_toss_any"] = d["p_close_A"].to_numpy()[::-1]
-        d["p_close_A"] = d["p_close_A"].fillna(0.5)
-        self.assertFalse(bb.agreement(d)["usable"])
-        self.assertTrue(bb.agreement(d.iloc[:2])["usable"])                # nothing to compare with
+    def test_every_number_comes_from_its_own_columns(self):
+        """Each forecast and each price differs; every mean and weight is worked out again by hand."""
+        rng = np.random.default_rng(5)
+        n, s = 400, lambda z: 1 / (1 + np.exp(-z))
+        c = ["f_toss", "f_pre", "elo_A", "f_toss_shock", "f_toss_proj", "p_close_A", "mkt_post_toss_any", "mkt_h24"]
+        d = pd.DataFrame({k: s(rng.normal(0, 1, n)) for k in c}).assign(match_id=np.arange(n).astype(str), date="2024-01-01", A="India", B="Kenya")
+        d["y"] = (rng.random(n) < 0.5).astype(float)
+        d.loc[:99, "p_close_A"] = np.nan
+        d.loc[300:, "mkt_post_toss_any"] = np.nan                           # both prices on 100 to 299: the file's counts
+        out = bb.tests(d, n_boot=40)
+        ll = lambda p, y: -(y * np.log(p) + (1 - y) * np.log(1 - p))
+        lo = lambda p: np.log(p / (1 - p))
+        for name, x in (("closing", d.iloc[100:].assign(m=d["p_close_A"])), ("pooled", d.assign(m=d["p_close_A"].fillna(d["mkt_post_toss_any"])))):
+            P = {"model, toss known": x.f_toss, "model, before the toss": x.f_pre, "Elo": x.elo_A, "blend": s((lo(x.f_toss) + lo(x.elo_A)) / 2),
+                 "held-out shocks": x.f_toss_shock, "projected plans": x.f_toss_proj, "coin": x.f_toss * 0 + 0.5}
+            t = {r["comparison"]: r["diff"] for r in out["diff"][name]}
+            self.assertEqual(set(t), {f"{k} minus price" for k in P})
+            for k, p in P.items():
+                self.assertAlmostEqual(t[f"{k} minus price"], (ll(p, x.y) - ll(x.m, x.y)).mean(), places=9)
+            self.assertEqual(set(out["weight"][name]), {"model, toss known", "Elo", "projected plans", "coin"})
+            for k, w in out["weight"][name].items():                        # the slope of the loss is zero at the weight
+                q = s(lo(x.m) + w["weight"] * (lo(P[k]) - lo(x.m)))
+                self.assertAlmostEqual(((q - x.y) * (lo(P[k]) - lo(x.m))).mean(), 0, places=6)
 
-    def test_the_command_writes_what_it_says(self):
-        d = self.frame(120).assign(date=pd.date_range("2024-01-01", periods=120, freq="4D").strftime("%Y-%m-%d"))
-        rows = pd.DataFrame(dict(date_utc=d["date"], home_team="Kenya", away_team="India", home_no_vig_close_prob=1 - d["p_close_A"].fillna(0.5),
+    def test_a_file_that_disagrees_with_the_prices_in_hand_does_not_count(self):
+        rng = np.random.default_rng(0)
+        s, z = lambda v: 1 / (1 + np.exp(-v)), np.linspace(-1.5, 1.5, 40)
+        ok = pd.DataFrame(dict(p_close_A=s(z), mkt_post_toss_any=s(z + rng.normal(0, 0.05, 40)), mkt_h24=s(z + rng.normal(0, 0.3, 40))))
+        a = bb.agreement(ok)
+        self.assertTrue(a["usable"])
+        self.assertEqual((a["n"], a["n_day"]), (40, 40))
+        day_old = s(z + rng.normal(0, 0.15, 40))
+        for change, fails in ((dict(p_close_A=s(z + 0.4), mkt_h24=s(z - 1)), "gap"),                               # correlated, but five points or more away
+                              (dict(p_close_A=s(z / 40), mkt_post_toss_any=s(rng.normal(0, 0.05, 40)), mkt_h24=s(z - 1)), "corr"),      # close, but unrelated
+                              (dict(p_close_A=day_old, mkt_h24=day_old), "day")):                                 # the price of the day before
+            bad = bb.agreement(ok.assign(**change))
+            self.assertFalse(bad["usable"], bad)
+            self.assertEqual((bad["median_gap"] > 0.05, bad["corr"] < 0.9, bad["gap_ten_minutes"] >= bad["gap_a_day_before"]),
+                             (fails == "gap", fails == "corr", fails == "day"), bad)
+            self.assertTrue(bb.agreement(ok.assign(**change).iloc[:9])["usable"])           # too few to tell
+        self.assertTrue(bb.agreement(ok.assign(mkt_h24=np.nan))["usable"])
+
+    def run_main(self, d, file_price):
+        rows = pd.DataFrame(dict(date_utc=d["date"], home_team="Kenya", away_team="India", home_no_vig_close_prob=1 - file_price,
                                  home_won=1 - d["y"], home_score=200, away_score=300, n_books=5))
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             rows.to_csv(tmp / "in.csv", index=False)
             d.drop(columns="p_close_A").to_csv(tmp / "fc.csv", index=False)
             m = pd.DataFrame({"match_id": d["match_id"], "innings": json.dumps([{"team": "India", "runs": 300}, {"team": "Kenya", "runs": 200}])})
+            stopped = None
             with mock.patch.multiple(bb, FORECASTS=tmp / "fc.csv", KEYED=tmp / "k.csv", OUT=tmp / "o.json"), \
-                    mock.patch.object(pd, "read_parquet", return_value=m), mock.patch.object(bb, "tests", side_effect=lambda x, f=bb.tests: f(x, 50)), \
+                    mock.patch.object(pd, "read_parquet", return_value=m), \
+                    mock.patch.object(bb, "tests", side_effect=lambda x, f=bb.tests: f(x, 50)) as scored, \
                     contextlib.redirect_stdout(io.StringIO()) as said:
-                bb.main([str(tmp / "in.csv")])
-            k, o = pd.read_csv(tmp / "k.csv"), json.loads((tmp / "o.json").read_text())
-        self.assertEqual((len(k), o["matches"]["closing"], o["rejected"]), (120, 120, []))
-        np.testing.assert_allclose(k["p_close_A"], d["p_close_A"].fillna(0.5))
-        self.assertIn("120 of 120 held-out ODIs have a row", said.getvalue())
+                try:
+                    bb.main([str(tmp / "in.csv")])
+                except SystemExit as e:
+                    stopped = str(e)
+            files = [pd.read_csv(tmp / "k.csv"), json.loads((tmp / "o.json").read_text())] if (tmp / "o.json").exists() else None
+            return said.getvalue(), files, stopped, scored.called
+
+    def test_the_command_writes_what_it_says(self):
+        d = self.frame(120).assign(date=pd.date_range("2024-01-01", periods=120, freq="4D").strftime("%Y-%m-%d"), mkt_h24=np.nan)
+        price = d["p_close_A"].fillna(d["mkt_post_toss_any"])
+        said, (k, o), stopped, _ = self.run_main(d, price)
+        self.assertIsNone(stopped)
+        self.assertEqual((len(k), o["matches"]["closing"], o["rejected"], o["agreement"]["n"]), (120, 120, [], 40))
+        np.testing.assert_allclose(k["p_close_A"], price)
+        self.assertIn("120 of 120 held-out ODIs have a row", said)
+
+    def test_a_failed_check_stops_the_command(self):
+        d = self.frame(120).assign(date=pd.date_range("2024-01-01", periods=120, freq="4D").strftime("%Y-%m-%d"), mkt_h24=np.nan)
+        said, files, stopped, scored = self.run_main(d, d["p_close_A"].fillna(0.5))
+        self.assertIn("not used", stopped)
+        self.assertIsNone(files)
+        self.assertFalse(scored)
 
 
 if __name__ == "__main__":

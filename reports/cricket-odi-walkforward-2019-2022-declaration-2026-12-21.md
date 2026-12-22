@@ -98,3 +98,21 @@ fold had (2019 to 2022). The first run's folds and the published build do not ch
 
 `h2019a` reached its solution from a cold start in 649 iterations. It is run again from that solution to finish the
 build.
+
+## Second amendment, December 22, 00:14 UTC
+
+Written while the folds were being fitted; none had been simulated, so no forecast existed. A second reader went over the
+declaration and the code. What changed:
+
+* **R5 is decided on the eight fold means.** The first run's error in the first innings swings from half-year to half-year,
+  from 38 runs high to 31 low, more than chance allows. Resampling series hides that: in a simulation with the same swings
+  and no error on average, it confirmed R5 10% of the time, where 0.8% was promised. A t interval on the fold means,
+  weighted by their size, did so 1.6% of the time. R5 is confirmed only if that interval, at 98.3%, lies wholly below zero.
+  The interval from series stands beside it. On fold means the first run's own lead is [-18.7, +1.7]: it was weaker than its
+  report said.
+* **What a pass of R2 means.** Part b asks only that 90% is not ruled out. If the wider ranges really held 87.5%, parts a, b
+  and d would still pass together about half the time. So a pass will be called "90% not ruled out", with the lower limit
+  beside it, not "mended". Part c leans on the first run, whose ODIs were already seen at -0.003: a true cost of 0.003 on
+  the new ones would still pass 57% of the time. Part c on the new ODIs alone will stand beside it.
+* **Already seen, one line missing.** The first run's declaration quotes a reviewer's figure on 350 ODIs of 2019 to 2022: the
+  overs really bowled, minus projected ones, -0.004 [-0.015, +0.007]. No test here rests on it.

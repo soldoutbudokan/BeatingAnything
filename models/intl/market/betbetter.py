@@ -68,7 +68,7 @@ def cricsheet_totals(m):
 def key(rows, fc, totals):
     """(keyed, rejected). A row belongs to a held-out ODI when the two sides are the same, the day is within one of
     Cricsheet's (it is given in UTC), both totals agree and so does the winner. A T20I of the same tour fails on the
-    totals. Without totals in the file the sides, day and winner decide, if only one row fits."""
+    totals; a row without both totals is turned away, since nothing else tells the two apart."""
     keyed, rejected = [], []
     pairs = [frozenset(x) for x in zip(rows["home"], rows["away"])]
     for r in fc.itertuples():
@@ -80,14 +80,15 @@ def key(rows, fc, totals):
             flip = x.home != r.A
             y = np.nan if pd.isna(x.home_won) else (1 - float(x.home_won) if flip else float(x.home_won))
             mine, t = (x.away_runs, x.home_runs) if flip else (x.home_runs, x.away_runs), totals.get(str(r.match_id), {})
-            scored = np.isfinite(mine).all()
-            if scored and any(abs(a - t.get(s, -99)) > SCORE_SLACK for a, s in zip(mine, (r.A, r.B))):
+            if not np.isfinite(mine).all():
+                why = "no totals"
+            elif any(abs(a - t.get(s, -99)) > SCORE_SLACK for a, s in zip(mine, (r.A, r.B))):
                 why = "totals"
             elif r.y != 0.5 and y != r.y:
                 why = "winner"
             else:
                 fits.append(dict(match_id=str(r.match_id), date=str(r.date)[:10], A=r.A, B=r.B, p_close_A=1 - x.p_home if flip else x.p_home,
-                                 n_books=int(x.n_books), day_utc=str(x.day)[:10], keyed_by="totals" if scored else "winner"))
+                                 n_books=int(x.n_books), day_utc=str(x.day)[:10]))
         if len(fits) == 1:
             keyed += fits
         elif len(fits) > 1 or why:
@@ -95,14 +96,28 @@ def key(rows, fc, totals):
     return pd.DataFrame(keyed), pd.DataFrame(rejected, columns=["match_id", "date", "A", "B", "why"])
 
 
+def strangers(rows, fc):
+    """The file's side names that no held-out forecast uses, with their row counts: a spelling to add to NAMES, a side
+    with no ODI here, or another competition."""
+    n = pd.concat([rows["home"], rows["away"]]).value_counts()
+    return n[~n.index.isin(set(fc["A"]) | set(fc["B"]))].to_dict()
+
+
 # %% the declared tests
 def agreement(d):
-    """The closing chance against the Kalshi and Polymarket price ten minutes before the start, where both exist."""
+    """The closing chance against the Kalshi and Polymarket price ten minutes before the start, where both exist. It has
+    to be close to that price, and closer to it than to the price a day before: a stale price passes the first test."""
     x = d.dropna(subset=["p_close_A", "mkt_post_toss_any"])
+    out = dict(n=int(len(x)), usable=True)
     if len(x) < 3:
-        return dict(n=int(len(x)), usable=True)
+        return out
     gap, r = float((x["p_close_A"] - x["mkt_post_toss_any"]).abs().median()), float(x[["p_close_A", "mkt_post_toss_any"]].corr().iloc[0, 1])
-    return dict(n=int(len(x)), median_gap=gap, corr=r, usable=bool(len(x) < MIN_OVERLAP or (r >= MIN_CORR and gap <= MAX_GAP)))
+    b = x.dropna(subset=["mkt_h24"])
+    ten, day = (float((b["p_close_A"] - b[c]).abs().median()) for c in ("mkt_post_toss_any", "mkt_h24"))
+    out.update(median_gap=gap, corr=r, n_day=int(len(b)), gap_ten_minutes=ten, gap_a_day_before=day)
+    if len(x) >= MIN_OVERLAP:
+        out["usable"] = bool(r >= MIN_CORR and gap <= MAX_GAP and (len(b) < MIN_OVERLAP or ten < day))
+    return out
 
 
 def market_weight(p_model, p_market, y, n_boot=10000, seed=0, iters=40):
@@ -140,7 +155,7 @@ def tests(d, n_boot=10000):
         out["matches"][name] = int(len(x))
         out["loss"][name] = {**{k: float(v.mean()) for k, v in L.items()}, "price": float(m.mean())}
         out["diff"][name] = [odi.diff_row(f"{k} minus price", v, m, g, n_boot) for k, v in L.items()]
-        out["weight"][name] = {k: market_weight(P[k], x[col], y, n_boot) for k in ("model, toss known", "Elo")}
+        out["weight"][name] = {k: market_weight(P[k], x[col], y, n_boot) for k in ("model, toss known", "Elo", "projected plans", "coin")}
     return out
 
 
@@ -151,17 +166,21 @@ def main(argv=None):
         raise SystemExit(__doc__)
     fc = pd.read_csv(FORECASTS, dtype={"match_id": str})
     m = pd.read_parquet(MATCHES)
-    keyed, rejected = key(read(argv[0]), fc, cricsheet_totals(m[m["match_id"].astype(str).isin(fc["match_id"])]))
+    rows = read(argv[0])
+    keyed, rejected = key(rows, fc, cricsheet_totals(m[m["match_id"].astype(str).isin(fc["match_id"])]))
     print(f"{len(keyed)} of {len(fc)} held-out ODIs have a row; {len(rejected)} more were turned away:", rejected["why"].value_counts().to_dict())
+    print("names in the file that no forecast uses:", strangers(rows, fc))
     if not len(keyed):
         raise SystemExit("nothing to score")
-    out = tests(fc.merge(keyed[["match_id", "p_close_A", "n_books"]], on="match_id", how="left"))
+    d = fc.merge(keyed[["match_id", "p_close_A", "n_books"]], on="match_id", how="left")
+    a = agreement(d)                       # before any result is read against the file's prices
+    print("against prices in hand:", a)
+    if not a["usable"]:
+        raise SystemExit("The file does not agree with the prices in hand, so it is not used: nothing scored, nothing written.")
+    out = tests(d)
     out["rejected"] = rejected.to_dict(orient="records")
     keyed.to_csv(KEYED, index=False)
     OUT.write_text(json.dumps(out, indent=1, default=float) + "\n")
-    print("against prices in hand:", out["agreement"])
-    if not out["agreement"]["usable"]:
-        print("*** The file does not agree with the prices in hand: the tests below do not count. ***")
     for name in out["diff"]:
         print(f"\n{name}: {out['matches'][name]} ODIs", {k: round(v, 4) for k, v in out["loss"][name].items()})
         print(pd.DataFrame(out["diff"][name]).round(4).to_string(index=False))

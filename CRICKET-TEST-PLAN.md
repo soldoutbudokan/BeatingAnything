@@ -89,6 +89,15 @@ carrying forward, thin-record players being badly underrated.
   or logs.
 * Agents do not commit. The lead reviews and commits.
 
+**The owner's process (December 22), for every cricket model here:**
+
+* The bar is a model that would impress someone who does this for a living. Small details matter.
+* Each time a model looks finished, start an agent with no knowledge of the work so far and have it go over the model
+  extremely closely for an error or a missing piece.
+* Try to fix what it finds, worst first. Keep a change only if it makes the model better on matches it was not fitted
+  to; report it either way.
+* Then start again with a new agent, zooming in on what now looks worst.
+
 ## Wave 1 results (December 11)
 
 | # | Stream | Result | Where |
