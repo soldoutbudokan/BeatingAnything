@@ -42,6 +42,12 @@ VARIANT = "odi_base"
 HALF_LIFE = 9.0
 LAM = dict(l0=1.0, cov=2.0, cell=30.0, comp=5.0, cs=200.0, rw=3000, gs=20.0, venue=1000, venue2=2000, bat=40.0,
            bat_split=100.0, bat_type=150.0, bowl=100.0, bowl_split=100.0, team=30, sit=3.0)
+# December 2026's second model (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part D): every prior sized by marginal likelihood
+# (static/priors_odi.json, on deliveries before 2019), the terms it has, and what its ratings do with men who have no record
+TERMS = ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split", "team",
+         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "rm", "ri", "rbat", "rbowl")
+SPECS = {VARIANT: dict(half_life=HALF_LIFE, lam=LAM, fmt={}),
+         "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi"), fmt={"debut_prior": "both", "sub_unrated": True})}
 POOL_MONTHS, REF_MONTHS = 48, 46     # rated pool and reference deliveries behind the cut-off, as in the live ODI build
 N_SIMS = 10000
 MATCHES = folds.LIVE / "odi" / "matches.parquet"
@@ -58,8 +64,15 @@ QS = simulate.QS
 
 
 # %% fold records and files
-def fingerprint():
-    return json.dumps({"half_life": HALF_LIFE, "lam": LAM, "pool_months": POOL_MONTHS, "ref_months": REF_MONTHS}, sort_keys=True)
+def spec_of(variant):
+    """The fit settings of a variant: its own, or the first model's for one that only rates or simulates that model's fits."""
+    return SPECS.get(variant, SPECS[VARIANT])
+
+
+def fingerprint(variant=VARIANT):
+    s = spec_of(variant)
+    more = {"fmt": s["fmt"]} if s["fmt"] else {}
+    return json.dumps({"half_life": s["half_life"], "lam": s["lam"], "pool_months": POOL_MONTHS, "ref_months": REF_MONTHS, **more}, sort_keys=True)
 
 
 def formats(variant, fold, base=None, fmt_over=None):
@@ -69,7 +82,7 @@ def formats(variant, fold, base=None, fmt_over=None):
     d = folds.fold_dir(variant, fold, base)
     odi = dataclasses.replace(config.ODI, proc_dir=str(d), export_dir=str(d),
                               pool_since=str((c - pd.DateOffset(months=POOL_MONTHS)).date()),
-                              ref_since=str((c - pd.DateOffset(months=REF_MONTHS)).date()), **(fmt_over or {}))
+                              ref_since=str((c - pd.DateOffset(months=REF_MONTHS)).date()), **{**spec_of(variant)["fmt"], **(fmt_over or {})})
     test = dataclasses.replace(config.TEST, proc_dir=str(folds.data_dir(fold, "test", base)), export_dir=str(d / "test"))
     return {"odi": odi, "test": test}
 
@@ -100,12 +113,12 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
     warm: "prev" (this variant's fit of the fold before, if there is one), None, or "variant:fold"."""
     from models.intl.backtest.fitting import run_fit
     from models.intl.backtest.warm import warm_start_from
-    from models.intl.fit import build_design, fit_idx, forecast_part, known_at, load, make_fitter, weights
+    from models.intl.fit import build_design, fit_idx, forecast_part, known_at, load, make_fitter, saved, weights
     out = link_data(variant, fold, base)
-    meta_p = out / "meta.json"
+    HL, meta_p = spec_of(variant)["half_life"], out / "meta.json"
     if meta_p.exists() and (out / "sim_params.json").exists() and not force:
         meta = json.loads(meta_p.read_text())
-        if meta.get("fingerprint") != fingerprint():
+        if meta.get("fingerprint") != fingerprint(variant):
             raise RuntimeError(f"{variant}/{fold} is cached with different settings")
         return meta
     fm = formats(variant, fold, base)
@@ -113,16 +126,16 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
         fmt = fm["odi"]
         f = load("odi")
         assert f["date"].max() < folds.cut_of(fold), "fold data reaches past the cut-off"
-        lam = dict(LAM)
+        lam = dict(spec_of(variant)["lam"])
         f = known_at(f, fmt, lam, folds.cut_of(fold))
         ref = f["date"].max()
         idx = fit_idx(f, lam, ref)
-        w = weights(f["date"], ref, HALF_LIFE)
+        w = weights(f["date"], ref, HL)
         keep = w > 0.01
         fk = f[keep].reset_index(drop=True)
         D, X = build_design(fk, idx, fmt, lam)
         fitr = make_fitter(X, fk["y"].to_numpy(), w[keep], D, lam)
-        print(f"[{variant}/{fold}] design n={fitr.n:,} p={D.p:,} H={HALF_LIFE}", flush=True)
+        print(f"[{variant}/{fold}] design n={fitr.n:,} p={D.p:,} H={HL}", flush=True)
         W0, src, n_mapped = None, None, 0
         if warm == "prev":
             pf = previous(fold)
@@ -134,10 +147,9 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
             src = warm
         hist, secs = run_fit(fitr, W0, maxiter, tol)
         sd = 1.0 / np.sqrt(fitr.hessian_diag())
-        m = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=HALF_LIFE, lam=lam, ref_date=str(ref.date()), known=str(folds.cut_of(fold).date()),
+        m = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=HL, lam=lam, ref_date=str(ref.date()), known=str(folds.cut_of(fold).date()),
                  iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt="odi", secs=secs,
-                 given=getattr(fitr, "given", None), priors=getattr(fitr, "sizes", None),
-                 warm_from=src, n_warm=n_mapped, history=hist)
+                 **saved(fitr, fk), warm_from=src, n_warm=n_mapped, history=hist)
         tmp = out / "model.pkl.tmp"
         with open(tmp, "wb") as fh:
             pickle.dump(forecast_part(m), fh)
@@ -146,7 +158,7 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
               flush=True)
         from models.intl import ratings
         ratings.main("odi")
-    meta = dict(variant=variant, fold=fold, cut=str(folds.cut_of(fold).date()), fingerprint=fingerprint(), iters=m["iters"],
+    meta = dict(variant=variant, fold=fold, cut=str(folds.cut_of(fold).date()), fingerprint=fingerprint(variant), iters=m["iters"],
                 loss=m["loss"], secs=secs, warm_from=src, ref_date=m["ref_date"], message=str(getattr(fitr.res, "message", "")))
     meta_p.write_text(json.dumps(meta, indent=1, default=str))
     return meta

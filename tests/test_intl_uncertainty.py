@@ -125,6 +125,47 @@ class SimOptions(unittest.TestCase):
         self.assertGreater(run(bat=[wicket])["man"], 1.1 * plain["man"])
         self.assertGreater(run(bowl=[wicket])["bowler"], 1.05 * plain["bowler"])
 
+    def test_the_terms_of_the_crease_act_where_they_should(self):
+        """The tables for the balls after a wicket, who is in with whom, the ball of the over and the end of a day: a set of byes that no
+        other delivery can bring comes on every delivery a row names, and on no other."""
+        p, zero = simcheck.synthetic_params("test"), [0.0] * 11
+        never, sure = list(zero), list(zero)
+        never[2], sure[2] = -60.0, 120.0
+        job = dict(simcheck.fixtures("test")[0], n=12)
+        job["opts"] = dict(job["opts"], diag="balls", overs=450)
+        role = [0, 0, 1, 1, 2, 2, 2, 3, 4, 5, 6]                         # opener ... number eight, nine, ten, eleven
+        for side in "AB":
+            for k, i in enumerate(job[side]["order"]):
+                p["batters"][i] = dict(p["batters"][i], ro=role[k])
+
+        def rows(**tables):
+            r = simcheck.run_cli(dict(p, had=never * 6, **tables), [job], hists=[])["home"]["diag"]["balls"]
+            d = pd.DataFrame([x[:9] for x in r], columns=["inn", "over", "stk", "nst", "bowler", "legal", "cls", "bat", "runs"])
+            d["i"] = ((d["inn"] != d["inn"].shift()) | (d["legal"] < d["legal"].shift())).cumsum()
+            d["m"] = ((d["inn"] == 1) & (d["i"] != d["i"].shift())).cumsum()
+            fell = d["cls"].isin([3, 4])
+            last = pd.Series(np.where(fell, np.arange(len(d)), np.nan)).groupby(d["i"]).transform(lambda x: x.shift().ffill())
+            d["since"] = (np.arange(len(d)) - last - 1).fillna(-1).astype(int)
+            d["faced"] = d["cls"].ne(0).groupby([d["i"], d["stk"]]).cumsum() - d["cls"].ne(0)
+            group = np.maximum(np.array(role) - 2, 0)
+            d["a"], d["b"], d["ball"] = group[d["stk"]], group[d["nst"]], d["legal"] - 6 * d["over"]
+            d["left"] = 540 - (~d["cls"].isin([0, 1])).groupby(d["m"]).transform(lambda x: x.cumsum().shift(fill_value=0)) % 540
+            return d, d["cls"].eq(2)
+
+        def table(n, k):
+            return [x for j in range(n) for x in (sure if j == k else zero)]
+        edges = dict(since_edges=[0, 1, 4, 12, 30], since_end=60)
+        for tables, named in (
+                (dict(since=table(10, 0), **edges), lambda d: d["since"].eq(0) & (d["faced"] <= d["since"])),                       # the new man's first ball
+                (dict(since=table(10, 7), **edges), lambda d: d["since"].between(4, 11) & (d["faced"] > d["since"])),               # the man who stayed
+                (dict(pair=table(25, 9), farm=zero * 24), lambda d: d["a"].eq(1) & d["b"].eq(4)),                                    # an eight with an eleven
+                (dict(pair=zero * 25, farm=table(24, 5)), lambda d: (d["a"] < d["b"]) & (d["b"] >= 3) & d["ball"].eq(5)),        # the better man, last ball
+                (dict(pair=zero * 25, farm=table(24, 12)), lambda d: (d["a"] > d["b"]) & (d["a"] >= 3) & d["ball"].eq(0)),       # a ten, first ball
+                (dict(stumps=table(3, 1)), lambda d: d["left"].between(7, 30))):                                                   # the last five overs of a day
+            d, byes = rows(**tables)
+            self.assertGreater(named(d).sum(), 10, list(tables))
+            pd.testing.assert_series_equal(byes, named(d), check_names=False, obj=str(list(tables)))
+
     def test_free_hit_and_last_ball(self):
         """The two ODI terms touch only the balls they name."""
         p = simcheck.synthetic_params("odi")

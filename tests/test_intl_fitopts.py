@@ -149,7 +149,6 @@ class DebutPrior(unittest.TestCase):
                "bat_exp": np.zeros((len(ROLES_BAT) * ne, K)), "bowl_exp": np.zeros((6 * ne, K))}
         M = SimpleNamespace(fmt=SimpleNamespace(exp_edges=[0, 1, 2], ref_since="2020-01-01"), blocks=blk, blk=lambda n, sd=False: blk.get(n))
         M.exp_term = lambda side, role, e: ratings.Model.exp_term(M, side, role, e)
-        M.role_term = lambda side, role: ratings.Model.role_term(M, side, role)
         n = 1000
         f = pd.DataFrame({"date": pd.Timestamp("2024-01-01"), "exp_bat_row": 0, "exp_bowl_row": 0, "role_bat_row": np.arange(n) % len(ROLES_BAT),
                           "role_bowl_row": np.arange(n) % 6, "age_bat_b": 3, "age_bowl_b": 4,
@@ -170,7 +169,7 @@ class Variants(unittest.TestCase):
         for name in variants.VARIANTS:
             H, lam = variants.hyper_of(variants.get(name))
             self.assertGreater(H, 0)
-            self.assertTrue(all(isinstance(v, (int, float)) for v in lam.values()), name)
+            self.assertTrue(all(isinstance(v, (int, float)) for k, v in lam.items() if k != "priors"), name)
 
     def test_rescaling_keeps_the_prior_against_the_data(self):
         r = variants.rescaled(5.0)

@@ -131,13 +131,6 @@ class Marks(unittest.TestCase):
         self.assertEqual(prep.free_hits(b).tolist(), [False, True, True, False, False, True, True, False, False, False])
         self.assertFalse(prep.free_hits(b.assign(date=pd.Timestamp("2006-01-01"))).any())
 
-    def test_careers_older_than_the_record(self):
-        b = pd.DataFrame({"date": pd.to_datetime(["2003-05-01", "2006-05-01", "2006-06-01"]), "batter": ["old", "new", "new"],
-                          "non_striker": ["x", "partner", "partner"], "bowler": ["w", "old", "late"]})
-        r = prep.before_record(b)
-        self.assertEqual(r["old_bat"].tolist(), [True, False, False])
-        self.assertEqual(r["old_bowl"].tolist(), [True, True, False])
-
     def test_the_men_in_and_the_last_wicket(self):
         """Two innings: a wicket, a wide straight after it, a partner who never faces a ball."""
         i = config.ROLES_BAT.index

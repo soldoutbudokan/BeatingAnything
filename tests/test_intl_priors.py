@@ -1,13 +1,21 @@
 """The ball model's priors (models/intl/priors.py): the fitter, its curvature, and the sizing against exact algebra and known answers."""
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
+import pandas as pd
+
+from models.intl import config
+from models.intl.backtest import odi, variants
 
 try:
     import numba
     import scipy.sparse as sp
-    from models.intl import priors
-    from models.intl.fit import Design, RWFitter
+    from models.intl import final_fit, priors
+    from models.intl.fit import Design, RWFitter, make_fitter
 except ImportError:   # numba is not in the locked test requirements
     priors = None
 
@@ -114,6 +122,33 @@ class Small(OneThread):
             miss = (r - np.diag(exact) / np.diag(q.cov)) / se
             self.assertLess(np.abs(miss).max(), 4.0, q.name)
             self.assertLess(se.max(), 0.08, q.name)
+
+    def test_draws_of_the_error_have_the_inverse_curvature_for_covariance(self):
+        E = np.stack([e.ravel() for e in priors.errors(self.f, self.f.W, 1500, seed=3, tol=1e-4)])
+        self.assertLess(np.abs(E.mean(0) / np.sqrt(np.diag(self.V) / len(E))).max(), 4.6)
+        C, d = E.T @ E / len(E), np.sqrt(np.diag(self.V))
+        miss = (C - self.V) / np.sqrt((np.outer(d ** 2, d ** 2) + self.V ** 2) / len(E))
+        self.assertLess(abs(np.square(miss).mean() - 1), 0.15)
+        self.assertLess(np.abs(miss).max(), 6.0)
+
+    def test_doubt_splits_the_error_as_a_day_is_drawn(self):
+        """Two matches of two innings: what the sides of a match share, what is left of a side, and what is left of a man."""
+        n, K = 1200, priors.KM
+        f = pd.DataFrame({"date": pd.Timestamp("2020-01-01"), "match_id": np.arange(n) * 2 // n, "inn": 1 + np.arange(n) * 4 // n % 2,
+                          "batter": np.asarray(self.X[:, 2:8].argmax(1)).ravel()})
+        f["bat_team"], f["bowler"] = np.where(f["inn"] == 1, "X", "Y"), np.where(f["inn"] == 1, "v", "w")
+        got = priors.doubt(self.f, f, draws=400, seed=4)
+        keep = np.setdiff1d(np.arange(self.D.p), self.f.rows(["re_inn"]))
+        x = np.stack([np.asarray(self.X[(f["match_id"] == m).to_numpy() & (f["inn"] == i).to_numpy()].mean(0)).ravel() for m in (0, 1) for i in (1, 2)])
+        x[:, np.setdiff1d(np.arange(self.D.p), keep)] = 0.0
+        cov = lambda a, b: np.einsum("i,j,iajb->ab", a, b, self.V.reshape(self.D.p, K, self.D.p, K))
+        shared = sum(cov(x[2 * m], x[2 * m + 1]) + cov(x[2 * m + 1], x[2 * m]) for m in (0, 1)) / 4
+        side = sum(cov(v, v) for v in x) / 4 - shared
+        step = self.cov / 4                                 # a season on: the walk of cs (there is no walk of gs here)
+        for k, want in (("match", shared + step), ("side", side)):
+            np.testing.assert_allclose(np.diag(got[k]), np.diag(want), rtol=0.25, atol=0.1 * np.diag(shared + side).max())
+        self.assertLess(np.abs(got["bowl"]).max(), 1e-12)   # one bowler an innings: nothing of his own
+        self.assertGreater(np.trace(got["bat"]), 0.0)
 
     def test_a_row_alone_in_the_design_is_pinned_down_as_informed_says(self):
         D = design(io=(1, "l0"), bat=(3, "bat"), cs=(["x|1"], "cs"))
@@ -258,6 +293,47 @@ class Recovery(OneThread):
         sd = np.sqrt(np.diag(np.array(pri["ridge_bat"])))
         self.assertAlmostEqual(sd[at], 0.6, delta=0.2)
         self.assertLess(sd[priors.NAMES.index("r1")], 0.12)
+
+
+# %% how a build finds them
+class Settings(unittest.TestCase):
+    def test_a_walk_forward_variant_names_its_terms(self):
+        hl, lam = variants.hyper_of(variants.get("sized"))
+        self.assertEqual((hl, lam["priors"], lam["own"]), (14.0, "test", 1.0))
+        self.assertNotIn("bat_recent", lam)
+        self.assertNotEqual(variants.fingerprint(variants.get("sized")), variants.fingerprint(variants.get("baseline")))
+
+    def test_the_first_odi_model_keeps_its_settings(self):
+        self.assertEqual(odi.spec_of("odi_sub"), odi.SPECS["odi_base"])      # a variant that only rates that model's fits
+        self.assertEqual(json.loads(odi.fingerprint())["lam"], odi.LAM)
+        self.assertNotIn("fmt", json.loads(odi.fingerprint()))
+        s = odi.spec_of("odi_sized")
+        self.assertEqual((s["lam"]["priors"], s["fmt"]), ("odi", {"debut_prior": "both", "sub_unrated": True}))
+        fm = odi.formats("odi_sized", "f2023", base=Path(tempfile.gettempdir()) / "none", fmt_over={"sub_unrated": False})
+        self.assertEqual((fm["odi"].debut_prior, fm["odi"].sub_unrated), ("both", False))
+
+
+@unittest.skipIf(priors is None, "numba / scipy not installed")
+class Files(OneThread):
+    def test_sizes_survive_the_trip_and_none_may_be_missing(self):
+        rng, D = np.random.default_rng(0), design(io=(1, "l0"), bat=(8, "bat"), cs=(["x|1"], "cs"))
+        X, y = matrix(D, [np.zeros(200, int), rng.integers(0, 8, 200), np.zeros(200, int)]), rng.integers(0, 11, 200)
+        C = np.diag(np.linspace(0.01, 0.1, priors.KM))
+        lam = config.sized(["l0", "bat", "cs", "rw"], "x")
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(priors, "STATIC", Path(t)):
+            priors.write_static({"ridge_io": C, "ridge_bat": C * 2}, "x", sized_on="made-up balls")
+            with self.assertRaisesRegex(ValueError, "ridge_cs"):
+                make_fitter(X, y, np.ones(200), D, lam)
+            priors.write_static({k: C * 2 for k in ("ridge_io", "ridge_bat", "ridge_cs", "walk_cs")}, "x")
+            f = make_fitter(X, y, np.ones(200), D, lam)
+        np.testing.assert_allclose({q.name: q for q in f.parts}["ridge_bat"].cov, 2 * C)
+
+    def test_the_published_settings_may_name_sizes(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(final_fit, "STATIC", Path(t)):
+            (Path(t) / "hyper_odi.json").write_text(json.dumps({"half_life": 9, "terms": ["bat", "rw"], "priors": "odi"}))
+            self.assertEqual(final_fit.hyper(config.FORMATS["odi"]), (9.0, {"bat": 1.0, "rw": 1.0, "priors": "odi"}))
+            (Path(t) / "hyper_odi.json").write_text(json.dumps({"half_life": 9, "lam": {"bat": 40, "xf": None}}))
+            self.assertEqual(final_fit.hyper(config.FORMATS["odi"]), (9.0, {"bat": 40}))
 
 
 if __name__ == "__main__":

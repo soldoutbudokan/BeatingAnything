@@ -147,17 +147,6 @@ def night_matches(m, path=None):
     return set(t.loc[t["night"] == 1, "match_id"]) & set(m["match_id"].astype(str))
 
 
-RECORD_FULL = pd.Timestamp("2005-01-01")   # ball-by-ball data covers half the matches of 2003 and 2004 and almost none before
-
-
-def before_record(b):
-    """{old_bat, old_bowl} per delivery: whether the man was already playing before the data covers most matches. His career
-    balls are then an undercount: McGrath, Warne and Lara enter as newcomers in 2003."""
-    long = pd.concat([b.groupby(c, observed=True)["date"].min() for c in ("batter", "non_striker", "bowler")])
-    old = set(long.index[(long < RECORD_FULL).to_numpy()])
-    return {"old_bat": b["batter"].isin(old).to_numpy(), "old_bowl": b["bowler"].isin(old).to_numpy()}
-
-
 def free_hits(b):
     """Whether each delivery is a free hit: the last ball before it in the innings, wides apart, was a no-ball (ODIs, from the
     1 October 2007 rule)."""
@@ -366,8 +355,6 @@ def build(key):
     b["comp_season"] = b["country"] + "|" + b["season"]
     b["year"] = b["date"].dt.year.astype(str)
     b["night"] = b["match_id"].astype(str).isin(night_matches(m)).to_numpy()
-    for c, v in before_record(b).items():
-        b[c] = v
     # ---- match state
     avail_q = overs_available(m) if key == "test" else None
     for c, v in {**match_state(b, key), **(time_left(b, m, avail_q) if key == "test" else {"free_hit": free_hits(b)})}.items():
@@ -407,7 +394,7 @@ def build(key):
             "bat_team", "bowl_team", "bat_home", "bowl_home", "night", "bat_hand", "bowl_subtype", "bowl_spin", "y", "cls", "legal",
             "runs_bat", "runs_extras", "runs_total", "wides", "noballs", "byes", "wicket_kind", "player_out",
             "score_before", "target", "lead_before", "since_w", "over_had", "bat_pos", "bat_pos_mean", "bowl_opm", "role_bat_row", "role_ns_row", "role_bowl_row",
-            "exp_bat_row", "exp_bowl_row", "old_bat", "old_bowl", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
+            "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
             "bowl_legal_before", "pp_type", "reduced", "winner", "result", "brun_before"]
     keep += ["rrr", "rrr_b", "wih_b", "free_hit"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b"]
     keep += rec_cols

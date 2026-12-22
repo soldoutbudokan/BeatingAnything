@@ -16,17 +16,17 @@ from models.intl import prep, records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
                                 RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
-from models.intl.fit import (LOW_ORDER, SINCE_EDGES, SINCE_END, XF_LEVELS, build_design, decades, known_at, load, own_edge, pair_group,
+from models.intl.fit import (LOW_ORDER, SINCE_EDGES, SINCE_END, XF_LEVELS, build_design, known_at, load, own_edge, pair_group,
                              pair_rows, step_defs)
 from models.intl.subtypes import SUB_GROUPS, SUB_YEARS, add_sub_unrated, sub_shares  # noqa: F401  (re-exported)
 from models.intl.prep import ROLE_INNINGS, age_bucket, bat_role, xfmt_current
 
 C = {c: i for i, c in enumerate(CLASSES)}
 INACTIVE_GRACE, INACTIVE_TAU = 1.0, 2.0   # years: individual deviations decay as exp(-(gap - grace)/tau)
-BAT_BLOCKS = ["bat", "bat_pp", "bat_death", "bat_spin", "bat_early", "bat_away", "bat_type", "bat_role", "bat_tr", "bat_exp", "bat_exp_all",
-              "bat_old", "bat_age", "bat_team", "bat_xf", "bat_dom_n", "bat_dom", "sub_lhb", "bowl_lhb", "tail", "pair", "farm"]
-BOWL_BLOCKS = ["bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bowl_away", "bowl_role", "bowl_tr", "bowl_exp", "bowl_exp_all", "bowl_old", "bowl_age", "bowl_team",
-               "bowl_xf", "bowl_dom_n", "bowl_dom", "sub", "sub_lhb", "sub_ph", "bat_spin", "bat_type", "venue_spin", "comp_spin", "cs_spin",
+BAT_BLOCKS = ["bat", "bat_pp", "bat_death", "bat_spin", "bat_early", "bat_away", "bat_type", "bat_role", "bat_exp", "bat_exp_all",
+              "bat_age", "bat_team", "bat_xf", "bat_dom", "sub_lhb", "bowl_lhb", "tail", "pair", "farm"]
+BOWL_BLOCKS = ["bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bowl_away", "bowl_role", "bowl_exp", "bowl_exp_all", "bowl_age", "bowl_team",
+               "bowl_xf", "bowl_dom", "sub", "sub_lhb", "sub_ph", "bat_spin", "bat_type", "venue_spin", "comp_spin", "cs_spin",
                "gs_spin", "mo_spin", "spell"]
 ENV_BLOCKS = ["comp", "comp_spin", "comp_ph", "cs", "cs_spin", "venue", "venue_late", "venue_spin", "dn"]
 # optional blocks (models/intl/fit.py): player recent shifts and team x year walks go with the player; named
@@ -109,21 +109,13 @@ class Model:
                 out.append(np.arange(o, o + len(labels)))
         return np.concatenate(out)
 
-    def role_term(self, side, role):
-        """A role's own term (a number or an array of roles) on the projection date: its level, and its slow change when the fit has
-        one."""
-        out = self.blk(side + "_role")[role]
-        return out + float(decades([self.proj_date])[0]) * self.blk(side + "_tr")[role] if side + "_tr" in self.blocks else out
-
-    def exp_term(self, side, role, e, old=False):
+    def exp_term(self, side, role, e):
         """Experience term of a role and an experience bucket (numbers or arrays): the role's own, plus the shared one when the fit
-        has it. A man who was playing before the data begins (old) has the side's constant for such men instead, when the fit has it."""
+        has it."""
         role, e, ne = np.asarray(role), np.asarray(e), len(self.fmt.exp_edges)
         out = self.blk(side + "_exp")[role * ne + e]
         if side + "_exp_all" in self.blocks:
             out = out + self.blk(side + "_exp_all")[(role >= (LOW_ORDER if side == "bat" else 3)) * ne + e]
-        if side + "_old" in self.blocks and np.any(old):
-            out = np.where(np.asarray(old, bool)[..., None], self.blk(side + "_old")[0], out)
         return out
 
     def latest_season(self, country):
@@ -196,9 +188,6 @@ def current_covariates(f, fmt, styles, proj_date, known=None):
     cw["exp"] = np.searchsorted(np.asarray(fmt.exp_edges), cw["balls"].to_numpy(), side="right") - 1
     cw["team"] = f.groupby("bowler")["bowl_team"].last().astype(str).reindex(cw.index)
     cw["spin"] = spin
-    for c, who in ((cb, "bat"), (cw, "bowl")):
-        ids = "batter" if who == "bat" else "bowler"
-        c["old"] = f.groupby(ids)["old_" + who].last().reindex(c.index).fillna(False).astype(bool) if "old_" + who in f else False
     out = Outside(fmt, styles, proj_date, known)
     return out.add(cb, "bat"), out.add(cw, "bowl")
 
@@ -243,10 +232,7 @@ def dom_term(M, side, c):
     if side + "_dom" not in M.blocks:
         return out
     rate, pre = M.blk(side + "_dom"), records.PREFIX[side]
-    level = M.blk(side + "_dom_n") if side + "_dom_n" in M.blocks else None
     for j, g in enumerate(records.SOURCES[M.fmt.key]):
-        if level is not None:
-            out += np.vstack([np.zeros((1, K)), level[3 * j:3 * j + 3]])[c[f"{pre}_{g}_n"].fillna(0).to_numpy().astype(int)]
         out += c[f"{pre}_{g}_a"].fillna(0).to_numpy(float)[:, None] * rate[2 * j] + c[f"{pre}_{g}_o"].fillna(0).to_numpy(float)[:, None] * rate[2 * j + 1]
     return out
 
@@ -270,7 +256,7 @@ def outside_terms(M, side, c, spin=None):
 def debutants(fmt, f, side, since=None):
     """The deliveries since `since` (default: the format's reference window) of men in their first few in the format."""
     r = f[f["date"] >= (since or fmt.ref_since)]
-    return r[(r[f"exp_{side}_row"] == 0) & ~(r["old_" + side].to_numpy().astype(bool) if "old_" + side in r else False)]
+    return r[r[f"exp_{side}_row"] == 0]
 
 
 def newcomers(M, f, styles, proj_date, rated):
@@ -318,7 +304,7 @@ def folded_players(M, f, styles, proj_date, debut_prior=False):
     team_b = np.where((ti >= 0)[:, None], M.blk("bat_team")[np.maximum(ti, 0)], 0.0)
     tt = M.team_terms("bat")
     team_b = team_b + np.array([tt.get(t, np.zeros(K)) for t in c["team"].astype(str)])
-    prior = (M.role_term("bat", role) + M.exp_term("bat", role, c["exp"].fillna(0).astype(int).to_numpy(), c["old"].eq(True).to_numpy())
+    prior = (M.blk("bat_role")[role] + M.exp_term("bat", role, c["exp"].fillna(0).astype(int).to_numpy())
              + team_b + outside_terms(M, "bat", c))
     fb = inact(ids)[:, None]
     nbat = len(ids)
@@ -338,7 +324,7 @@ def folded_players(M, f, styles, proj_date, debut_prior=False):
     team_w = np.where((ti >= 0)[:, None], M.blk("bowl_team")[np.maximum(ti, 0)], 0.0)
     tt = M.team_terms("bowl")
     team_w = team_w + np.array([tt.get(t, np.zeros(K)) for t in c["team"].astype(str)])
-    prior = (M.role_term("bowl", role) + M.exp_term("bowl", role, c["exp"].fillna(0).astype(int).to_numpy(), c["old"].eq(True).to_numpy())
+    prior = (M.blk("bowl_role")[role] + M.exp_term("bowl", role, c["exp"].fillna(0).astype(int).to_numpy())
              + team_w + outside_terms(M, "bowl", c, spin))
     fw = inact(ids)[:, None]
     rw_ = M.blk("bowl_recent")
@@ -351,8 +337,8 @@ def folded_players(M, f, styles, proj_date, debut_prior=False):
     # priors for players the model has not seen: role mean at the least-experienced bucket and unknown age;
     # the simulator adds the team term
     au = na - 1
-    pri_b = {r: M.role_term("bat", i) + M.exp_term("bat", i, 0) + M.blk("bat_age")[au] for i, r in enumerate(ROLES_BAT)}
-    pri_w = {r: M.role_term("bowl", i) + M.exp_term("bowl", i, 0) + M.blk("bowl_age")[int(i >= 3) * na + au]
+    pri_b = {r: M.blk("bat_role")[i] + M.exp_term("bat", i, 0) + M.blk("bat_age")[au] for i, r in enumerate(ROLES_BAT)}
+    pri_w = {r: M.blk("bowl_role")[i] + M.exp_term("bowl", i, 0) + M.blk("bowl_age")[int(i >= 3) * na + au]
              for i, r in enumerate(ROLES_BOWL)}
     if debut_prior:
         db, dw = debut_priors(M, f)
@@ -381,7 +367,7 @@ def debut_priors(M, f, since=None):
         pri = {}
         for i, role in enumerate(roles):
             k = rr == i
-            pri[role] = M.role_term(side, i) + M.exp_term(side, i, 0) + (extra[k].mean(0) if k.sum() >= 200 else allm)
+            pri[role] = M.blk(side + "_role")[i] + M.exp_term(side, i, 0) + (extra[k].mean(0) if k.sum() >= 200 else allm)
         out.append(pri)
     return out[0], out[1]
 
@@ -861,11 +847,14 @@ SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "bat": "re_ba
 
 
 def swing_vectors(M, least=1e-4):
-    """{draw: [11-vectors]} for the simulator (sim_params.swings) from the covariances the fit had for its swings: each draw's principal
-    axes times their standard deviations. None for a fit without them. A side bats once in an ODI: its swing goes with the innings'."""
+    """{draw: [11-vectors]} for the simulator (sim_params.swings) from the covariances the fit had for its swings, plus what it does not
+    know of a match, a side and a man (priors.doubt): each draw's principal axes times their standard deviations. None for a fit without
+    them. A side bats once in an ODI: its swing goes with the innings'."""
     if M.m.get("given") is None or not M.m.get("swings"):
         return None
     C_ = {k: np.asarray(M.m["priors"]["ridge_" + b], float) if b in M.m["swings"] else np.zeros((K - 1, K - 1)) for k, b in SWINGS.items()}
+    for k, c in (M.m.get("doubt") or {}).items():
+        C_[k] = C_[k] + np.asarray(c, float)
     if M.fmt.key == "odi":
         C_["inn"], C_["side"] = C_["inn"] + C_["side"], np.zeros((K - 1, K - 1))
     out = {}
@@ -1099,7 +1088,7 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
     if "own" in M.blocks:   # a side in its own kind of conditions against one that is not; signed like the home edge
         params["own"] = {"edge": r3(M.blk("own")[0]), "edge_spin": r3(M.blk("own")[1]), "asia": sorted(t for t, r in REGION.items() if r == "asia")}
     # the average newcomer's age and records inside the priors, which a man's own replace when they are known (newcomers.json)
-    params["newcomer"] = {side: {r: r3(v - M.role_term(side, i) - M.exp_term(side, i, 0)) for i, (r, v) in enumerate(pri.items())}
+    params["newcomer"] = {side: {r: r3(v - M.blk(side + "_role")[i] - M.exp_term(side, i, 0)) for i, (r, v) in enumerate(pri.items())}
                           for side, pri in (("bat", pri_b), ("bowl", pri_w))}
     if fmt.sub_unrated:
         add_sub_unrated(params, sub_shares(f))

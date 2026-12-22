@@ -11,16 +11,17 @@ import sys
 import numpy as np
 
 from models.intl import records
-from models.intl.config import FORMATS, STATIC
-from models.intl.fit import fit_model, forecast_part, known_at, load
+from models.intl.config import FORMATS, STATIC, sized
+from models.intl.fit import fit_model, forecast_part, known_at, load, saved
 
 
 def hyper(fmt):
-    """Adopted configuration (tracked, so a fresh clone reproduces the model); defaults until one is adopted."""
+    """Adopted configuration (tracked, so a fresh clone reproduces the model); defaults until one is adopted. A file with "priors"
+    names the terms of the fit and the file that holds the size of each one's prior."""
     p = STATIC / f"hyper_{fmt.key}.json"
     if p.exists():
         h = json.loads(p.read_text())
-        return float(h["half_life"]), {k: v for k, v in h["lam"].items() if v is not None}
+        return float(h["half_life"]), sized(h["terms"], h["priors"]) if "priors" in h else {k: v for k, v in h["lam"].items() if v is not None}
     return fmt.default_half_life, dict(fmt.default_lam)
 
 
@@ -39,8 +40,7 @@ def main(key, maxiter=800, tol=1e-9, out_name="model.pkl", before=None):
     fitr, D, idx = fit_model(f, fmt, lam, H, ref, idx=idx, maxiter=maxiter, tol=tol, verbose=True)
     sd = 1.0 / np.sqrt(fitr.hessian_diag())
     out = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=H, lam=lam, ref_date=str(ref.date()),
-               iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt=key, known=known,
-               given=getattr(fitr, "given", None), priors=getattr(fitr, "sizes", None))
+               iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt=key, known=known, **saved(fitr, fitr.frame))
     tmp = fmt.proc / (out_name + ".tmp")
     with open(tmp, "wb") as fh:
         pickle.dump(forecast_part(out), fh)

@@ -118,7 +118,7 @@ def frame(key, jobs, results, sp, M, overs):
     for c, v in prep.crease(b).items():
         b[c] = v
     b["role_ns_row"] = b["non_striker"].map({p: v.get("ro", 5 if v["tl"] else 0) for p, v in sp["batters"].items()})    # as the simulator has it
-    for c in ("role_bowl_row", "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "xb_b", "xw_b", "old_bat", "old_bowl"):
+    for c in ("role_bowl_row", "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "xb_b", "xw_b"):
         b[c] = 0
     for c in ("xb_a", "xb_o", "xw_a", "xw_o", *(f"{s}_{src}_{x}" for s in "bw" for src in ("FC", "LA", "T20", "ODI", "TEST") for x in "nao")):
         b[c] = 0.0
@@ -127,7 +127,7 @@ def frame(key, jobs, results, sp, M, overs):
 
 # %% the comparison
 def check(key, matches=16, n=4, seed=0, overs=420):
-    """Largest gap in log-odds between the simulator's chances and the fit's, by match state; raises if any is wider than CLOSE."""
+    """Every simulated delivery with the widest gap in log-odds between the simulator's chances of its outcomes and the fit's."""
     fmt = FORMATS[key]
     sp = bare(json.loads((fmt.export / "sim_params.json").read_text()))
     M = Model(key, given=True)
@@ -161,7 +161,14 @@ def check(key, matches=16, n=4, seed=0, overs=420):
     return b
 
 
+def main(key):
+    """A step of the build: stops it if any delivery is further off than rounding explains, and leaves parity.json beside the fit."""
+    gap = check(key)["gap"]
+    if gap.max() >= CLOSE:
+        raise SystemExit(f"{key}: the simulator and the fit disagree")
+    (FORMATS[key].proc / "parity.json").write_text(json.dumps({"deliveries": len(gap), "widest": round(float(gap.max()), 5), "average": round(float(gap.mean()), 5)}))
+
+
 if __name__ == "__main__":
     for k in (sys.argv[1:] or ["odi", "test"]):
-        if check(k)["gap"].max() >= CLOSE:
-            raise SystemExit(f"{k}: the simulator and the fit disagree")
+        main(k)

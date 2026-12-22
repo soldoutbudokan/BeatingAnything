@@ -408,7 +408,7 @@ class NothingAfterTheCut(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp, mock.patch.object(odi, "link_data", return_value=Path(tmp)), \
                     stubs(models__intl__backtest__fitting=dict(run_fit=step),
                           models__intl__fit=dict(load=lambda key: f, known_at=lambda f, *a: f, fit_idx=step, make_fitter=step, build_design=step,
-                                                 forecast_part=step, weights=step)):
+                                                 forecast_part=step, saved=step, weights=step)):
                 odi.fit_fold("f2025")
         with self.assertRaisesRegex(AssertionError, "past the cut-off"):
             fit("2025-07-01")

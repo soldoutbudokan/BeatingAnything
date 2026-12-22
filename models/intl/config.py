@@ -147,6 +147,12 @@ TEST = Fmt(
 )
 FORMATS = {"odi": ODI, "test": TEST}
 
+
+def sized(terms, priors):
+    """Settings of a fit whose priors are sized: the terms it has (their numbers are not read) and which static/priors_<name>.json
+    holds the covariance of each part (models/intl/priors.py)."""
+    return {**dict.fromkeys(terms, 1.0), "priors": priors}
+
 # ODI chase pressure: required run rate buckets (2nd innings)
 RRR_EDGES = [-1e9, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 10.0, 12.0, 15.0, 1e9]
 RRR_LABELS = ["<3.5", "3.5-4.5", "4.5-5.5", "5.5-6.5", "6.5-7.5", "7.5-8.5", "8.5-10", "10-12", "12-15", "15+"]

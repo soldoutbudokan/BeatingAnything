@@ -18,7 +18,7 @@ from scipy.optimize import minimize
 
 from models.intl.backtest import folds, variants
 from models.intl.backtest.warm import warm_start_from
-from models.intl.fit import KM, build_design, fit_idx, forecast_part, known_at, load, make_fitter, weights
+from models.intl.fit import KM, build_design, fit_idx, forecast_part, known_at, load, make_fitter, saved, weights
 
 SCRATCH = Path("/tmp/claude-0/s/150086931710/scratchpad/wf")
 
@@ -95,8 +95,7 @@ def fit_fold(variant, fold, spec=None, warm="default", maxiter=None, tol=1e-9, t
         sd = 1.0 / np.sqrt(fitr.hessian_diag())
         m = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=H, lam=lam, ref_date=str(ref.date()), known=str(folds.cut_of(fold).date()),
                  iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt="test",
-                 given=getattr(fitr, "given", None), priors=getattr(fitr, "sizes", None),
-                 secs=secs, warm_from=src, n_warm=n_mapped, history=hist)
+                 **saved(fitr, fk), secs=secs, warm_from=src, n_warm=n_mapped, history=hist)
         tmp = out / "model.pkl.tmp"
         with open(tmp, "wb") as fh:
             pickle.dump(forecast_part(m), fh)

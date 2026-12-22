@@ -1,12 +1,12 @@
 """Try a change to the ball model: fit it on walk-forward folds and score the balls each fold held out.
 
-A variant is the published ODI or Test settings with some penalties changed, added or dropped (None). Each fold's fit starts
-from the unchanged model's solution, so a variant takes a minute or two. The held-out balls are priced with everything frozen
-at the cut-off (the side's Elo too), as a published build would.
+A variant is the ODI or Test settings of 20 December 2026 with some penalties changed, added or dropped (None). Each fold's fit
+starts from the solution of the variant it builds on, so a small change takes a minute or two. The held-out balls are priced with
+everything frozen at the cut-off, as a published build would.
 
     python -m models.intl.backtest.lab odi base y2015 y2016 y2017 y2018
-    python -m models.intl.backtest.lab odi elo y2015 ...
-    python -m models.intl.backtest.lab odi table base elo -- y2015 y2016 y2017 y2018
+    python -m models.intl.backtest.lab odi osize2nowmencov y2015 ...
+    python -m models.intl.backtest.lab odi table base osize2nowmencov -- y2015 y2016 y2017 y2018
     python -m models.intl.backtest.lab test score base y2015 ...        (a saved fit's held-out balls again)
 """
 # %% imports
@@ -18,12 +18,12 @@ import time
 import numpy as np
 import pandas as pd
 
-from models.intl import config, elo_blend, records
-from models.intl.backtest import folds, odi
+from models.intl import config, records
+from models.intl.backtest import folds, odi, variants
 from models.intl.config import CLASSES, FULL_MEMBERS
 
 RUNS = {"r0": 0, "r1": 1, "r2": 2, "r3": 3, "r4": 4, "r6": 6}
-BASE = {"odi": (odi.HALF_LIFE, odi.LAM), "test": (14.0, None)}
+BASE = {"odi": (odi.HALF_LIFE, odi.LAM), "test": (variants.BASE_HALF_LIFE, variants.BASE_LAM)}
 
 # name: penalties changed, added or (None) dropped; "half_life" is the memory in years; "frame" the definition of the roles; "warm"
 # the variant whose fit it starts from (base unless given). "base" is the model as it stood on 20 December 2026, so its roles are
@@ -58,14 +58,7 @@ VARIANTS = {
                    ridge_bowl_age=150.0, bat=32.0, bat_split=160.0, bat_type=200.0, bowl=110.0, bowl_split=250.0, ridge_bowl_team=90.0,
                    ridge_sub_lhb=10.0, ridge_sub_ph=15.0, venue=600.0, venue2=1200.0, gs=10.0, rw_gs=1500.0, comp=25.0, cell=90.0,
                    ridge_io=6.0, ridge_ipw=7.0, ridge_bf=5.0, ridge_chase=9.0),
-    "elo": dict(frame="old", elo=1.0),
-    "elo_team100": dict(frame="old", elo=1.0, team=100.0),
-    "ts100": dict(frame="old", ts=30.0, rw_ts=100.0),
-    "ts300": dict(frame="old", ts=30.0, rw_ts=300.0),
-    "ts1000": dict(frame="old", ts=30.0, rw_ts=1000.0),
-    "elo_ts300": dict(frame="old", elo=1.0, ts=30.0, rw_ts=300.0),
 }
-
 
 
 def on_top(base, **more):
@@ -73,108 +66,43 @@ def on_top(base, **more):
     return dict(VARIANTS[base], warm=base, **more)
 
 
-# records outside the format (dom: their rates, dom_n: how many balls stand behind them) in place of the other format's alone (xf);
-# careers older than the data (old); a floodlit Test (dn); a side in conditions like its own (own); free hits and last balls (ev)
-VARIANTS["size3dom"] = {**on_top("size3", dom=2.0, dom_n=20.0), "xf": None}
-VARIANTS["size3old"] = on_top("size3", old=20.0)
-VARIANTS["size3night"] = on_top("size3", dn=25.0)
-VARIANTS["size3own"] = on_top("size3", own=5.0)
-VARIANTS["size3elo"] = on_top("size3", elo=1.0)
+# free hits and last balls (ev); records outside the format (dom), one a man as it stands at the cut-off, on all his deliveries: the
+# starting point for his rating. As it stood before each match, his record grew with Cricsheet's coverage while his rating stayed one
+# number, which flattened the slopes
 VARIANTS["osize1ev"] = on_top("osize1", ev=5.0)
-VARIANTS["osize1old"] = on_top("osize1", old=20.0)
-VARIANTS["osize1dom"] = on_top("osize1", dom=2.0, dom_n=20.0)
 VARIANTS["osize2"] = on_top("osize1ev", exp_x=1000.0, ridge_bat_exp_all=100.0, ridge_bowl_exp_all=500.0, ridge_bat_age=800.0, ridge_bowl_age=400.0,
                             bat_split=200.0, bat_type=250.0, ridge_bowl_team=200.0, ridge_sub_lhb=15.0, ridge_sub_ph=22.0, venue=450.0,
                             venue2=900.0, comp=60.0, cell=150.0, ridge_io=10.0, ridge_ipw=12.0, ridge_bf=8.0, ridge_chase=15.0)
-VARIANTS["osize2dom"] = on_top("osize2", dom=2.0, dom_n=20.0)
-# the same without the terms for how many balls stand behind a record: those learned Cricsheet's growing coverage, not the men
-VARIANTS["size3slope"] = on_top("size3", dom=5.0, dom_n=1e6)
-VARIANTS["osize2slope"] = on_top("osize2", dom=5.0, dom_n=1e6)
-# a last round: each part's size on held-out balls, dismissals and runs apart (wkt_<block>: the ridge on dismissals, as a multiple)
-SPLITS = ("bat_pp", "bat_death", "bat_spin", "bat_early", "bat_away")
-BOWL_SPLITS = ("bowl_pp", "bowl_death", "bowl_lhb", "bowl_away")
-VARIANTS["size4"] = {**on_top("size3slope"), "dom_n": None, "bat": 160.0, "bat_wkt_mult": 0.17, **{f"wkt_{b}": 4.0 for b in SPLITS}, "wkt_bat_type": 3.0,
-                     "ridge_bat_age": 500.0, "ridge_bat_team": 1000.0, "wkt_bowl": 2.5, **{f"wkt_{b}": 3.0 for b in BOWL_SPLITS},
-                     "ridge_bat_exp_all": 30.0, "wkt_bat_exp_all": 4.0, "ridge_bowl_exp_all": 150.0, "ridge_bowl_age": 1600.0,
-                     "ridge_bowl_xf": 60.0, "ridge_bowl_team": 60.0, "cell": 200.0}
-VARIANTS["osize3"] = {**on_top("osize2slope"), "dom_n": None, "ev": 0.5, "bat": 28.0, "ridge_bat_exp_all": 400.0, "wkt_bat_exp_all": 0.12, "wkt_bat_team": 3.0,
-                      "ridge_bowl_exp_all": 1000.0, "ridge_bowl_age": 1000.0, "wkt_bowl_age": 0.4, "ridge_bowl_team": 500.0,
-                      "wkt_bowl_team": 0.2, "venue": 350.0, "venue2": 700.0, "comp": 120.0, "cell": 250.0, "ridge_io": 16.0,
-                      "ridge_ipw": 20.0, "ridge_bf": 12.0, "ridge_chase": 25.0}
-# one record a man, as it stands at the cut-off, on all his deliveries (now): the starting point for his rating. As it stood before
-# each match, his record grew with Cricsheet's coverage while his rating stayed one number, which flattened the slopes. The "fade"
-# variants are the match-day ones again on batting records that fade
-VARIANTS["size3now"], VARIANTS["size3fade"] = on_top("size3", dom=5.0, now=True), on_top("size3", dom=5.0)
-VARIANTS["osize2now"], VARIANTS["osize2fade"] = on_top("osize2", dom=5.0, now=True), on_top("osize2", dom=5.0)
-VARIANTS["size3nowx"] = {**on_top("size3now"), "xf": None}   # the one-day record twice over (xf and dom): drop the older form
-VARIANTS["osize2nowtr"], VARIANTS["size3nowtr"] = on_top("osize2now", tr=5.0), on_top("size3now", tr=5.0)
-# swings shared by a match (rm), a side's batting in it (rs) and an innings (ri): sizes from the simulator's shocks, then half and twice
-SWING = {"test": dict(rm=40.0, wkt_re_match=0.6, rs=40.0, wkt_re_side=0.3, ri=15.0, wkt_re_inn=10.0),
-         "odi": dict(rm=30.0, wkt_re_match=3.0, ri=40.0, wkt_re_inn=2.0)}
-for v, k in (("size3now", "test"), ("osize2now", "odi")):
-    for tag, c in (("re", 1.0), ("rehalf", 0.5), ("retwice", 2.0)):   # the ridge times this
-        VARIANTS[v + tag] = on_top(v, **{x: y * (1.0 if x.startswith("wkt_") else c) for x, y in SWING[k].items()})
-# every prior a covariance across the outcomes, sized on the deliveries before 2015 (models/intl/priors.py); "men" adds the swings of
-# one man's batting or bowling in an innings
-VARIANTS["size3nowcov"] = on_top("size3nowre", priors="size3nowre_y2015")
-VARIANTS["osize2nowcov"] = on_top("osize2nowre", priors="osize2nowre_y2015")
+VARIANTS["size3now"], VARIANTS["osize2now"] = on_top("size3", dom=5.0, now=True), on_top("osize2", dom=5.0, now=True)
+# swings shared by a match (rm), a side's batting in it (rs) and an innings (ri), their sizes from the simulator's shocks; one man's
+# batting or bowling in an innings (rbat, rbowl); then every prior a covariance across the outcomes, sized on the deliveries before 2015
+# (models/intl/priors.py)
+VARIANTS["size3nowre"] = on_top("size3now", rm=40.0, wkt_re_match=0.6, rs=40.0, wkt_re_side=0.3, ri=15.0, wkt_re_inn=10.0)
+VARIANTS["osize2nowre"] = on_top("osize2now", rm=30.0, wkt_re_match=3.0, ri=40.0, wkt_re_inn=2.0)
 VARIANTS["size3nowmen"] = on_top("size3nowre", rbat=25.0, rbowl=60.0, lv=1e-4)
 VARIANTS["osize2nowmen"] = on_top("osize2nowre", rbat=30.0, rbowl=70.0, lv=1e-4)
-VARIANTS["size3nowmencov"] = on_top("size3nowmen", priors="size3nowmen_y2015")
-VARIANTS["osize2nowmencov"] = on_top("osize2nowmen", priors="osize2nowmen_y2015")
-# on the sized priors: a side in conditions like its own, and each role's straight line in time
-VARIANTS["size3nowmencovown"] = on_top("size3nowmencov", own=5.0)
-VARIANTS["size3nowmencovtr"] = on_top("size3nowmencov", tr=5.0)
+VARIANTS["size3nowmencov"], VARIANTS["osize2nowmencov"] = on_top("size3nowmen", priors="size3nowmen_y2015"), on_top("osize2nowmen", priors="osize2nowmen_y2015")
+VARIANTS["size3nowmencovown"] = on_top("size3nowmencov", own=5.0)      # a side in conditions like its own
 # where the sized fit missed on its own training balls: wickets down by themselves, number elevens (a role of their own from here on),
 # the balls after a wicket, who is in with whom in the lower order, the last overs of a day, and in ODIs the field restrictions of
 # earlier years
 CREASE = dict(since=50.0, pair=50.0, farm=50.0)
 VARIANTS["size3crease"] = on_top("size3nowmen", own=5.0, wk=100.0, stumps=200.0, **CREASE)
+VARIANTS["osize2rules"] = on_top("osize2nowmen", rules=10.0)
 VARIANTS["osize2crease"] = on_top("osize2nowmen", rules=10.0, **CREASE)
 VARIANTS["size3creasecov"], VARIANTS["osize2creasecov"] = on_top("size3crease", priors="size3crease_y2015"), on_top("osize2crease", priors="osize2crease_y2015")
-# each role's slow change, a straight line in time
-VARIANTS["size4tr"], VARIANTS["osize3tr"], VARIANTS["osize2tr"] = on_top("size4", tr=5.0), on_top("osize3", tr=5.0), on_top("osize2slope", tr=5.0)
-for v, h in (("size4", (9.0, 20.0)), ("osize3", (6.0, 13.0))):   # and the memory again, now that the ridges have moved
-    for x in h:
-        VARIANTS[f"{v}h{x:.0f}"] = on_top(v, half_life=x)
 
 
 # %% data
 def settings(key, name):
     """(half-life, penalties) of a variant."""
     hl, lam = BASE[key]
-    if lam is None:
-        h = json.loads((config.STATIC / f"hyper_{key}.json").read_text())
-        hl, lam = h["half_life"], h["lam"]
     v = dict(VARIANTS[name])
     for k in ("frame", "warm", "now", "priors"):
         v.pop(k, None)
     hl = v.pop("half_life", hl)
     lam = {k: x for k, x in {**lam, **v}.items() if x is not None}
     return hl, lam
-
-
-def elo_columns(f, key, cut):
-    """elo_bat and elo_bowl per row of f: the side's rating before the match, or as it stood at the cut-off for a match on or
-    after it, minus 1500, over 400."""
-    from models.intl.backtest import elo
-    s = elo_blend.SETTINGS[key]
-    m = elo.matches(folds.LIVE / key / "matches.parquet")
-    m = m[m["date"] < cut].reset_index(drop=True)
-    ra, rb = elo_blend.history(m, **s)
-    at = {**{(i, t): r for i, t, r in zip(m["match_id"], m["A"], ra)}, **{(i, t): r for i, t, r in zip(m["match_id"], m["B"], rb)}}
-    end = elo_blend.ratings(m, **s)
-    first = lambda t: elo_blend.START.get(t, 1500.0 if t in FULL_MEMBERS else s["other"])
-    mid, late = f["match_id"].astype(str), (f["date"] >= cut).to_numpy()
-    out = {}
-    for side in ("bat", "bowl"):
-        t = f[side + "_team"].astype(str)
-        u = pd.DataFrame({"m": mid, "t": t, "late": late}).drop_duplicates()
-        # a match without a result in m (no result, or a tie-break) falls back on the side's rating at the cut-off
-        val = [end.get(b, first(b)) if l else at.get((a, b), end.get(b, first(b))) for a, b, l in zip(u["m"], u["t"], u["late"])]
-        look = pd.Series(val, index=pd.MultiIndex.from_frame(u[["m", "t"]]))
-        out[f"elo_{side}"] = (look.reindex(pd.MultiIndex.from_arrays([mid, t])).to_numpy() - 1500.0) / 400.0
-    return out
 
 
 def old_roles(b, cuts):
@@ -226,7 +154,7 @@ def seen_at(key, name, fold, f=None):
     f = fold_rows(f[f["date"] < end], key, fold)
     if VARIANTS[name].get("now"):
         f = records.frozen(f, records.load(folds.LIVE / key), key, cut)
-    return (f.assign(**elo_columns(f, key, cut)) if "elo" in lam else f), hl, lam
+    return f, hl, lam
 
 
 def training(key, name, fold):
@@ -249,7 +177,7 @@ def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
     """Fit a variant on a fold and score its held-out balls. Writes model.pkl and heldout.parquet (one row per innings) under
     lab_<format>_<variant>/<fold>."""
     from models.intl.backtest.warm import warm_start
-    from models.intl.fit import RANDOM, RWFitter, build_design, fit_idx, map_env, predict_eta, probs_from_eta, weights
+    from models.intl.fit import RANDOM, RWFitter, build_design, fit_idx, map_env, predict_eta, probs_from_eta, saved, weights
     from models.ipl.fit import scaled_lbfgs
     out = folds.fold_dir(f"lab_{key}_{name}", fold)
     if (out / "heldout.parquet").exists() and not force:
@@ -289,7 +217,7 @@ def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
         fitr.W, fitr.res = scaled_lbfgs(fitr, W0, D.p, maxiter if W0 is not None else 800, tol)
     model = dict(W=fitr.W, sd=1.0 / np.sqrt(fitr.hessian_diag()), blocks=D.blocks, p=D.p, half_life=hl, lam=lam, priors=pri, ref_date=str(ref.date()),
                  idx=idx, iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), fmt=key, secs=time.time() - t, warm_from=src,
-                 given=getattr(fitr, "given", None))
+                 **{k: v for k, v in saved(fitr, fk).items() if k != "priors"})
     (out / "model.pkl").write_bytes(pickle.dumps(model))
     W = fitr.W.copy()
     for b in RANDOM:

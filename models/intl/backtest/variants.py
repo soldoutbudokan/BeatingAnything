@@ -4,6 +4,7 @@ A spec is a dict with any of
     half_life   float, replaces the adopted half-life (years)
     lam         {penalty key: value}; a value of None removes the key, which switches an optional block off
                 (build_design turns optional blocks on by the presence of their penalty key)
+    terms       the terms of a fit with sized priors, in place of lam; `priors` names the file with the sizes
     fmt         {Fmt field: value} applied to the fold's test format record (e.g. pool_since)
     maxiter     optimiser iterations (default 600, as the baseline folds)
     warm        variant whose fit of the same fold starts the optimiser (default "baseline"; None = cold)
@@ -14,6 +15,8 @@ Later streams add their variants here, or pass a spec as JSON on the command lin
 """
 # %% imports
 import json
+
+from models.intl.config import sized
 
 # the adopted settings when the baseline folds were fitted (static/hyper_test.json, December 2026), pinned so a
 # later change to the adopted file cannot silently change what "baseline" means
@@ -72,7 +75,9 @@ def get(name, spec=None):
 
 
 def hyper_of(spec):
-    """(half-life, penalties) for a spec: the pinned baseline settings with the spec's overrides."""
+    """(half-life, penalties) for a spec: the pinned baseline settings with the spec's overrides, or its own list of terms."""
+    if spec.get("terms"):
+        return float(spec["half_life"]), sized(spec["terms"], spec["priors"])
     H, lam = BASE_HALF_LIFE, dict(BASE_LAM)
     for k, v in (spec.get("lam") or {}).items():
         if v is None:
@@ -123,4 +128,15 @@ VARIANTS.update({
     # rated pool than the harness builds, so baseline:unc_fix_lofo is not a clean control on that fold)
     "adopted_nodebut": {"note": "as adopted, without the debutant batting prior", "fit_from": "baseline", "warm": None,
                         "fmt": {"sub_unrated": True}},
+})
+
+
+# %% 22 December 2026 (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part C)
+# Every prior sized by marginal likelihood on deliveries before 2019 (static/priors_test.json) with the swings of a match, a side in it, an
+# innings and a man's own day in the fit; records outside the format; newcomers of both kinds priced from the men who came before them.
+VARIANTS.update({
+    "sized": {"note": "sized priors, records outside the format, the terms of 22 December", "warm": None, "half_life": 14.0, "priors": "test",
+              "terms": ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split",
+                        "team", "sit", "xf", "exp_x", "dom", "own", "wk", "since", "pair", "farm", "stumps", "rm", "rs", "ri", "rbat", "rbowl"),
+              "fmt": {"debut_prior": "both", "sub_unrated": True}},
 })

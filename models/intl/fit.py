@@ -138,11 +138,6 @@ def old_rules(f):
                      [-1, 0, 1, 2, 3, 4, 5], -1).astype(np.int64)
 
 
-def decades(date):
-    """Time as the trend terms count it: decades since the start of 2015."""
-    return np.asarray((pd.to_datetime(date) - pd.Timestamp("2015-01-01")) / pd.Timedelta(days=3652.5), np.float32)
-
-
 def team_year_index(f, idx, team_col):
     """Row index into a team x year block (labels 'team|year', teams then years): the row's year, or the team's
     latest label year before it when the row's year has no label (never happens in sample)."""
@@ -334,28 +329,16 @@ def build_design(f, idx, fmt, lam):
     put("bat_role", rb)
     D.add("bowl_role", ROLES_BOWL, "cov")
     put("bowl_role", rw)
-    if "tr" in lam:   # roles change slowly: openers score faster than they did, number eights bat better. A straight line each
-        dec = decades(f["date"])
-        for name, labels, ix in (("bat_tr", ROLES_BAT, rb), ("bowl_tr", ROLES_BOWL, rw)):
-            D.add(name, [r + "_trend" for r in labels], "tr")
-            put(name, ix, v=dec)
-    counted = {"bat": None, "bowl": None}   # deliveries whose experience bucket is right
-    if "old" in lam:   # men who were playing before the data begins: one constant a side in place of an experience they never had
-        for side in counted:
-            gone = f["old_" + side].to_numpy().astype(bool)
-            D.add(side + "_old", [side + "_old"], "old")
-            put(side + "_old", np.zeros(n, np.int64), mask=gone)
-            counted[side] = ~gone
     shared = "exp_x" in lam   # experience shared by a side's batters, its lower order, its seamers and its spinners, and each
     if shared:                # role's own departure from that on a heavier ridge: some role-by-experience cells hold one man
         D.add("bat_exp_all", [f"{g}_e{e}" for g in ("bat", "low") for e in range(ne)], "cov")
-        put("bat_exp_all", (rb >= LOW_ORDER) * ne + f["exp_bat_row"].to_numpy(), mask=counted["bat"])
+        put("bat_exp_all", (rb >= LOW_ORDER) * ne + f["exp_bat_row"].to_numpy())
         D.add("bowl_exp_all", [f"{g}_e{e}" for g in ("pace", "spin") for e in range(ne)], "cov")
-        put("bowl_exp_all", (rw >= 3) * ne + f["exp_bowl_row"].to_numpy(), mask=counted["bowl"])
+        put("bowl_exp_all", (rw >= 3) * ne + f["exp_bowl_row"].to_numpy())
     D.add("bat_exp", [f"{r}_e{e}" for r in ROLES_BAT for e in range(ne)], "exp_x" if shared else "cov")
-    put("bat_exp", rb * ne + f["exp_bat_row"].to_numpy(), mask=counted["bat"])
+    put("bat_exp", rb * ne + f["exp_bat_row"].to_numpy())
     D.add("bowl_exp", [f"{r}_e{e}" for r in ROLES_BOWL for e in range(ne)], "exp_x" if shared else "cov")
-    put("bowl_exp", rw * ne + f["exp_bowl_row"].to_numpy(), mask=counted["bowl"])
+    put("bowl_exp", rw * ne + f["exp_bowl_row"].to_numpy())
     na = len(AGE_LABELS)
     D.add("bat_age", AGE_LABELS, "cov")
     put("bat_age", f["age_bat_b"].to_numpy())
@@ -365,10 +348,6 @@ def build_design(f, idx, fmt, lam):
     put("bat_team", cat("bat_team", idx["teams"]))
     D.add("bowl_team", idx["teams"], "team")
     put("bowl_team", cat("bowl_team", idx["teams"]))
-    if "elo" in lam:   # each side's results-only Elo before the match, in units of 400 points from 1500
-        D.add("elo", ["bat", "bowl"], "elo")
-        put("elo", np.zeros(n, np.int64), v=f["elo_bat"].to_numpy())
-        put("elo", np.ones(n, np.int64), v=f["elo_bowl"].to_numpy())
     if "xf" in lam:
         for pre, name in (("xb", "bat_xf"), ("xw", "bowl_xf")):
             D.add(name, [f"x{k}" for k in range(1, XF_LEVELS)] + ["rate_a", "rate_o"], "xf")
@@ -376,16 +355,11 @@ def build_design(f, idx, fmt, lam):
             put(name, xb - 1)
             put(name, np.full(n, XF_LEVELS - 1), v=f[pre + "_a"].to_numpy())
             put(name, np.full(n, XF_LEVELS), v=f[pre + "_o"].to_numpy())
-    if "dom" in lam:   # records outside the format (models/intl/records.py): two rates each, 0 without one. dom_n: also a term for
-        for side, pre in PREFIX.items():   # how many balls stand behind it, which learns how Cricsheet's coverage grew (not used)
+    if "dom" in lam:   # records outside the format (models/intl/records.py): two rates each, 0 without one
+        for side, pre in PREFIX.items():
             src = SOURCES[fmt.key]
-            if "dom_n" in lam:
-                D.add(side + "_dom_n", [f"{g}_n{k}" for g in src for k in (1, 2, 3)], "dom_n")
             D.add(side + "_dom", [f"{g}_{c}" for g in src for c in ("runs", "outs")], "dom")
             for j, g in enumerate(src):
-                lv = f[f"{pre}_{g}_n"].to_numpy().astype(np.int64)
-                if "dom_n" in lam:
-                    put(side + "_dom_n", 3 * j + lv - 1, mask=lv > 0)
                 put(side + "_dom", np.full(n, 2 * j), v=f[f"{pre}_{g}_a"].to_numpy())
                 put(side + "_dom", np.full(n, 2 * j + 1), v=f[f"{pre}_{g}_o"].to_numpy())
     # ---- players
@@ -565,11 +539,16 @@ class RWFitter(Fitter):
 
 def make_fitter(X, y, w, D, lam):
     """The fitter the settings call for: ridges, or with lam["priors"] (the name of a file in static/) the covariances that
-    models/intl/priors.py sized."""
+    models/intl/priors.py sized, one for every part of the design."""
     if not lam.get("priors"):
         return RWFitter(X, y, w, D, lam)
     from models.intl.priors import PriorFitter, load_sizes
-    return PriorFitter(X, y, w, D, lam, load_sizes(lam["priors"]))
+    sizes = load_sizes(lam["priors"])
+    fitr = PriorFitter(X, y, w, D, lam, sizes)
+    missing = [q.name for q in fitr.parts if q.name not in sizes]
+    if missing:
+        raise ValueError(f"static/priors_{lam['priors']}.json has no size for {missing}")
+    return fitr
 
 
 def load(key):
@@ -582,6 +561,12 @@ def known_at(f, fmt, lam, date=None):
     """The deliveries as a fit or a forecast on `date` (default: now) sees them: each man with the record he had outside the format
     by then, on every ball he played. The fit learns what such a record is worth, and his own deliveries move him from there."""
     return records.frozen(f, records.load(fmt.proc), fmt.key, date) if "dom" in lam else f
+
+
+def saved(fitr, f):
+    """What a saved model.pkl keeps of a fitter with sized priors beyond its coefficients, None for one without: the rates given the
+    swings, the priors, and what the fit does not know (models/intl/priors.py). f: the deliveries of the fit."""
+    return dict(given=getattr(fitr, "given", None), priors=getattr(fitr, "sizes", None), doubt=fitr.doubt(f) if hasattr(fitr, "doubt") else None)
 
 
 def fit_model(f, fmt, lam, half_life, ref_date, idx=None, maxiter=500, tol=1e-7, W0=None, verbose=False):
@@ -597,6 +582,7 @@ def fit_model(f, fmt, lam, half_life, ref_date, idx=None, maxiter=500, tol=1e-7,
     fitr.fit(W0=W0, maxiter=maxiter, tol=tol)
     if verbose:
         print(f"fit n={len(fk):,} p={D.p:,} iters={fitr.res.nit} {time.time() - t:.0f}s loss={fitr.res.fun:.1f}", flush=True)
+    fitr.frame = fk
     return fitr, D, idx
 
 

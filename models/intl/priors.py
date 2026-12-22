@@ -1,6 +1,7 @@
 """Priors of the ball model, sized from the training deliveries alone.
 
-    python -m models.intl.priors test size3nowmen y2015 [--rounds 8] [--probes 4] [--start FILE]
+    python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 4] [--start FILE]
+    python -m models.intl.priors test size3crease h2019a --publish        (that run's sizes into static/priors_test.json, for the build)
 
 A coefficient row holds ten log-odds against a dot ball (wide ... six), one per outcome. Every block of rows (batters, grounds, a host's
 years, ...) is taken as draws from one normal distribution with mean zero, and the ridge on the block is the inverse of that distribution's
@@ -190,6 +191,10 @@ class PriorFitter(RWFitter):
         """{part: covariance}."""
         return {q.name: q.cov for q in self.parts}
 
+    def doubt(self, f):
+        """What the fit does not know, for the simulator to draw; f: its deliveries."""
+        return doubt(self, f)
+
     def rows(self, names):
         return np.concatenate([np.arange(o, o + len(l)) for b, (o, l, _) in self.D.blocks.items() if b in names] or [np.zeros(0, int)])
 
@@ -283,6 +288,59 @@ class Curvature:
                 break
             p, rz = z + (new / rz) * p, new
         return x, it + 1
+
+
+# %% what the fit does not know
+def errors(fitr, W, draws, seed=0, tol=0.02):
+    """Draws of the coefficients' errors: normal, with the inverse of the penalised curvature at W for covariance. Each solves the
+    curvature against noise that has the curvature for covariance: every delivery's outcome drawn again, and every prior's rows."""
+    C, rng = Curvature(fitr, W), np.random.default_rng(seed)
+    cum, at, root_w = C.P.cumsum(1), np.arange(fitr.n), np.sqrt(fitr.w)[:, None]
+    L = [np.linalg.cholesky(q.prec).T for q in fitr.parts]
+    for _ in range(draws):
+        G, z = -C.P, np.zeros((fitr.p, KM))
+        u = rng.random((fitr.n, 1))
+        k, dot = (cum > u).argmax(1), cum[:, -1] <= u[:, 0]
+        G[at[~dot], k[~dot]] += 1.0
+        G *= root_w
+        _xtg(fitr.Xc.indptr, fitr.Xc.indices, fitr.Xc.data, G, z)
+        for q, l in zip(fitr.parts, L):
+            q.add(z, np.sqrt(q.s) * (rng.standard_normal((len(q.ix), KM)) @ l))
+        yield C.solve(z, tol=tol)[0]
+
+
+def doubt(fitr, f, draws=24, years=2.0, seed=0):
+    """What the fit does not know, split as the simulator draws a day: {match, side, bat, bowl: covariance across the outcomes}. f: the
+    deliveries of the fit. Its errors on those of the last `years` are averaged over a match, a side's batting in it, a man's own
+    deliveries against his side's, and a bowler's against theirs. A match still to come is also a season on: one more step of the host's
+    walk and of the calendar's."""
+    W = getattr(fitr, "given", fitr.W)
+    late = np.flatnonzero((f["date"] > f["date"].max() - pd.Timedelta(days=round(365.25 * years))).to_numpy())
+    g = f.iloc[late]
+    X, code = fitr.X[late], lambda *c: pd.factorize(pd.Series(list(zip(*[g[x].astype(str) for x in c])), dtype=object))[0]
+    side, inn, bat, bowl = code("match_id", "bat_team"), code("match_id", "inn"), code("match_id", "inn", "batter"), code("match_id", "inn", "bowler")
+    mean = lambda e, c: np.stack([np.bincount(c, e[:, j]) for j in range(KM)], 1) / np.bincount(c)[:, None]
+    first = lambda c: np.unique(c, return_index=True)[1]
+    of_side, match = first(side), pd.factorize(g["match_id"].astype(str))[0]
+    pairs = [k for _, k in pd.Series(np.arange(len(of_side))).groupby(match[of_side]) if len(k) == 2]
+    a, b = (np.array([k.iloc[i] for k in pairs]) for i in (0, 1))
+    swings, out = fitr.rows(RANDOM), {k: np.zeros((KM, KM)) for k in ("match", "side", "bat", "bowl")}
+    for E in errors(fitr, W, draws, seed):
+        E[swings] = 0.0
+        e = predict_eta(X, E)
+        s, t = mean(e, side), mean(e, inn)
+        m = s[a].T @ s[b] / len(a)
+        out["match"] += 0.5 * (m + m.T)
+        out["side"] += s.T @ s / len(s) - 0.5 * (m + m.T)
+        for k, c in (("bat", bat), ("bowl", bowl)):
+            d = mean(e, c) - t[inn[first(c)]]
+            n = np.bincount(c).astype(float)
+            out[k] += (d * n[:, None]).T @ d / n.sum()
+    out = {k: v / draws for k, v in out.items()}
+    for q in fitr.parts:
+        if q.name in ("walk_cs", "walk_gs"):
+            out["match"] += q.cov
+    return out
 
 
 # %% sizing one part, given everything else
@@ -468,6 +526,14 @@ def write_static(priors, name, **info):
     return p
 
 
+def publish(key, name, fold):
+    """Copy a run's sizes to static/priors_<key>.json."""
+    from models.intl.backtest import folds
+    p = folds.BASE / f"priors_{key}_{name}_{fold}.json"
+    rounds = int(pd.read_csv(p.with_suffix(".csv"))["round"].max())
+    return write_static(json.loads(p.read_text()), key, sized_on=f"deliveries before {folds.cut_of(fold).date()}", variant=name, rounds=rounds)
+
+
 def run(key, name, fold, rounds=8, probes=4, start=None):
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
@@ -494,5 +560,10 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("key"), a.add_argument("variant"), a.add_argument("fold")
     a.add_argument("--rounds", type=int, default=8), a.add_argument("--probes", type=int, default=4), a.add_argument("--start")
+    a.add_argument("--publish", action="store_true")
     a = a.parse_args()
-    print(run(a.key, a.variant, a.fold, a.rounds, a.probes, json.loads(open(a.start).read()) if a.start else None)[2].round(3).to_string(index=False))
+    if a.publish:
+        print("wrote", publish(a.key, a.variant, a.fold))
+    else:
+        start = json.loads(open(a.start).read()) if a.start else None
+        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, start)[2].round(3).to_string(index=False))
