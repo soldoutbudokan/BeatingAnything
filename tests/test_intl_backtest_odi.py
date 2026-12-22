@@ -126,7 +126,7 @@ class Jobs(unittest.TestCase):
         for mid, date in ((1, "2026-08-01"), (2, "2026-08-03"), (3, "2026-08-05")):
             f += balls(mid, date, "Kenya", "India", 1, range(5)) + balls(mid, date, "India", "Kenya", 2, range(5))
         self.f = pd.DataFrame(f)
-        self.styles = pd.DataFrame({"bowl_group": ["spin"]}, index=["In0"])
+        self.styles = pd.DataFrame({"bowl_group": ["spin"], "bowl_subtype": ["LB"], "bat_hand": ["L"]}, index=["In0"])
 
     def test_sides_toss_roles_and_outcome(self):
         sp = params(batters=[f"In{k}" for k in range(11)], bowlers=[f"In{k}" for k in range(1, 5)])
@@ -148,14 +148,22 @@ class Jobs(unittest.TestCase):
         self.assertEqual(len(pre["A"]["order"]), 11)
         # the plan is the match's own: five bowlers, ten overs each
         self.assertEqual(sorted(p["id"] for p in pre["A"]["plan"]), [f"In{k}" for k in range(5)])
-        # In0 bowled but has no bowling rating: a spin frontline prior; rated players get no role
-        self.assertEqual(pre["A"]["roles"], {"In0": {"bat": "tail", "bowl": "spin_front"}})
+        # In0 bowled but has no bowling rating: a spin frontline prior, with what is known of him; rated players get no role
+        self.assertEqual(pre["A"]["roles"], {"In0": {"bat": "tail", "bowl": "spin_front", "hand": "L", "sub": "LB"}})
         # Kenya has no ratings at all: eleven priors, pace by default, slots by batting position
         self.assertEqual(len(pre["B"]["roles"]), 11)
         self.assertEqual(pre["B"]["roles"]["Ke10"], {"bat": "open", "bowl": "pace_part"})
         self.assertEqual(pre["B"]["roles"]["Ke0"]["bowl"], "pace_front")
         self.assertEqual(r.unrated, 12)
         self.assertEqual(r.known_teams, 2)
+
+    def test_a_man_without_a_rating_takes_his_own_records_with_him(self):
+        sp = params(batters=[f"In{k}" for k in range(11)], bowlers=[f"In{k}" for k in range(1, 5)])
+        own = {"In0": {"bat": [0.1], "bowl": [0.2]}, "In1": {"bat": [9.0], "bowl": [9.0]}}
+        jobs, _ = odi.build_jobs(sp, self.m, self.f, self.styles, "h2026b", n=100, own=own)
+        self.assertEqual(jobs[0]["A"]["roles"]["In0"]["own"], own["In0"])
+        self.assertNotIn("In1", jobs[0]["A"]["roles"])                     # rated: his own rating stands
+        self.assertNotIn("own", jobs[0]["B"]["roles"]["Ke0"])              # nothing known of him
 
     def test_a_twelfth_name_on_the_sheet_goes_to_who_took_no_part(self):
         m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India", n=12)])
@@ -420,7 +428,7 @@ class NothingAfterTheCut(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "sim_params.json").write_text(json.dumps(dict(params(), shock={"dir_r": [1.0]})))
-            with mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), mock.patch.object(odi, "held_out", return_value=(m, f, pd.DataFrame({"bowl_group": []}))), \
+            with mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), mock.patch.object(odi, "held_out", return_value=(m, f, pd.DataFrame({"bowl_group": [], "bowl_subtype": [], "bat_hand": []}))), \
                     mock.patch.object(pd, "read_parquet", return_value=before), mock.patch.object(pd.DataFrame, "to_parquet"), \
                     mock.patch.object(odi, "fold_usage", return_value=usage), mock.patch.object(odi.simulate, "run_jobs", side_effect=run):
                 rows = odi.simulate_fold("h2026b", plans=plans, shocks=shocks)

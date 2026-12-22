@@ -10,11 +10,13 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl.config import (AGE_EDGES, CLASSES, FORMATS, IPL_STYLES, LEAD2_EDGES, LEAD3_EDGES, META_RDA, MO_EDGES,
+from models.intl import records
+from models.intl.config import (AGE_EDGES, BAT_ROLE_EDGES, CLASSES, FORMATS, IPL_STYLES, LEAD2_EDGES, LEAD3_EDGES, META_RDA, MO_EDGES,
                                 NEED4_EDGES, REM4_EDGES, RR4_EDGES, RRR_EDGES, SCORE1_EDGES, SPELL_EDGES,
-                                TEST_OVERS_NOMINAL)
+                                STARTS, TEST_OVERS_NOMINAL)
 
 XF_K = 300.0   # prior balls for the shrunk other-format rates
+ROLE_INNINGS = 10   # innings (batters) or matches (bowlers) that make a man's role, in the fit as in a projection
 XF_EDGES = [0, 1, 300, 1500]   # other-format experience: none, <300, 300-1499, 1500+ balls
 
 
@@ -39,13 +41,20 @@ def subtype_of(bowl_type, group):
     return "spin_U" if group == "spin" else "pace_U"
 
 
+def group_of(bowl_type):
+    """Pace or spin of a bowling type, None when it has none."""
+    if not isinstance(bowl_type, str) or bowl_type in ("", "none"):
+        return None
+    return "pace" if bowl_type[0] in "RL" and bowl_type != "LB" else "spin"
+
+
 # %% player metadata (styles, dates of birth, country)
 
 
 def load_meta():
     """cricketdata::player_meta keyed by cricsheet id: dob, batting hand, bowling type."""
     if not META_RDA.exists():
-        return pd.DataFrame(columns=["dob", "bat_hand", "bowl_type", "country"])
+        return fill_gaps(pd.DataFrame(columns=["dob", "bat_hand", "bowl_type", "country"]), espn_facts())
     import pyreadr
     from models.ipl.static.build_player_styles import norm_bat, norm_bowl
     m = list(pyreadr.read_r(str(META_RDA)).values())[0]
@@ -55,6 +64,23 @@ def load_meta():
     out["bat_hand"] = [norm_bat(x) for x in m["batting_style"]]
     out["bowl_type"] = [norm_bowl(x)[0] for x in m["bowling_style"]]
     out["country"] = m["country"]
+    return fill_gaps(out, espn_facts())
+
+
+def espn_facts():
+    """Facts read from ESPN's player pages (models/intl/players_espn.py), coded as the table's."""
+    from models.intl.players_espn import known
+    return known()
+
+
+def fill_gaps(table, extra):
+    """The table with its empty facts taken from `extra`; nothing the table already says is changed."""
+    out = table.reindex(table.index.union(extra.index))
+    out["dob"] = out["dob"].fillna(extra["dob"].reindex(out.index)) if len(extra) else out["dob"]
+    for c in ("bat_hand", "bowl_type"):
+        have = out[c].where(out[c].notna() & (out[c] != ""))
+        new = extra[c].reindex(out.index) if len(extra) else have
+        out[c] = have.fillna(new.where(new.notna() & (new != ""))).fillna("")
     return out
 
 
@@ -73,22 +99,27 @@ def bowler_features(b):
     return f.fillna(0.0)
 
 
+def known_facts(ids):
+    """Hand, bowling type and group, birth date and country of any men, whether or not they have played the format: ESPN's page for
+    the men looked up there, then the curated T20 file, then cricketdata. None where nobody says."""
+    meta, espn = load_meta(), espn_facts()
+    ipl = pd.read_csv(IPL_STYLES, dtype=str).drop_duplicates("cricsheet_id").set_index("cricsheet_id")
+    st = pd.DataFrame(index=pd.Index(ids))
+    blank = lambda s: s.where(s.notna() & (s != ""))
+    first = lambda c: blank(espn[c].reindex(st.index)).fillna(blank(ipl[c].reindex(st.index))).fillna(blank(meta[c].reindex(st.index)))
+    st["bat_hand"], bt = first("bat_hand"), first("bowl_type")
+    st["bowl_type"] = bt.where(bt != "none")
+    st["bowl_group"] = st["bowl_type"].map(group_of)
+    st["dob"], st["meta_country"] = meta["dob"].reindex(st.index), meta["country"].reindex(st.index)
+    return st
+
+
 def load_styles(b):
-    """Hand and bowling type per player: curated T20 file first, then cricketdata; bowlers still without a
-    pace/spin label are classed by a classifier on how their deliveries behave (flagged style_inferred)."""
+    """Facts of the format's players (known_facts); bowlers without a pace/spin label are classed by a classifier on how their
+    deliveries behave (flagged style_inferred)."""
     from sklearn.ensemble import GradientBoostingClassifier
     from sklearn.model_selection import cross_val_score
-    meta = load_meta()
-    ipl = pd.read_csv(IPL_STYLES, dtype=str).drop_duplicates("cricsheet_id").set_index("cricsheet_id")
-    allp = pd.Index(pd.unique(np.concatenate([b["batter"].unique(), b["non_striker"].unique(), b["bowler"].unique()])))
-    st = pd.DataFrame(index=allp)
-    blank = lambda s: s.where(s.notna() & (s != ""))
-    st["bat_hand"] = blank(ipl["bat_hand"].reindex(allp)).fillna(blank(meta["bat_hand"].reindex(allp)))
-    bt = blank(ipl["bowl_type"].reindex(allp)).fillna(blank(meta["bowl_type"].reindex(allp)))
-    st["bowl_type"] = bt.where(bt != "none")
-    grp = st["bowl_type"].map(lambda t: "pace" if isinstance(t, str) and t[0] in "RL" and t not in ("LB",) and t not in ("OB", "SLA", "SLW")
-                              else ("spin" if isinstance(t, str) else None))
-    st["bowl_group"] = grp
+    st = known_facts(pd.unique(np.concatenate([b["batter"].unique(), b["non_striker"].unique(), b["bowler"].unique()])))
     st["style_inferred"] = False
     bf = bowler_features(b)
     lab = st["bowl_group"].reindex(bf.index)
@@ -104,9 +135,36 @@ def load_styles(b):
         st.loc[need, "bowl_group"] = np.where(p > 0.5, "spin", "pace")
         st.loc[need, "style_inferred"] = True
     st["bowl_subtype"] = [subtype_of(t, g) for t, g in zip(st["bowl_type"], st["bowl_group"])]
-    st["dob"] = meta["dob"].reindex(allp)
-    st["meta_country"] = meta["country"].reindex(allp)
-    return st, acc
+    return st[["bat_hand", "bowl_type", "bowl_group", "style_inferred", "bowl_subtype", "dob", "meta_country"]], acc
+
+
+def night_matches(m, path=None):
+    """Ids of the matches of m that ESPN marks as day-night (none before late 2015, when Tests under lights began)."""
+    path = path or STARTS
+    if not path.exists():
+        return set()
+    t = pd.read_csv(path, dtype={"match_id": str})
+    return set(t.loc[t["night"] == 1, "match_id"]) & set(m["match_id"].astype(str))
+
+
+RECORD_FULL = pd.Timestamp("2005-01-01")   # ball-by-ball data covers half the matches of 2003 and 2004 and almost none before
+
+
+def before_record(b):
+    """{old_bat, old_bowl} per delivery: whether the man was already playing before the data covers most matches. His career
+    balls are then an undercount: McGrath, Warne and Lara enter as newcomers in 2003."""
+    long = pd.concat([b.groupby(c, observed=True)["date"].min() for c in ("batter", "non_striker", "bowler")])
+    old = set(long.index[(long < RECORD_FULL).to_numpy()])
+    return {"old_bat": b["batter"].isin(old).to_numpy(), "old_bowl": b["bowler"].isin(old).to_numpy()}
+
+
+def free_hits(b):
+    """Whether each delivery is a free hit: the last ball before it in the innings, wides apart, was a no-ball (ODIs, from the
+    1 October 2007 rule)."""
+    cls = b["cls"].astype(str)
+    last = cls.where(cls != "wide").groupby([b["match_id"], b["inn"]], observed=True)
+    prev = last.ffill().groupby([b["match_id"], b["inn"]], observed=True).shift()
+    return (prev.eq("noball") & (b["date"] >= "2007-10-01")).to_numpy()
 
 
 # %% other-format record before each delivery
@@ -159,6 +217,40 @@ def xfmt_current(other, who):
     return out
 
 
+# %% roles as a forecast knows them
+
+
+def bat_role(pos):
+    """Index in ROLES_BAT of a mean batting position."""
+    return np.searchsorted(BAT_ROLE_EDGES, np.asarray(pos, float), side="left").astype(np.int8)
+
+
+def bat_roles(b):
+    """Each delivery's batter's mean position over his last ROLE_INNINGS innings, this one included (known when he walks in),
+    and the role it makes. ratings.current_covariates takes the same mean today."""
+    first = b.drop_duplicates(["match_id", "inn", "batter"])[["match_id", "inn", "batter", "bat_pos"]].copy()
+    first["bat_pos_mean"] = first.groupby("batter")["bat_pos"].transform(lambda s: s.rolling(ROLE_INNINGS, min_periods=1).mean())
+    pos = b[["match_id", "inn", "batter"]].merge(first, on=["match_id", "inn", "batter"], how="left")["bat_pos_mean"].to_numpy()
+    return {"bat_pos_mean": pos, "role_bat_row": bat_role(pos)}
+
+
+def bowl_roles(b, cuts):
+    """Each delivery's bowler's overs a match over his last ROLE_INNINGS matches before this one, and the role they make: pace or
+    spin x part-time, regular, front-line (cuts: overs a match). A man who has not bowled before is placed by where he bats in
+    this match: front-line at eight or lower (or if he never batted), a regular at six or seven, a part-timer above. Until
+    22 December 2026 the overs of the match itself counted, so a newcomer's role said how well he was bowling."""
+    lg = b[b["legal"]]
+    pm = lg.groupby(["bowler", "match_id"], sort=False).size().rename("n").reset_index()
+    pm["bowl_opm"] = pm.groupby("bowler")["n"].transform(lambda s: s.shift(1).rolling(ROLE_INNINGS, min_periods=1).mean()) / 6.0
+    slot = b.groupby(["match_id", "batter"], sort=False)["bat_pos"].min()
+    at = slot.reindex(pd.MultiIndex.from_frame(pm[["match_id", "bowler"]])).fillna(11).to_numpy()
+    lo, hi = cuts
+    pm["lvl"] = np.where(pm["bowl_opm"].isna(), np.select([at <= 5, at <= 7], [0, 1], 2),
+                         np.select([pm["bowl_opm"] < lo, pm["bowl_opm"] < hi], [0, 1], 2))
+    j = b[["bowler", "match_id"]].merge(pm, on=["bowler", "match_id"], how="left")
+    return {"bowl_opm": j["bowl_opm"].to_numpy(), "role_bowl_row": (b["bowl_spin"].to_numpy().astype(int) * 3 + j["lvl"].fillna(0).to_numpy().astype(int)).astype(np.int8)}
+
+
 # %% Test time model: overs available in a match
 
 
@@ -198,6 +290,20 @@ def overs_available(matches):
     return {c: quantiles(S) for c, S in out.items()}
 
 
+def time_left(b, m, avail_q):
+    """For each delivery: the overs its match had room for (avail), the overs left (rem_ov), and in a fourth innings the bucket of
+    runs needed an over by overs left (rr4_b). A draw had room for what it used; any other match for ten more than it used, or for
+    what that country's Tests usually have when that is more."""
+    typical = {c: float(np.median(q)) for c, q in avail_q.items()}
+    used = m["m_legal"] / 6.0
+    room = np.where(m["result"].astype(str) == "draw", used, np.maximum(used + 10, m["country"].astype(str).map(typical).fillna(typical["_pooled"])))
+    avail = b["match_id"].map(pd.Series(np.minimum(room, TEST_OVERS_NOMINAL + 10), index=m["match_id"])).astype("float32")
+    rem = (avail - b["m_legal_before"] / 6.0).clip(lower=1.0)
+    rr = ((b["target"] - b["score_before"]) / rem).fillna(0)
+    return {"avail": avail, "rem_ov": rem.astype("float32"),
+            "rr4_b": np.where(b["inn"] == 4, bucket(rr.to_numpy(), RR4_EDGES) * 4 + bucket(rem.to_numpy(), REM4_EDGES), -1).astype(np.int8)}
+
+
 # %% build
 
 
@@ -222,6 +328,9 @@ def build(key):
     b["season"] = b["season"].astype(str)
     b["comp_season"] = b["country"] + "|" + b["season"]
     b["year"] = b["date"].dt.year.astype(str)
+    b["night"] = b["match_id"].astype(str).isin(night_matches(m)).to_numpy()
+    for c, v in before_record(b).items():
+        b[c] = v
     # ---- format-specific match state
     if key == "odi":
         left = (fmt.max_overs * 6 - b["legal_before"]).clip(lower=1)
@@ -229,19 +338,13 @@ def build(key):
         b["rrr"] = rrr.astype("float32")
         b["rrr_b"] = np.where(b["inn"] == 2, bucket(rrr.fillna(5.0).to_numpy(), RRR_EDGES), -1).astype(np.int8)
         b["wih_b"] = np.select([b["wkts_before"] >= 7, b["wkts_before"] >= 4], [0, 1], 2).astype(np.int8)  # wickets in hand 1-3, 4-6, 7-10
+        b["free_hit"] = free_hits(b)
         avail_q = None
     else:
         avail_q = overs_available(m)
-        typical = {c: float(np.median(q)) for c, q in avail_q.items()}
-        mo = m["m_legal"] / 6.0
-        a = np.where(m["result"].astype(str) == "draw", mo,
-                     np.maximum(mo + 10, m["country"].map(typical).fillna(typical["_pooled"])))
-        avail = pd.Series(np.minimum(a, TEST_OVERS_NOMINAL + 10), index=m["match_id"])
-        b["avail"] = b["match_id"].map(avail).astype("float32")
-        m_ov = b["m_legal_before"] / 6.0
-        b["mo_b"] = bucket(m_ov.to_numpy(), MO_EDGES).astype(np.int8)
-        rem = (b["avail"] - m_ov).clip(lower=1.0)
-        b["rem_ov"] = rem.astype("float32")
+        b["mo_b"] = bucket((b["m_legal_before"] / 6.0).to_numpy(), MO_EDGES).astype(np.int8)
+        for c, v in time_left(b, m, avail_q).items():
+            b[c] = v
         wkg = np.select([b["wkts_before"] <= 3, b["wkts_before"] <= 6], [0, 1], 2)
         b["wkg"] = wkg.astype(np.int8)
         b["lead3_b"] = np.where(b["inn"] == 3, bucket(b["lead_before"].to_numpy(), LEAD3_EDGES), -1).astype(np.int8)
@@ -251,8 +354,6 @@ def build(key):
                                   5 + bucket(b["lead_before"].to_numpy(), LEAD2_EDGES)], -1).astype(np.int8)
         need = b["target"] - b["score_before"]
         b["need4_b"] = np.where(b["inn"] == 4, bucket(need.fillna(0).to_numpy(), NEED4_EDGES), -1).astype(np.int8)
-        rr4 = need / rem
-        b["rr4_b"] = np.where(b["inn"] == 4, bucket(rr4.fillna(0).to_numpy(), RR4_EDGES) * 4 + bucket(rem.to_numpy(), REM4_EDGES), -1).astype(np.int8)
         b["spell_b"] = bucket((b["bowl_legal_before"] // 6).to_numpy(), SPELL_EDGES).astype(np.int8)
     # ---- styles
     st, acc = load_styles(b)
@@ -266,21 +367,8 @@ def build(key):
     lg = b["legal"].astype(np.int32)
     cum_w = lg.groupby(b["bowler"]).cumsum() - lg
     b["exp_bowl_row"] = bucket(cum_w.to_numpy(), fmt.exp_edges).astype(np.int8)
-    # batter role: mean batting position over his innings so far, this one included (known when he walks in)
-    first = b.drop_duplicates(["match_id", "inn", "batter"])[["match_id", "inn", "batter", "bat_pos"]].copy()
-    first["mpos"] = first.groupby("batter")["bat_pos"].transform(lambda s: s.expanding().mean())
-    first["role"] = np.select([first["mpos"] <= 2.5, first["mpos"] <= 4.5, first["mpos"] <= 7.5, first["mpos"] <= 9.5],
-                              [0, 1, 2, 3], 4).astype(np.int8)
-    b = b.merge(first[["match_id", "inn", "batter", "role", "mpos"]].rename(columns={"role": "role_bat_row", "mpos": "bat_pos_mean"}),
-                on=["match_id", "inn", "batter"], how="left")
-    # bowler role: pace/spin x overs per match so far (this match included)
-    pm = b[b["legal"]].groupby(["bowler", "match_id"], sort=False).size().rename("n").reset_index()
-    pm["opm"] = pm.groupby("bowler")["n"].transform(lambda s: s.expanding().mean()) / 6.0
-    lo, hi = fmt.role_overs
-    pm["lvl"] = np.select([pm["opm"] < lo, pm["opm"] < hi], [0, 1], 2)
-    b = b.merge(pm[["bowler", "match_id", "lvl", "opm"]], on=["bowler", "match_id"], how="left")
-    b["role_bowl_row"] = (b["bowl_spin"].astype(int) * 3 + b["lvl"].fillna(0).astype(int)).astype(np.int8)
-    b = b.rename(columns={"opm": "bowl_opm"}).drop(columns=["lvl"])
+    for c, v in {**bat_roles(b), **bowl_roles(b, fmt.role_overs)}.items():
+        b[c] = v
     for who, col in (("batter", "age_bat_b"), ("bowler", "age_bowl_b")):
         age = (b["date"] - b[who].map(st["dob"])).dt.days / 365.25
         b[col] = age_bucket(age.to_numpy())
@@ -288,14 +376,22 @@ def build(key):
     for who, pre in (("batter", "xb"), ("bowler", "xw")):
         xb, xa, xo, _ = xfmt_join(b, other, who)
         b[pre + "_b"], b[pre + "_a"], b[pre + "_o"] = xb, xa.astype("float32"), xo.astype("float32")
+    # ---- first-class, List A, T20 and other-format records before the date
+    rec, rec_cols = records.load(fmt.proc), []
+    if rec is not None:
+        for who, side in (("batter", "bat"), ("bowler", "bowl")):
+            for c, v in records.before(rec, key, side, b[who], b["date"]).items():
+                b[c] = v
+                rec_cols.append(c)
     keep = ["match_id", "date", "season", "year", "country", "comp_season", "venue", "inn", "over", "ovb", "phase",
             "legal_before", "m_legal_before", "wk_b", "wkts_before", "bf_b", "bf_before", "batter", "non_striker", "bowler",
-            "bat_team", "bowl_team", "bat_home", "bowl_home", "bat_hand", "bowl_subtype", "bowl_spin", "y", "cls", "legal",
+            "bat_team", "bowl_team", "bat_home", "bowl_home", "night", "bat_hand", "bowl_subtype", "bowl_spin", "y", "cls", "legal",
             "runs_bat", "runs_extras", "runs_total", "wides", "noballs", "byes", "wicket_kind", "player_out",
             "score_before", "target", "lead_before", "bat_pos", "bat_pos_mean", "bowl_opm", "role_bat_row", "role_bowl_row",
-            "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
+            "exp_bat_row", "exp_bowl_row", "old_bat", "old_bowl", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
             "bowl_legal_before", "pp_type", "reduced", "winner", "result", "brun_before"]
-    keep += ["rrr", "rrr_b", "wih_b"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b"]
+    keep += ["rrr", "rrr_b", "wih_b", "free_hit"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b"]
+    keep += rec_cols
     f = b[keep].reset_index(drop=True)
     for c in ("season", "year", "country", "comp_season", "venue", "bat_hand", "bowl_subtype", "cls", "bat_team", "bowl_team"):
         f[c] = f[c].astype("category")

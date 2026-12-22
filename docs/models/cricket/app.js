@@ -53,8 +53,9 @@ CK.short = k => { const t = CK.team(k); return t ? t.short : (k ? String(k) : 'â
 CK.pname = id => D.names.get(id) || String(id);
 CK.player = id => D.pById.get(id) || null;
 CK.venueName = id => { const v = D.vById.get(id); return v ? v.name : String(id || ''); };
-/** a side's lineup for a host country: its most recent XI in those conditions, else its latest XI */
-CK.lineupFor = (t, country) => (country && t.by_region && t.by_region[D.regionOf[country] || 'other']) || t.default;
+/** the lineup a side would be expected to pick today: its last XI when it has just played, else its usual XI (models/intl/team.py) */
+CK.lineupFor = t => t.usual && (Date.now() - Date.parse(t.last_match + 'T00:00:00Z')) / 864e5 > (D.T.fresh_days || 0) ? t.usual : t.default;
+CK.basis = lu => lu.from_match ? `most recent XI (${lu.date}, ${lu.country})` : `usual XI (most picked over the side's last matches, to ${lu.date})`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateStr = s => { if (!s) return ''; const d = new Date(s + 'T00:00:00Z'); return isNaN(d) ? s : `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 CK.dateStr = dateStr;
@@ -68,6 +69,21 @@ const planStr = plan => plan.map(x => `${x.id}:${CK.PH.map(k => +(+x[k] || 0).to
 const parsePlan = s => (s || '').split(',').filter(Boolean).map(t => { const i = t.lastIndexOf(':'), id = t.slice(0, i), q = t.slice(i + 1).split('_').map(Number), o = { id }; CK.PH.forEach((k, j) => { o[k] = q[j] || 0; }); return o; }).filter(x => x.id);
 const planTotal = x => CK.PH.reduce((s, k) => s + (+x[k] || 0), 0);
 CK.planStr = planStr;
+/** Tests: how a man's share of the overs in each phase moves in a part of the world, by what sides bowl there (models/intl/plans.py).
+    g = {country, home}: the ground, and whether his side is at home; null for a plan with no ground in it */
+CK.groundFactor = (id, g) => {
+  const Q = isTest && D.T.spin_factors, p = CK.player(id);
+  const spin = p && p.bowl_group ? p.bowl_group === 'spin' : /^spin/.test((D.roles.get(id) || {}).bowl || '');
+  return Q && spin && g && g.country ? Q[D.regionOf[g.country] || 'other'][g.home ? 'home' : 'away'] : [1, 1, 1];
+};
+/** a plan made for one ground, moved to another */
+CK.groundPlan = (plan, from, to) => {
+  let moved = false;
+  const q = plan.map(x => { const a = CK.groundFactor(x.id, from), b = CK.groundFactor(x.id, to), o = { id: x.id }; CK.PH.forEach((k, i) => { if (a[i] !== b[i]) moved = true; o[k] = (+x[k] || 0) * b[i] / a[i]; }); return o; });
+  if (!moved) return plan.map(x => Object.assign({}, x));
+  CK.PH.forEach(k => { const t = q.reduce((s, x) => s + x[k], 0); q.forEach(x => { x[k] = t > 0 ? Math.round(1000 * x[k] / t) / 10 : 0; }); });
+  return q;
+};
 const ODI_NEED = [10, 30, 10];
 CK.checkPlan = (plan, order) => {
   const tot = CK.PH.map(k => plan.reduce((s, x) => s + (+x[k] || 0), 0)), errs = [];
@@ -88,8 +104,10 @@ function rolesFor(ids, SP) {
   ids.forEach((id, k) => {
     if (SP.batters[id] && SP.bowlers[id]) return;
     const p = CK.player(id), r = D.roles.get(id) || {};
-    const slot = ['open', 'open', 'top', 'top', 'middle', 'middle', 'middle', 'lower', 'lower', 'tail', 'tail'][Math.min(k, 10)];
-    out[id] = { bat: r.bat || (p && p.bat && p.bat.role) || slot, bowl: r.bowl || (p && p.bowl && p.bowl.role) || (p && p.bowl_group === 'spin' ? 'spin_part' : 'pace_part'), hand: (p && p.bat_hand) || 'R' };
+    const slot = ['open', 'open', 'top', 'top', 'middle', 'middle', 'middle', 'lower', 'nine', 'tail', 'tail'][Math.min(k, 10)];
+    out[id] = { bat: r.bat || (p && p.bat && p.bat.role) || slot, bowl: r.bowl || (p && p.bowl && p.bowl.role) || (p && p.bowl_group === 'spin' ? 'spin_part' : 'pace_part'), hand: r.hand || (p && p.bat_hand) || 'R' };
+    if (r.sub) out[id].sub = r.sub;   // what he bowls, where the schedule build knew it
+    if (r.own) out[id].own = r.own;   // what his age and his records in other cricket are worth
   });
   return out;
 }
@@ -110,10 +128,11 @@ CK.matchState = (sheet, SP) => {
   else g = GROUND_NEUTRAL;
   const home = country === a.name ? 'A' : country === b.name ? 'B' : null;
   const side = (k, t) => {
-    const def = !custom ? fx.lineups[k === 'a' ? 'A' : 'B'] : CK.lineupFor(t, country);
+    const K = k === 'a' ? 'A' : 'B', d0 = !custom ? fx.lineups[K] : CK.lineupFor(t);
+    const def = Object.assign({}, d0, { plan: CK.groundPlan(d0.plan, custom ? null : { country: fx.country, home: fx.home === K }, { country, home: home === K }) });
     let order = (sheet.get(k + 'o') || '').split(',').filter(Boolean); if (order.length !== 11) order = def.order.slice(0, 11);
     const plan = sheet.get(k + 'p') ? parsePlan(sheet.get(k + 'p')) : def.plan.map(x => Object.assign({}, x));
-    return { t, def, order, plan, source: def.source || `most recent XI in comparable conditions (${def.date}, ${def.country})` };
+    return { t, def, order, plan, source: def.source || CK.basis(def) };
   };
   const fxToss = !custom && fx.toss ? fx.toss : null;
   const tw = sheet.get('tw') === 'a' || sheet.get('tw') === 'b' ? sheet.get('tw') : (sheet.get('tw') === 'x' || !fxToss ? '' : (fxToss.winner === a.name ? 'a' : 'b'));
@@ -122,14 +141,16 @@ CK.matchState = (sheet, SP) => {
   const CO = SP.conditions || {};
   const pitch = CO.pitch && CO.pitch[sheet.get('pi')] ? sheet.get('pi') : 'normal', dew = CO.dew && CO.dew[sheet.get('dw')] ? sheet.get('dw') : 'normal';
   const conditions = {}; if (pitch !== 'normal') conditions.pitch = pitch; if (dew !== 'normal') conditions.dew = dew;
+  const nightDef = !custom && !!fx.night, night = !!SP.night && (sheet.get('dn') === '1' || (sheet.get('dn') !== '0' && nightDef));
   const ov = isTest ? (sheet.get('ov') || '') : '';
   const nDef = isTest ? 4000 : 20000;
-  return { fx: custom ? null : fx, fxAny: fx, custom, a, b, g, venue, country, home, tw, td, batFirst, pitch, dew, conditions, ov, n: +(sheet.get('n') || nDef), nDef, A: side('a', a), B: side('b', b) };
+  return { fx: custom ? null : fx, fxAny: fx, custom, a, b, g, venue, country, home, tw, td, batFirst, pitch, dew, conditions, night, nightDef, ov, n: +(sheet.get('n') || nDef), nDef, A: side('a', a), B: side('b', b) };
 };
 CK.sideDefault = sd => sd.order.join() === sd.def.order.slice(0, 11).join() && planStr(sd.plan) === planStr(sd.def.plan);
 CK.spec = (sd, SP) => ({ name: sd.t.name, order: sd.order, plan: sd.plan.filter(x => planTotal(x) > 0), roles: rolesFor(sd.order, SP) });
 CK.simOpts = s => {
   const o = { venue: s.venue, country: s.country || '_default', home: s.home, batFirst: s.batFirst, conditions: Object.keys(s.conditions).length ? s.conditions : null };
+  if (s.night) o.night = true;
   if (isTest) { if (s.ov === 'full') o.overs = 450; else if (/^m\d+$/.test(s.ov)) o.oversAdj = -(+s.ov.slice(1)); else { const q = CK.fxAvail(s); if (q) o.availQ = q; } }
   return o;
 };

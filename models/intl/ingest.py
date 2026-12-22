@@ -29,7 +29,7 @@ CITY_COUNTRY = {
     "Bangladesh": ["Mirpur", "Dhaka", "Chattogram", "Chittagong", "Sylhet", "Fatullah", "Bogra", "Khulna"],
     "Zimbabwe": ["Bulawayo", "Harare"],
     "South Africa": ["Centurion", "Johannesburg", "Cape Town", "Durban", "Port Elizabeth", "Gqeberha", "Bloemfontein",
-                     "Potchefstroom", "Benoni", "Paarl", "East London", "Kimberley", "Pietermaritzburg"],
+                     "Potchefstroom", "Benoni", "Paarl", "East London", "KuGompo City", "Kimberley", "Pietermaritzburg"],
     "United Arab Emirates": ["Dubai", "Abu Dhabi", "Sharjah"],
     "New Zealand": ["Wellington", "Hamilton", "Christchurch", "Auckland", "Napier", "Mount Maunganui", "Dunedin", "Nelson",
                     "Whangarei", "Queenstown", "Lincoln"],
@@ -49,11 +49,12 @@ CITY_COUNTRY = {
     "Malaysia": ["Kuala Lumpur", "Bangi"],
     "Papua New Guinea": ["Port Moresby"],
     "Hong Kong": ["Hong Kong"],
+    "Qatar": ["Doha"],
 }
 COUNTRY_OF_CITY = {c: k for k, v in CITY_COUNTRY.items() for c in v}
 VENUE_COUNTRY = {
     "adelaide oval": "Australia", "melbourne cricket ground": "Australia", "sydney cricket ground": "Australia",
-    "perth stadium": "Australia", "bir shrestha shahid ruhul amin stadium": "Bangladesh",
+    "perth stadium": "Australia", "zahur ahmed chowdhury stadium": "Bangladesh",
     "sylhet international cricket stadium": "Bangladesh", "bulawayo athletic club": "Zimbabwe",
     "harare sports club": "Zimbabwe", "dubai international cricket stadium": "United Arab Emirates",
     "sharjah cricket stadium": "United Arab Emirates", "galle international stadium": "Sri Lanka",

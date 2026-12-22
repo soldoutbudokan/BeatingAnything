@@ -11,6 +11,7 @@ import pandas as pd
 
 from models.intl.config import FORMATS, ROOT
 from models.intl.final_fit import hyper
+from models.intl.team import BOWLS, FRESH_DAYS, USUAL_MATCHES
 
 ODI_BACKTEST = ROOT / "data" / "backtest" / "odi" / "results.json"
 ODI_SECOND = ROOT / "data" / "backtest" / "odi" / "results_2019_2022.json"
@@ -136,7 +137,7 @@ would favour the model):
   those deliveries out ball by ball, {6000:,} times per fixture, with declarations, the follow-on and the overs the
   weather leaves, plus random shocks for what the model cannot see (pitch, weather, form on the day). The share of
   simulated matches each side wins, or drawn, is the price. Lineups are the announced XI when ESPN has it, else the
-  side's last XI in similar conditions adjusted to the announced squad.
+  XI the side is expected to pick (section 8), adjusted to the announced squad.
 {ELO_BULLET}{weather_text()[0]}* **Walk-forward result.** On {W['matches']} Tests the model had not seen ({W['decided']} decided, {W['first'][:4]} to {W['last'][:4]}), its two-way log loss is
   {pub['ll2']:.3f}, against {elo['ll2']:.3f} for a results-only Elo and 0.693 for a coin. It is behind Elo by {ci(vs_elo)} (95% interval;
   not a clear difference); against the coin it is {ci(vs_coin)}, also not a clear difference.{f" The model published before this build scored {before['ll2']:.3f} on the same matches." if before else ""}
@@ -308,7 +309,7 @@ def weaknesses(dg):
                    f"{W['matches']} walk-forward Tests the model's draw rate matches the outcome (section 11).")
     out += [weather_text()[2] or "* **No weather input.** Overs available come from each host country's history, not from a forecast for the match.",
             "* **The backtest knew the XIs.** Walk-forward forecasts use the XIs that played. Published forecasts before the toss "
-            "use the announced squad or the last XI, so they carry selection error the backtest did not.",
+            "use the announced squad or the expected XI, so they carry selection error the backtest did not.",
             "* **Not shown to beat the market or Elo.** The model is behind a results-only Elo on held-out Tests (not a clear "
             "difference) and level with the market within very wide intervals."]
     return "\n".join(out)
@@ -317,6 +318,19 @@ def weaknesses(dg):
 def verdict(r, better="better", worse="worse"):
     """The wording rule: a difference is called better or worse only if its 95% interval excludes zero."""
     return better if r["hi"] < 0 else (worse if r["lo"] > 0 else "not separated: the interval includes zero")
+
+
+def lineup_text(key, path=ROOT / "data" / "backtest" / "lineups"):
+    """How many of the men who played the line-up rule names, or an empty string without the results file."""
+    p = path / f"names_{key}.csv"
+    if not p.exists():
+        return ""
+    t = pd.read_csv(p)
+    t = t[(t["era"] == "2019-26") & (t["days"] != "all") & (t["days"].map(lambda d: float(d.strip("([]").split(",")[0])) >= FRESH_DAYS[key] - 3)]
+    n = t["n"].sum()
+    new, old = ((t[k] * t["n"]).sum() / n for k in ("expected", "region"))
+    return (f"\n  For sides idle longer than that it named {new:.1f} of the eleven who played since 2019 ({n} cases); the last XI in the same\n"
+            f"  part of the world, used until December 2026, named {old:.1f}.")
 
 
 def odi_second(path=ODI_SECOND):
@@ -427,7 +441,7 @@ Favourites by quoted chance:
     weak = (f"* **On held-out ODIs the model minus a results-only Elo is {ci(e)}** in log loss ({verdict(e)}), and minus a coin\n"
             f"  {ci(c)} ({verdict(c)}). Section 10.\n{more_weak}{mk_weak}"
             "* **The backtest knew the XIs and the bowling plans.** Published forecasts before the toss use the announced squad or the\n"
-            "  last XI, so they carry selection error the backtest did not.")
+            "  expected XI, so they carry selection error the backtest did not.")
     return sec, weak
 
 
@@ -623,8 +637,9 @@ state, and the model's probabilities are averaged. That gives context-neutral, o
 
 ## {'8' if test else '7'}. Teams
 
-* The default XI is a side's most recent XI. Sides pick differently by conditions, so each also carries its most
-  recent XI in Asia, in SENA-type conditions and elsewhere, used for fixtures there when it is under two years old.
+* Before a squad is named, a side that has played in the last {FRESH_DAYS[key]} days is expected to keep its last XI. Any other
+  side gets its usual XI: the eleven it picked most over its last {USUAL_MATCHES} matches, a selection counting half as much
+  for every two matches back, with at least {BOWLS[key][1]} regular bowlers.{lineup_text(key)}
   The batting order is each player's mean order of appearance over his last ten innings.
 * {'Bowling shares are each bowler' + chr(39) + 's share of the side' + chr(39) + 's overs by ball phase over its last 30 matches, weighted to the recent ones.' if test else 'Bowling plans turn each bowler' + chr(39) + 's usual overs by phase (last 30 matches, weighted to the recent ones) into whole overs that fill 10 / 30 / 10 with at most 10 a bowler. A captain rule then assigns the overs so nobody bowls two in a row.'}
 * Team strength is not a sum of player ratings: the Teams sheet plays every pair of the {n_teams} sides on neutral
@@ -647,7 +662,7 @@ its first innings.
 Fixtures are read from ESPN's cricket scoreboard API: series are found by scanning the calendar ahead, then each
 match is read from its series. A fixture is mapped to the model's sides and ground (by name, then by city), the home
 side is the one whose country hosts, and each side gets the announced XI once ESPN has it (within three days of the
-start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
+start) or the XI it is expected to pick (section {'8' if test else '7'}). Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
 {ELO_SCHEDULE if test else ELO_SCHEDULE_ODI}{evidence}{odi_evidence}
 ## {('14' if evidence else '11') if test else ('11' if odi_evidence else '10')}. Simulator replay{' (in sample)' if evidence or odi_evidence else ''}
@@ -675,8 +690,8 @@ Pre-match win probability of the side batting first, in fifths:
 * {'Day-night Tests are not flagged in the data and are treated like any other.' if test else 'Day and day-night matches are not distinguished beyond each ground' + chr(39) + 's second-innings term.'}
 * {'The time model is in overs, not clock time: no sessions, no bad light, no new-day effect. A captain is taken to know how many overs the match has left.' if test else 'Rain is not simulated: every match runs its full 50 overs, with no DLS.'}
 * {'Bowling changes follow shares and spell lengths, not the match: a captain does not turn to his best bowler when a stand builds. Batting orders do not flex (no nightwatchman).' if test else 'Bowling plans are fixed before the match and do not react to it. Batting orders do not flex.'}
-* Default XIs are the last XI a side picked. Injuries, rest and retirements since then are not known until an
-  announced XI arrives.
+* An expected XI rests on past selections. Injuries, rest and retirements since the side last played are not known
+  until a squad or an XI is announced.
 * A player's rating in a format rests on that format alone{' plus a prior from his ' + other + ' record' if used('xf') else ''}. T20 form is not used.
 * The season and year environments are frozen at their latest values for projections.
 * Uncertainty bands understate the true uncertainty.

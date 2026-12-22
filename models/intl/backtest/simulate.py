@@ -1,10 +1,12 @@
 """Simulate every held-out Test in a fold's window with ratings frozen at the cut-off.
 
-Each match gets the real XIs (batting order as they appeared), each bowler's real share of the overs by ball-age
-phase, the home side as A, and role priors for players the fold has no rating for. Two runs per match: pre-toss
-(half the sims each way) and toss-known (the real side batting first).
+Each match gets the real XIs (batting order as they appeared), the home side as A, and role priors for players the
+fold has no rating for. Two runs per match: pre-toss (half the sims each way) and toss-known (the real side batting
+first). Bowling plans come from each side's earlier Tests, by the live build's rule (Before). Until 22 December 2026
+they were each bowler's real share of the overs in the match itself, which no forecast can know and which the result
+shapes; --plans real still gives that, to reproduce the reports written before then.
 
-    python -m models.intl.backtest sim <variant> [fold ...] [--name NAME] [--n 3000] [--cli PATH]
+    python -m models.intl.backtest sim <variant> [fold ...] [--name NAME] [--n 3000] [--cli PATH] [--plans before|real]
 
 A simulator variant is a function edit(sim_params, fold) that changes the parameters in place (or returns new
 ones) and/or another sim_cli.js; its results are saved as sim_<name>.parquet next to the fold's fit.
@@ -21,12 +23,15 @@ import numpy as np
 import pandas as pd
 
 from models.intl import config
+from models.intl import plans as bowling_plans
 from models.intl.backtest import folds
+from models.intl.config import TYPES6
+from models.intl.prep import night_matches
 from models.intl.team import share_plan
 
 CLI = config.ROOT / "models" / "intl" / "sim_cli.js"
-SLOT = ["open", "open", "top", "top", "middle", "middle", "middle", "lower", "lower", "tail", "tail"]
 QS = (5, 25, 50, 75, 95)
+FRONT, REGULAR = 0.17, 0.07     # share of the side's overs that makes an unrated man a front-line or a regular bowler
 
 
 # %% runner
@@ -61,9 +66,44 @@ def held_out(lo, hi, proc=None):
     return m, f[f["match_id"].isin(m["match_id"])], pd.read_parquet(proc / "styles.parquet")
 
 
-def build_jobs(sp, m, f, styles, fold, n=3000):
-    """Simulation jobs (pre-toss and toss-known) and one row of facts per match."""
+class Before:
+    """Each bowler's usual share of his side's overs on the morning of a Test, by the live build's rule (models/intl/plans.py):
+    team.usual_share, with the spin factors of the part of the world fitted on matches before the fold's cut-off."""
+
+    def __init__(self, cut=None, proc=None, table=None):
+        d = bowling_plans.table(proc) if table is None else table
+        f = bowling_plans.spin_factors(d, cut) if cut is not None else None
+        w = bowling_plans.weights(d, f)
+        self.known = {}
+        for m, t, p, u in zip(d["match_id"], d["side"], d["player"], w):
+            if u.sum() > 0:
+                self.known.setdefault((m, t), {})[p] = u.tolist()
+
+    def shares(self, match_id, side, order):
+        """{id: [new ball, middle, old ball]} for the men of `order` expected to bowl."""
+        q = self.known.get((match_id, side), {})
+        return {p: q[p] for p in order if p in q}
+
+
+def facts(styles, own=None):
+    """What a man without a rating takes with him into the simulator: his batting hand, his bowling type, and what his age and his
+    records in other cricket are worth (own: the fold's newcomers.json), as far as each is known."""
+    known = {"hand": styles["bat_hand"].dropna().to_dict(), "sub": {p: x for p, x in styles["bowl_subtype"].items() if x in TYPES6}, "own": own or {}}
+    return lambda p: {a: q[p] for a, q in known.items() if p in q}
+
+
+def newcomers(d):
+    """The men in the fold's newcomers.json, or nothing for a fold built before 22 December 2026."""
+    p = Path(d) / "newcomers.json"
+    return json.loads(p.read_text())["men"] if p.exists() else {}
+
+
+def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None):
+    """Simulation jobs (pre-toss and toss-known) and one row of facts per match. before (Before): plans and the roles of
+    unrated bowlers from earlier matches; None: from the overs of the match itself. own: the fold's newcomers.json."""
     spin = styles["bowl_group"].eq("spin").to_dict()
+    known = facts(styles, own)
+    night = night_matches(m)
     order_of = {k: g.sort_values(["inn", "bat_pos"])["batter"].tolist()
                 for k, g in f.drop_duplicates(["match_id", "bat_team", "batter"]).groupby(["match_id", "bat_team"], observed=True)}
     lg = f[f["legal"]]
@@ -83,23 +123,27 @@ def build_jobs(sp, m, f, styles, fold, n=3000):
         for t in (a, b):
             seen = order_of.get((r.match_id, t), [])
             order = (seen + [p for p in players[t] if p not in seen])[:11]
-            u = use[(use["match_id"] == r.match_id) & (use["bowl_team"].astype(str) == t)]
             q = {}
-            for bw, g in u.groupby("bowler"):
-                v = [0.0, 0.0, 0.0]
-                for ph, bb, tb in zip(g["phase"], g["b"], g["tb"]):
-                    v[int(ph)] = bb / tb
-                if bw in order:
-                    q[bw] = v
+            if before is not None:
+                q = before.shares(r.match_id, t, order)
+            else:
+                u = use[(use["match_id"] == r.match_id) & (use["bowl_team"].astype(str) == t)]
+                for bw, g in u.groupby("bowler"):
+                    v = [0.0, 0.0, 0.0]
+                    for ph, bb, tb in zip(g["phase"], g["b"], g["tb"]):
+                        v[int(ph)] = bb / tb
+                    if bw in order:
+                        q[bw] = v
             if len(q) < 2:
                 spec = None
                 break
             roles = {}
             for k, p in enumerate(order):
                 if p not in sp["batters"] or (p in q and p not in sp["bowlers"]):
-                    sh = share_all.get((r.match_id, t, p), 0.0)
+                    sh = share_all.get((r.match_id, t, p), 0.0) if before is None else sum(q.get(p, [0.0])) / 3
                     grp = "spin" if spin.get(p, False) else "pace"
-                    roles[p] = {"bat": SLOT[k], "bowl": f"{grp}_{'front' if sh >= 0.17 else ('reg' if sh >= 0.07 else 'part')}"}
+                    roles[p] = {"bat": config.BAT_SLOT_ROLE[k], "bowl": f"{grp}_{'front' if sh >= FRONT else ('reg' if sh >= REGULAR else 'part')}",
+                                **known(p)}
                     unk += 1
             spec[t] = {"name": t, "order": order, "plan": share_plan(q), "roles": roles}
         if not spec:
@@ -107,7 +151,7 @@ def build_jobs(sp, m, f, styles, fold, n=3000):
         home = "A" if a == r.country else None
         first = inns[0]["team"]
         opts = {"venue": r.venue if r.venue in sp["venues"] else None, "country": r.country if r.country in sp["env"] else "_default",
-                "home": home, "batFirst": None}
+                "home": home, "batFirst": None, "night": str(r.match_id) in night}
         jobs.append({"id": str(r.match_id), "A": spec[a], "B": spec[b], "n": n, "seed": 17 + len(jobs), "opts": opts})
         jobs.append({"id": str(r.match_id) + "|toss", "A": spec[a], "B": spec[b], "n": n, "seed": 9017 + len(jobs),
                      "opts": dict(opts, batFirst="A" if first == a else "B")})
@@ -146,14 +190,18 @@ def apply_job_edit(jobs, rows, fold, job_edit, variant=None):
 
 
 def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months=folds.MONTHS, base=None, procs=3, force=False,
-                  job_edit=None):
+                  job_edit=None, plans="before", params=None):
     """Simulate a fold's held-out Tests with the variant's sim parameters (edited by `edit` if given), per-match
-    options (job_edit) and the given simulator CLI. Writes and returns <variant>/<fold>/sim_<name>.parquet."""
+    options (job_edit) and the given simulator CLI. plans: "before" (from earlier matches) or "real" (the match's own
+    overs). params: start from the saved sim_params_<params>.json instead of the fold's own. Writes and returns
+    <variant>/<fold>/sim_<name>.parquet."""
+    if plans not in ("before", "real"):
+        raise ValueError(f"unknown plans: {plans}")
     d = folds.fold_dir(variant, fold, base)
     out = d / f"sim_{name}.parquet"
     if out.exists() and not force:
         return pd.read_parquet(out)
-    sp_path = d / "sim_params.json"
+    sp_path = d / (f"sim_params_{params}.json" if params else "sim_params.json")
     sp = json.loads(sp_path.read_text())
     if edit is not None:
         sp = edit(sp, fold) or sp
@@ -161,10 +209,10 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
         sp_path.write_text(json.dumps(sp, separators=(",", ":")))
     lo, hi = folds.window(fold, months)
     m, f, styles = held_out(lo, hi)
-    jobs, rows = build_jobs(sp, m, f, styles, fold, n)
+    jobs, rows = build_jobs(sp, m, f, styles, fold, n, Before(folds.cut_of(fold)) if plans == "before" else None, newcomers(d))
     jobs = apply_job_edit(jobs, rows, fold, job_edit, variant)
     rows = collect(rows, run_jobs(sp_path, jobs, Path(cli), procs))
-    rows["variant"], rows["sim"] = variant, name
+    rows["variant"], rows["sim"], rows["plans"] = variant, name, plans
     rows.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(rows)} matches simulated ({name}); unrated player slots {int(rows['unrated'].sum())}", flush=True)
     return rows

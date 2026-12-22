@@ -10,11 +10,12 @@ import sys
 import numpy as np
 import pandas as pd
 
+from models.intl import plans
 from models.intl.config import FORMATS, FULL_MEMBERS, REGION, ROLES_BAT, ROLES_BOWL, TYPES6
 from models.intl.fit import load
 from models.intl.ratings import load_people
 from models.intl.simrun import run_jobs
-from models.intl.team import build as build_teams
+from models.intl.team import FRESH_DAYS, build as build_teams
 
 RATING_SIMS = 3000
 
@@ -53,12 +54,12 @@ def raw_counts(d):
 
 
 def team_spec(t, lineup=None):
-    lu = lineup or t["default"]
+    lu = lineup or t.get("usual") or t["default"]
     return {"name": t["name"], "order": lu["order"], "plan": lu["plan"]}
 
 
 def team_ratings(fmt, teams):
-    """Every pair on neutral ground in the average full-member environment, default XIs."""
+    """Every pair on neutral ground in the average full-member environment, usual XIs."""
     names = sorted(teams)
     jobs = []
     for a in range(len(names)):
@@ -190,7 +191,12 @@ def main(key):
         for s in t["squad"]:
             s["name"] = names.get(s["id"], s["id"])
         rows.append(dict(t, rating=ratings[t["name"]]))
-    dump(fmt, "teams.json", {"teams": rows, "pairs_neutral": pairs, "rating_sims": RATING_SIMS, "region_of": REGION})
+    more = {}
+    if key == "test":   # spinners' share of the overs by part of the world, home and away (models/intl/plans.py)
+        t = plans.table()
+        more["spin_factors"] = plans.spin_factors(t, t["date"].max() + pd.Timedelta(days=1))
+    dump(fmt, "teams.json", {"teams": rows, "pairs_neutral": pairs, "rating_sims": RATING_SIMS, "region_of": REGION,
+                             "fresh_days": FRESH_DAYS[key], **more})
 
     # ---------------- venues.json
     ven = R["venues"]

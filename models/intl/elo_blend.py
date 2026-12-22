@@ -23,6 +23,7 @@ import math
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 
 from models.intl.config import FORMATS, FULL_MEMBERS
@@ -49,6 +50,32 @@ def applies(key, a, b):
 
 
 # %% ratings
+def history(m, K, H, decay=0.0, other=1500.0):
+    """Both sides' ratings before every match of m (the rows of elo.matches, by start date): two arrays, for A and for B.
+    A result counts for a match only if its last day is before that match starts, as in models.intl.backtest.elo.run."""
+    R, year = {}, None
+
+    def rating(t):
+        return R.setdefault(t, START.get(t, 1500.0 if t in FULL_MEMBERS else other))
+    rows = list(m[["A", "B", "home", "sA", "date", "last_date"]].itertuples(index=False))
+    out, wait = [], []
+    for i, r in enumerate(rows):
+        wait.sort()
+        while wait and wait[0][0] < r.date:
+            q = rows[wait.pop(0)[1]]
+            if decay and year is not None and q.date.year != year:
+                for t in R:
+                    R[t] = 1500 + (R[t] - 1500) * (1 - decay)
+            year = q.date.year
+            ra, rb = rating(q.A), rating(q.B)
+            x = 1.0 / (1.0 + 10 ** (-(ra + (H if q.home == q.A else 0.0) - rb) / 400.0))
+            R[q.A], R[q.B] = ra + K * (q.sA - x), rb - K * (q.sA - x)
+        out.append((rating(r.A), rating(r.B)))
+        wait.append((r.last_date, i))
+    a = np.array(out, float).reshape(-1, 2)
+    return a[:, 0], a[:, 1]
+
+
 def ratings(m, K, H, decay=0.0, other=1500.0):
     """Ratings once every result in m is known, applied in the order they became known (by last day, as
     models.intl.backtest.elo.run applies them). m: the rows of elo.matches (A, B, home, sA, date, last_date)."""

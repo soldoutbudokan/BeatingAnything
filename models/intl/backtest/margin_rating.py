@@ -3,9 +3,10 @@
 Elo knows who won and who was at home. This also knows by how much, from both sides' runs per wicket, and that an Asian side
 outside Asia, or another side in Asia, gives away more than a visitor used to the conditions. Settings were fixed on the Tests
 of 2008 to 2018 and declared in reports/cricket-fresh-eyes-declaration-2026-12-22.md (part B) before a later Test was scored.
-ODIs showed neither effect, so they keep Elo.
+ODIs showed neither effect. On the Tests of 2019 to 2026 it did no better than Elo (reports/cricket-fresh-eyes-2026-12-22.md), so nothing
+published uses it.
 
-    from models.intl import margin_rating as mr
+    from models.intl.backtest import margin_rating as mr
     m = mr.matches()                      # one row per Test: A (the host, if one side is), B, runs and wickets
     gap = mr.history(m)                   # expected margin before each match, from the results known by then
     R = mr.ratings(m)                     # strengths once every result in m is known

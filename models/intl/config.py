@@ -27,7 +27,9 @@ SUBTYPES = ["pace_R", "pace_L", "OB", "LB", "SLA", "SLW", "pace_U", "spin_U"]
 TYPES6 = SUBTYPES[:6]
 AGE_EDGES = [0, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]
 AGE_LABELS = ["<20", "20-21", "22-23", "24-25", "26-27", "28-29", "30-31", "32-33", "34-35", "36-37", "38+", "unknown"]
-ROLES_BAT = ["open", "top", "middle", "lower", "tail"]
+ROLES_BAT = ["open", "top", "middle", "lower", "nine", "tail"]
+BAT_ROLE_EDGES = [2.5, 4.5, 7.5, 8.5, 9.5]   # mean batting position up to which a man is each of the roles above but the last
+BAT_SLOT_ROLE = ["open", "open", "top", "top", "middle", "middle", "middle", "lower", "nine", "tail", "tail"]   # one to eleven
 ROLES_BOWL = ["pace_part", "pace_reg", "pace_front", "spin_part", "spin_reg", "spin_front"]
 WK_GROUP = np.array([0, 0, 0, 0, 1, 1, 1, 2, 2, 2])  # wickets down 0-3, 4-6, 7-9
 
@@ -46,6 +48,13 @@ REGION = {"India": "asia", "Pakistan": "asia", "Sri Lanka": "asia", "Bangladesh"
           "Ireland": "sena", "Scotland": "sena", "Netherlands": "sena", "Zimbabwe": "sena", "Namibia": "sena",
           "Kenya": "sena", "West Indies": "other", "United States of America": "other", "Canada": "other",
           "Papua New Guinea": "other", "Bermuda": "other"}
+# hours ahead of UTC in the cricket season (near enough to put a start on the right local day)
+UTC_OFFSET = {"New Zealand": 13, "Australia": 10, "Papua New Guinea": 10, "Malaysia": 8, "Hong Kong": 8, "Bangladesh": 6,
+              "Nepal": 5.75, "India": 5.5, "Sri Lanka": 5.5, "Pakistan": 5, "United Arab Emirates": 4, "Oman": 4, "Kenya": 3,
+              "Qatar": 3, "South Africa": 2, "Zimbabwe": 2, "Namibia": 2, "Netherlands": 2, "England": 1, "Ireland": 1, "Scotland": 1,
+              "West Indies": -4, "United States of America": -5, "Canada": -5}
+# scheduled first ball of each match since late 2015 and ESPN's mark for a day-night one (models/intl/market/starts.py)
+STARTS = ROOT / "data" / "markets" / "starts.csv"
 
 
 # %% format records
@@ -76,7 +85,7 @@ class Fmt:
     export_dir: str = ""         # optional: write exports (sim_params.json) here instead of docs/models/<key>/data
     # simulator inputs adopted after the walk-forward backtest (reports/cricket-test-integration-2026-12-12.md); the
     # defaults keep the ODI build and the backtest folds as they were
-    debut_prior: str = ""        # "bat": unrated batters' prior from real debutants' age and other-format mix
+    debut_prior: str = ""        # unrated men's prior from real debutants' age and other-format mix: "bat" (batters) or "both"
     sub_unrated: bool = False    # export blended bowling subtypes for unrated bowlers (sim_params.sub_unrated)
     shock_file: str = ""         # held-out shock sizes in static/ (live build only; never in a backtest fold)
 
@@ -134,7 +143,7 @@ TEST = Fmt(
     pool_since="2022-11-01", ref_since="2022-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
     default_lam=dict(LAM_COMMON), default_half_life=6.0,
-    debut_prior="bat", sub_unrated=True, shock_file="shocks_test.json",
+    debut_prior="both", sub_unrated=True, shock_file="shocks_test.json",
 )
 FORMATS = {"odi": ODI, "test": TEST}
 

@@ -9,6 +9,7 @@ import pickle
 import numpy as np
 import pandas as pd
 
+from models.intl import records
 from models.intl.backtest import folds
 from models.intl.config import CLASSES, FORMATS, REF
 from models.intl.fit import build_design, load, map_env
@@ -55,6 +56,8 @@ def predict(variant, fold, months=folds.MONTHS, base=None, frame=None, key="test
     if pd.Timestamp(m["ref_date"]) >= lo:
         raise RuntimeError(f"{variant}/{fold}: model reference date {m['ref_date']} is not before the window")
     test = map_env(train, f[(f["date"] >= lo) & (f["date"] < hi)].reset_index(drop=True))
+    if "dom" in m["lam"]:
+        test = records.frozen(test, records.load(folds.LIVE / key), key, lo)
     _, X = build_design(test, m["idx"], FORMATS[key], m["lam"])
     eta = np.asarray(X @ np.insert(m["W"], REF, 0.0, axis=1))
     e = np.exp(eta - eta.max(1, keepdims=True))

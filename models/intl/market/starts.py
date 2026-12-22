@@ -8,6 +8,8 @@ so one request per match date gives a start for every match, independent of any 
 The scheduled time is used, not the actual one: a delayed toss only makes the price older, never in-play. The price
 tables read each state against the earlier of this start and the market's own (`safe`).
 
+ESPN marks a day-night match "(D/N)" in its description; the table keeps the mark (`night`), which the ball model reads.
+
 Raw panels are saved verbatim with their fetch time under data/raw/markets/starts/ (ignored); the table
 data/markets/starts.csv is tracked.
 
@@ -22,13 +24,13 @@ import pandas as pd
 
 from models.intl.market import collect as c
 from models.intl.market.collect import NATIONS, ROOT
-from models.intl.schedule import API, CLASS, get
+from models.intl.schedule import API, CLASS, NIGHT_MARK, get
 
 RAW = ROOT / "data" / "raw" / "markets" / "starts"
 OUT = ROOT / "data" / "markets" / "starts.csv"
 MATCHES = {f: ROOT / "data" / "processed" / "intl" / f / "matches.parquet" for f in ("test", "odi")}
 SINCE = "2024-08-01"      # the first cricket market in any capture is an August 2024 ODI
-COLS = ["match_id", "fmt", "start_utc", "name", "league", "league_id", "panel_date"]
+COLS = ["match_id", "fmt", "start_utc", "name", "league", "league_id", "panel_date", "night"]
 
 
 # %% which matches
@@ -63,15 +65,16 @@ def panel(day, refresh=False):
 
 
 def events(payload):
-    """(match_id, fmt, start_utc, name, league, league_id) for each men's Test or ODI in a score panel (every
-    series of a day) or in one series' scoreboard."""
+    """(match_id, fmt, start_utc, name, league, league_id, night) for each men's Test or ODI in a score panel (every
+    series of a day) or in one series' scoreboard. night: marked "(D/N)" by ESPN."""
     groups = payload.get("scores") or [payload]
     for s in groups:
         lg = (s.get("leagues") or [{}])[0]
         for ev in s.get("events", []):
             fmt = CLASS.get((((ev.get("competitions") or [{}])[0]).get("class") or {}).get("internationalClassId"))
             if fmt and ev.get("date") and ev.get("id"):
-                yield str(ev["id"]), fmt, ev["date"], ev.get("name") or "", lg.get("name") or "", str(lg.get("id") or "")
+                yield (str(ev["id"]), fmt, ev["date"], ev.get("name") or "", lg.get("name") or "", str(lg.get("id") or ""),
+                       NIGHT_MARK in (ev.get("description") or ""))
 
 
 def scoreboard(league, day):
@@ -137,8 +140,9 @@ def table(quiet=False):
     rows = []
     for f in sorted((RAW / "espn").glob("score*.json.gz")):
         day = f.name[:-len(".json.gz")].split("_")[-1]
-        for mid, fmt, start, name, league, lid in events(c.load(f)["payload"]):
-            rows.append(dict(match_id=mid, fmt=fmt, start_utc=start, name=name, league=league, league_id=lid, panel_date=day))
+        for mid, fmt, start, name, league, lid, night in events(c.load(f)["payload"]):
+            rows.append(dict(match_id=mid, fmt=fmt, start_utc=start, name=name, league=league, league_id=lid, panel_date=day,
+                             night=int(night)))
     d = pd.DataFrame(rows, columns=COLS)
     clash = d.groupby("match_id").start_utc.nunique()
     if (clash > 1).any() and not quiet:

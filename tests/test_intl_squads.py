@@ -36,7 +36,7 @@ def side():
             {"id": "p2", "nb": 30.0, "mid": 20.0, "old": 20.0}, {"id": "p3", "nb": 25.0, "mid": 20.0, "old": 20.0},
             {"id": "s1", "nb": 5.0, "mid": 30.0, "old": 30.0}]
     base = {"order": order, "plan": plan, "date": "2026-10-01", "country": "South Africa", "venue": "x", "from_match": "1"}
-    team = {"name": "Testland", "default": base, "by_region": {"sena": base},
+    team = {"name": "Testland", "default": base, "last_match": "2026-10-01",
             "squad": [{"id": "x1", "usage": [0.01, 0.03, 0.03]}] +
                      [{"id": e["id"], "usage": [e[c] / 100 for c in ("nb", "mid", "old")]} for e in plan]}
     players = {f"b{k}": player(f"b{k}", bat=10.0 - k, bat_role="top", pos=k + 1) for k in range(6)}
@@ -129,16 +129,16 @@ class SquadLineups(unittest.TestCase):
     def test_announced_xi_and_no_squad_are_unchanged(self):
         team, base, players, ids, entry = side()
         fmt = FORMATS["test"]
-        plain = lineup(fmt, team, "South Africa", None, ids)
+        plain = lineup(fmt, team, "2026-10-09", None, ids)
         self.assertEqual((plain["order"], plain["plan"], plain["method"]), (base["order"], base["plan"], "last XI"))
-        self.assertEqual(lineup(fmt, team, "South Africa", None, ids, None, players), plain)
+        self.assertEqual(lineup(fmt, team, "2026-10-09", None, ids, None, players), plain)
         squad = [entry(p) for p in ["b0", "b1", "b2", "b4", "b5", "ar", "p1", "p3", "s1", "x1", "x2", "x3"]]
         ann = [{"cricinfo": f"c{p}", "name": p, "pos": "Batter"} for p in base["order"]]
-        with_squad = lineup(fmt, team, "South Africa", ann, ids, squad, players)
-        self.assertEqual(with_squad, lineup(fmt, team, "South Africa", ann, ids))
+        with_squad = lineup(fmt, team, "2026-10-09", ann, ids, squad, players)
+        self.assertEqual(with_squad, lineup(fmt, team, "2026-10-09", ann, ids))
         self.assertEqual(with_squad["method"], "announced XI")
         short = squad[:9]
-        self.assertEqual(lineup(fmt, team, "South Africa", None, ids, short, players)["method"], "last XI")
+        self.assertEqual(lineup(fmt, team, "2026-10-09", None, ids, short, players)["method"], "last XI")
 
 
 class SavedPayload(unittest.TestCase):
@@ -176,7 +176,7 @@ class SavedPayload(unittest.TestCase):
             self.assertTrue(all(e["id"] in lu["order"] for e in lu["plan"]))
             self.assertEqual({c["out"] for c in lu["changes"]}, set(r0["lineups"][s]["order"]) - allowed)
             self.assertTrue(all("lineup" not in a for a in lu["alternates"]))   # alternate XIs are simulated, not stored
-            self.assertEqual(r0["lineups"][s]["method"], "last XI")
+            self.assertIn(r0["lineups"][s]["method"], ("last XI", "usual XI"))
         tongue = ids.get("857975")   # ruled out on December 8 and absent from the squad
         if tongue in r0["lineups"]["B"]["order"]:
             self.assertIn(tongue, {c["out"] for c in r["lineups"]["B"]["changes"]})

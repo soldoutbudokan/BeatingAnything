@@ -33,7 +33,7 @@ except ImportError:
 class FormatSettings(unittest.TestCase):
     def test_test_adopts_and_odi_does_not(self):
         t, o = FORMATS["test"], FORMATS["odi"]
-        self.assertEqual((t.debut_prior, t.sub_unrated, t.shock_file), ("bat", True, "shocks_test.json"))
+        self.assertEqual((t.debut_prior, t.sub_unrated, t.shock_file), ("both", True, "shocks_test.json"))
         self.assertEqual((o.debut_prior, o.sub_unrated, o.shock_file), ("", False, ""))
 
     def test_folds_pin_the_adopted_inputs_off(self):
@@ -143,16 +143,16 @@ class ScheduleSubtype(unittest.TestCase):
     def test_announced_xi_roles(self):
         base = {"order": [f"p{k}" for k in range(10)] + ["bt"], "plan": [{"id": "p9", "nb": 50, "mid": 50, "old": 50},
                 {"id": "bt", "nb": 50, "mid": 50, "old": 50}], "date": "2026-01-01", "country": "India"}
-        team = {"name": "India", "default": base, "by_region": {"asia": base},
+        team = {"name": "India", "default": base, "last_match": "2026-01-01",
                 "squad": [{"id": p, "usage": [0.3, 0.3, 0.3] if p in ("p7", "p8", "p9", "bt") else None} for p in base["order"]]}
         ann = [{"cricinfo": str(100 + k), "name": f"N{k}", "pos": "Batter"} for k in range(11)]
         ids = {str(100 + k): p for k, p in enumerate(base["order"])}
         rated = {"bat": set(base["order"]), "bowl": {f"p{k}" for k in range(10)}}   # bt: rated batter, no bowling rating
-        lu = lineup(FORMATS["test"], team, "India", ann, ids, None, players(), rated)
+        lu = lineup(FORMATS["test"], team, "2026-01-09", ann, ids, None, players(), rated)
         self.assertEqual(lu["roles"]["bt"], {"bat": "tail", "bowl": "spin_part", "sub": "LB"})
         self.assertEqual(lu["source"], "announced XI")
         self.assertEqual(sorted(e["id"] for e in lu["plan"]), ["bt", "p7", "p8", "p9"])   # no extra plan entry for him
-        odi = lineup(FORMATS["odi"], team, "India", ann, ids, None, players(), rated)
+        odi = lineup(FORMATS["odi"], team, "2026-01-09", ann, ids, None, players(), rated)
         self.assertEqual(odi["roles"], {})
 
 

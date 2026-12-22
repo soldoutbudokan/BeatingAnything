@@ -47,6 +47,69 @@ class SimOptions(unittest.TestCase):
         self.assertGreater(short["p_draw"], base["p_draw"])
         self.assertLess(run(availQ=[150, 160], overs=400)["p_draw"], short["p_draw"])   # overs wins over availQ
 
+    def test_day_night_and_own_conditions(self):
+        """sim_params.night acts only on a match marked so; sim_params.own only when one side alone is in its own conditions."""
+        p = simcheck.synthetic_params("test")
+        wkt = [0.0] * 11
+        wkt[3] = 0.4                               # wickets about half as likely again
+        zero = [0.0] * 11
+        q = dict(p, night={"all": wkt, "spin": zero}, own={"edge": [-x for x in wkt], "edge_spin": zero, "asia": ["X"]})
+        job = simcheck.fixtures("test")[0]         # side X, at home in country X, against Y
+
+        def run(params, country="X", **opts):
+            j = dict(job, opts=dict({"country": country, "home": None}, **opts))
+            return simcheck.run_cli(params, [j])["home"]["summary"]
+        plain = run(p)
+        if plain is None:
+            self.skipTest("node not available")
+        self.assertEqual(run(dict(p, night=q["night"])), plain)                    # a day match
+        self.assertEqual(run(p, night=True), plain)                                # a fit without the term
+        lit = run(dict(p, night=q["night"]), night=True)
+        self.assertLess(lit["match_runs"], 0.9 * plain["match_runs"])
+        own = run(dict(p, own=q["own"]))
+        self.assertGreater(own["p_A"], plain["p_A"] + 0.05)                        # X in Asia against Y: X's edge
+        abroad = run(dict(p, own=q["own"]), country="Y")
+        self.assertLess(abroad["p_A"], run(p, country="Y")["p_A"] - 0.05)          # and Y's elsewhere
+        self.assertEqual(run(dict(p, own=dict(q["own"], asia=["X", "Y"]))), plain)  # two sides of a kind: nobody's
+        self.assertEqual(run(dict(p, own=q["own"]), country="_default"), run(p, country="_default"))
+
+    def test_a_newcomers_own_terms_replace_the_average_ones(self):
+        """roles[id].own swaps the average newcomer's share of the prior for the man's own; without it nothing changes."""
+        p = simcheck.synthetic_params("test")
+        job = simcheck.fixtures("test")[0]
+        job = dict(job, n=400, A=dict(job["A"]))
+        zero = [0.0] * 11
+        better = [0.0] * 11
+        better[7] = 1.0                                                    # more fours off his bat
+        ids = [f"new{k}" for k in range(11)]
+        job["A"]["order"], job["A"]["plan"] = ids, [dict(b, id=i) for b, i in zip(job["A"]["plan"], ids[::-1])]
+        role = {i: {"bat": "middle", "bowl": "pace_front"} for i in ids}
+
+        def run(own=None, average=None):
+            q = dict(p, newcomer={"bat": {r: average or zero for r in p["batter_priors"]}, "bowl": {r: zero for r in p["bowler_priors"]}})
+            j = dict(job, A=dict(job["A"], roles={i: dict(r, **({"own": own} if own else {})) for i, r in role.items()}))
+            return simcheck.run_cli(q, [j], hists=[])[job["id"]]["summary"]
+        plain = run()
+        self.assertEqual(run({"bat": zero, "bowl": zero}), plain)
+        self.assertEqual(run({"bat": better, "bowl": zero}, better), plain)
+        self.assertGreater(run({"bat": better, "bowl": zero})["A"]["t1_mean"], plain["A"]["t1_mean"] + 20)
+
+    def test_free_hit_and_last_ball(self):
+        """The two ODI terms touch only the balls they name."""
+        p = simcheck.synthetic_params("odi")
+        job = dict(simcheck.fixtures("odi")[0], n=4000)
+
+        def run(**extra):
+            return simcheck.run_cli(dict(p, **extra), [job], hists=[])["home"]["summary"]
+        six, out = [0.0] * 11, [0.0] * 11
+        six[10], out[4] = 9.0, 9.0                # nearly every one of these balls a six, or a run out
+        plain, free, last = run(), run(free_hit=six), run(last_ball=out)
+        self.assertGreater(free["match_sixes"], plain["match_sixes"])
+        self.assertAlmostEqual(free["A"]["w1_mean"], plain["A"]["w1_mean"], delta=0.15)
+        full = last["first"]["A"]["n"] and last["A"]["w1_mean"] - plain["A"]["w1_mean"]
+        self.assertGreater(full, 0.05)            # one more wicket whenever the first innings lasts its overs
+        self.assertLess(full, 0.6)
+
     def test_unrated_bowler_subtype_and_no_calib(self):
         p = simcheck.synthetic_params("test")
         job = dict(simcheck.fixtures("test")[1], n=400)      # side B has an unrated pace bowler

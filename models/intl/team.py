@@ -1,8 +1,9 @@
 """National sides: recent squad, likely XI by conditions, batting order and bowling plan.
 
-The default XI is the side's most recent XI (scorecard order). Because sides pick differently by conditions
-(more spin in Asia, more pace elsewhere), each side also carries its most recent XI in each conditions
-group; a fixture uses the one for its host country when it is recent enough.
+Before anything is announced a side is expected to keep its last XI when it has just played, and otherwise to pick its
+usual XI: the eleven it picked most over its last matches, recent ones counting more. Until December 2026 a fixture used
+the side's last XI in the same part of the world, up to two years old; that named fewer of the players who played, in
+both formats and at every range (models/intl/backtest/lineups.py). Those XIs are still exported, for the page to show.
 """
 # %% imports
 import json
@@ -13,9 +14,42 @@ import pandas as pd
 from models.intl.config import FORMATS, REGION, TEAM_SHORT
 
 SQUAD_MONTHS = 30      # squad = everyone who appeared in this window
-REGION_MONTHS = 24     # a conditions-specific XI older than this is not used
+REGION_MONTHS = 24     # a conditions-specific XI older than this is not shown
+USUAL_MATCHES = 30     # the usual XI counts selections over this many matches ...
+USUAL_HALF_LIFE = 2.0  # ... weighted by recency (in matches)
+FRESH_DAYS = {"odi": 10, "test": 30}   # a side that played this few days before a fixture is expected to keep its last XI
+BOWLS = {"odi": (3.0, 5), "test": (0.10, 4)}   # (overs a match or share of the side's overs that make a regular bowler, how many an XI needs)
 USAGE_MATCHES = 30     # bowling usage is read from the side's last matches
 USAGE_HALF_LIFE = 6.0  # ... weighted by recency (in matches)
+OWN_TESTS = 10         # a man the side has not picked lately bowls his mean share over this many Tests of his own ...
+OWN_YEARS = 8          # ... the last of them within this many years
+NEW_BOWLER = 0.2       # share of the overs given to a man with no record at all who bats at eight or lower
+
+
+# %% who plays
+
+
+def usual_xi(sheets, bowlers=(), need=0):
+    """The eleven a side picked most over its last USUAL_MATCHES team sheets (lists of ids, oldest first), a sheet
+    USUAL_HALF_LIFE matches older counting half. With fewer than `need` of `bowlers` among them, the least picked of the
+    others make way for the most picked bowlers left out."""
+    w = {}
+    for k, xi in enumerate(reversed(sheets[-USUAL_MATCHES:])):
+        for p in xi[:11]:
+            w[p] = w.get(p, 0.0) + 0.5 ** (k / USUAL_HALF_LIFE)
+    rank = sorted(w, key=lambda p: -w[p])
+    xi, rest = rank[:11], [p for p in rank[11:] if p in bowlers]
+    while rest and sum(p in bowlers for p in xi) < need:
+        out = [p for p in xi if p not in bowlers][-1]
+        xi[xi.index(out)] = rest.pop(0)
+    return xi
+
+
+def expected_lineup(team, date, key):
+    """The line-up a side is expected to field on `date` (YYYY-MM-DD) before anything is announced: its last XI when it
+    played within FRESH_DAYS of it, else its usual XI."""
+    gap = (pd.Timestamp(date) - pd.Timestamp(team["last_match"])).days
+    return team["default"] if gap <= FRESH_DAYS[key] else team.get("usual") or team["default"]
 
 
 # %% plans
@@ -76,6 +110,75 @@ def fallback_usage(fmt, opm_other, spin):
     return [sh * x for x in mix]
 
 
+def bowling_usage(tm, by_match, team_ph, team, key):
+    """{bowler: [phase 0, 1, 2]} over the side's last USAGE_MATCHES of tm (its matches with their xi, oldest first), recent
+    ones counting more, for the matches each man played: overs a match for ODIs, the share of the side's overs in the phase
+    for Tests. by_match, team_ph: balls by match, side, (bowler,) phase, as phase_balls gives them."""
+    use = tm.tail(USAGE_MATCHES).reset_index(drop=True)
+    wt = {mid: 0.5 ** ((len(use) - 1 - k) / USAGE_HALF_LIFE) for k, mid in enumerate(use["match_id"])}
+    played = {}
+    for r in use.itertuples():
+        for pid in r.xi:
+            played[pid] = played.get(pid, 0.0) + wt[r.match_id]
+    bm = by_match[(by_match["bowl_team"].astype(str) == team) & by_match["match_id"].isin(wt)]
+    tp = team_ph[(team_ph["bowl_team"].astype(str) == team) & team_ph["match_id"].isin(wt)]
+    bm = bm.merge(tp[["match_id", "phase", "tb"]], on=["match_id", "phase"])
+    bm["x"] = (bm["balls"] / 6.0 if key == "odi" else bm["balls"] / bm["tb"]) * bm["match_id"].map(wt)
+    num = bm.groupby(["bowler", "phase"])["x"].sum().unstack(fill_value=0.0).reindex(columns=[0, 1, 2], fill_value=0.0)
+    out = {pid: [0.0, 0.0, 0.0] for pid in played}   # picked and never given the ball
+    out.update({pid: (num.loc[pid] / max(played.get(pid, 0.0), 1e-9)).tolist() for pid in num.index})
+    return out
+
+
+def usual_share(side_usage, own, odi_overs, spin, slot):
+    """[new ball, middle, old ball] weight of a man in a Test plan, or None when he is not expected to bowl: his share of the
+    side's overs in its recent matches (side_usage; None when it has not picked him lately, zeros when it has and he did not
+    bowl); else his mean share over his own last Tests (own; None without any); else his overs a match in ODIs, scaled; else
+    NEW_BOWLER when he has no record at all and bats at eight or lower (slot, 1 to 11)."""
+    if side_usage is not None:
+        return list(side_usage) if sum(side_usage) > 0 else None
+    if own is not None and sum(own) > 0:
+        return list(own)
+    f = fallback_usage(FORMATS["test"], odi_overs, spin)
+    if f is None and own is None and slot >= 8:
+        f = [NEW_BOWLER] * 3
+    return f
+
+
+def own_shares(m, by_match, team_ph, since=None):
+    """{man: [phase 0, 1, 2] share of his side's overs, the mean over his last OWN_TESTS matches}, those he did not bowl in
+    counting nothing; for men who played since `since`. m: matches with their xi lists by side, oldest first."""
+    tot = {(i, str(t), p): n for i, t, p, n in team_ph.itertuples(index=False)}
+    got = {}
+    for i, t, b, p, n in by_match.itertuples(index=False):
+        got.setdefault((i, b), [0.0, 0.0, 0.0])[p] = n / tot[i, str(t), p]
+    out, last = {}, {}
+    for r in m.itertuples():
+        for t, xi in json.loads(r.players).items():
+            if (r.match_id, t, 0) not in tot:
+                continue
+            for p in xi[:11]:
+                out.setdefault(p, []).append(got.get((r.match_id, p), [0.0, 0.0, 0.0]))
+                last[p] = r.date
+    return {p: np.mean(v[-OWN_TESTS:], 0).tolist() for p, v in out.items() if since is None or last[p] >= since}
+
+
+def with_ground(plan, spin, factors, region, home):
+    """A Test plan's shares {id: [3]} with the spinners' multiplied by the factors of a region (models/intl/plans.py), for the
+    home side or a visitor. spin: id -> whether he bowls spin."""
+    f = (factors or {}).get(region)
+    if not f:
+        return plan
+    f = f["home" if home else "away"]
+    return {p: [a * b for a, b in zip(u, f)] if spin(p) else u for p, u in plan.items()}
+
+
+def phase_balls(lg):
+    """(balls by match, side, bowler and phase; balls by match, side and phase) of the legal deliveries lg."""
+    return (lg.groupby(["match_id", "bowl_team", "bowler", "phase"], observed=True).size().rename("balls").reset_index(),
+            lg.groupby(["match_id", "bowl_team", "phase"], observed=True).size().rename("tb").reset_index())
+
+
 # %% build
 
 
@@ -95,10 +198,9 @@ def build(key):
         opm_other = (o.groupby(["bowler", "match_id"]).size().groupby(level=0).mean() / 6.0).to_dict()
     ref = m["date"].max()
     since = ref - pd.DateOffset(months=SQUAD_MONTHS)
-    lg = f[f["legal"]]
-    by_match = lg.groupby(["match_id", "bowl_team", "bowler", "phase"], observed=True).size().rename("balls").reset_index()
-    team_ph = lg.groupby(["match_id", "bowl_team", "phase"], observed=True).size().rename("tb").reset_index()
+    by_match, team_ph = phase_balls(f[f["legal"]])
     first = f.drop_duplicates(["match_id", "inn", "batter"])
+    own = own_shares(m, by_match, team_ph, ref - pd.DateOffset(years=OWN_YEARS)) if key == "test" else {}
     teams = {}
     names = sorted(set(m.loc[m["date"] >= since, "team1"]) | set(m.loc[m["date"] >= since, "team2"]))
     for team in names:
@@ -118,52 +220,42 @@ def build(key):
                 a = app.setdefault(pid, [0, None])
                 a[0] += 1
                 a[1] = str(r.date.date())
-        # ---- bowling usage over the last matches (recency-weighted over the matches each bowler played)
-        use = tm.tail(USAGE_MATCHES).reset_index(drop=True)
-        nmt = len(use)
-        wt = {mid: 0.5 ** ((nmt - 1 - k) / USAGE_HALF_LIFE) for k, mid in enumerate(use["match_id"])}
-        played = {}
-        for r in use.itertuples():
-            for pid in r.xi:
-                played[pid] = played.get(pid, 0.0) + wt[r.match_id]
-        bm = by_match[(by_match["bowl_team"].astype(str) == team) & by_match["match_id"].isin(wt)]
-        tp = team_ph[(team_ph["bowl_team"].astype(str) == team) & team_ph["match_id"].isin(wt)]
-        bm = bm.merge(tp[["match_id", "phase", "tb"]], on=["match_id", "phase"])
-        bm["w"] = bm["match_id"].map(wt)
-        if key == "odi":
-            bm["x"] = bm["balls"] / 6.0 * bm["w"]            # overs per match played
-        else:
-            bm["x"] = bm["balls"] / bm["tb"] * bm["w"]        # share of the side's overs in the phase
-        num = bm.groupby(["bowler", "phase"])["x"].sum().unstack(fill_value=0.0).reindex(columns=[0, 1, 2], fill_value=0.0)
-        usage = {pid: (num.loc[pid] / max(played.get(pid, 0.0), 1e-9)).tolist() for pid in num.index}
+        usage = bowling_usage(tm, by_match, team_ph, team, key)
         spin_of = lambda pid: bool(styles["bowl_group"].get(pid) == "spin")
 
         def plan_for(xi):
             q = {}
+            if key == "test":
+                for k, pid in enumerate(xi):
+                    u = usual_share(usage.get(pid), own.get(pid), opm_other.get(pid), spin_of(pid), k + 1)
+                    if u is not None:
+                        q[pid] = u
+                return share_plan(q) if q else []
             for pid in xi:
                 u = usage.get(pid)
                 if u is None or sum(u) <= 0:
                     u = fallback_usage(fmt, opm_other.get(pid), spin_of(pid))
                 if u is not None and sum(u) > 0:
                     q[pid] = u
-            if key == "odi":
-                q = {p: u for p, u in q.items() if sum(u) >= 0.3}
-                top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-                return integer_plan({p: q[p] for p in top}) if top else []
-            return share_plan(q) if q else []
+            q = {p: u for p, u in q.items() if sum(u) >= 0.3}
+            top = sorted(q, key=lambda p: -sum(q[p]))[:8]
+            return integer_plan({p: q[p] for p in top}) if top else []
 
-        def lineup(row):
-            xi = list(row.xi)[:11]
+        def lineup(row, xi=None):
+            xi = list(xi or row.xi)[:11]
             # batting order: mean order of appearance over each player's last ten innings for the side (cricsheet's
             # team sheet is not always in batting order); a player yet to bat goes after the rest, bowlers last
             key = {p: (float(pos[p]) if p in pos.index else 12.0 + sum(usage.get(p, [0, 0, 0])), k) for k, p in enumerate(xi)}
             order = sorted(xi, key=lambda p: key[p])
-            return {"xi": xi, "order": order, "plan": plan_for(xi), "from_match": row.match_id, "date": str(row.date.date()),
+            return {"xi": xi, "order": order, "plan": plan_for(order if fmt.key == "test" else xi), "from_match": row.match_id, "date": str(row.date.date()),
                     "venue": row.venue, "country": row.country}
 
         tb = first[(first["bat_team"].astype(str) == team) & (first["date"] >= since)]
         pos = tb.groupby("batter")["bat_pos"].apply(lambda s: s.tail(10).mean())
         last = tm.iloc[-1]
+        floor, need = BOWLS[key]
+        most = usual_xi(list(tm["xi"]), {p for p, u in usage.items() if sum(u) / (3 if key == "test" else 1) >= floor}, need)
+        usual = dict(lineup(last, most), from_match=None, venue=None, country=None)   # date: the last team sheet counted
         by_region = {}
         for reg in ("asia", "sena", "other"):
             rr = tm[(tm["region"] == reg) & (tm["date"] >= ref - pd.DateOffset(months=REGION_MONTHS))]
@@ -174,14 +266,11 @@ def build(key):
                  for pid, a in sorted(app.items(), key=lambda kv: (-kv[1][0], kv[0]))]
         teams[team] = dict(name=team, short=TEAM_SHORT.get(team, team[:3].upper()), region=REGION.get(team, "other"),
                            matches=int(len(recent)), last_match=str(last.date.date()), default=lineup(last),
-                           by_region=by_region, squad=squad)
+                           usual=usual, by_region=by_region, squad=squad)
+        if key == "test":   # what men the side has not picked lately bowled in their own last Tests (nothing, for most batters)
+            men = {p for xi in tm["xi"] for p in xi[:11]} & set(own)
+            teams[team]["others"] = {p: [round(x, 3) for x in own[p]] for p in sorted(men - set(usage))}
     return teams
-
-
-def lineup_for(team, country):
-    """The side's lineup for a fixture in `country`: the conditions-specific XI when there is one."""
-    reg = REGION.get(country, "other")
-    return team["by_region"].get(reg) or team["default"]
 
 
 if __name__ == "__main__":

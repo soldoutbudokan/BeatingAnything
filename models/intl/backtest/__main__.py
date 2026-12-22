@@ -34,6 +34,9 @@ def main(argv=None):
     ap.add_argument("--cli", default=str(simulate.CLI))
     ap.add_argument("--edit")
     ap.add_argument("--job-edit")
+    ap.add_argument("--plans", choices=["before", "real"], default="before")
+    ap.add_argument("--params", help="start from the fold's sim_params_<PARAMS>.json, saved by an earlier --edit")
+    ap.add_argument("--procs", type=int, default=3)
     ap.add_argument("--market")
     ap.add_argument("--detail", action="store_true")
     ap.add_argument("--toss", action="store_true")
@@ -63,7 +66,8 @@ def main(argv=None):
         if a.cmd in ("resid", "run"):
             resid.resid_fold(variant, f, force=a.force)
         if a.cmd in ("sim", "run"):
-            simulate.simulate_fold(variant, f, a.name, edit, a.cli, a.n, force=a.force, job_edit=job_edit)
+            simulate.simulate_fold(variant, f, a.name, edit, a.cli, a.n, procs=a.procs, force=a.force, job_edit=job_edit,
+                                   plans=a.plans, params=a.params)
 
 
 if __name__ == "__main__":

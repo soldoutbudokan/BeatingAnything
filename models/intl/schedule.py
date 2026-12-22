@@ -1,9 +1,10 @@
 """Upcoming men's Tests and ODIs for the Schedule sheet, with a pre-match projection for each.
 
 Fixtures come from ESPN's public cricket scoreboard API. Each is mapped to the model's teams and grounds, given
-a lineup (the announced XI once ESPN has it; before that the side's most recent XI in comparable conditions,
-with anyone left out of the announced squad replaced by a squad member for the same role) and simulated with the same engine the browser runs. Needs only the published exports (teams.json,
-venues.json, ids.json, sim_params.json), so it can run on a schedule without the model data.
+a lineup (the announced XI once ESPN has it; before that the side's last XI if it has just played, else the eleven it has
+picked most lately, with anyone left out of the announced squad replaced by a squad member for the same role) and simulated
+with the same engine the browser runs. Needs only the published exports (teams.json, venues.json, ids.json,
+sim_params.json), so it can run on a schedule without the model data.
 
 Tests: the overs available come from the weather at the ground (models/intl/weather/fixture.py): forecast days
 from models.intl.weather.live when the first day is within 16 days, the ground's climatology otherwise; each
@@ -24,15 +25,16 @@ from pathlib import Path
 
 from beating.power import get_json
 from models.intl import elo_blend
-from models.intl.config import FORMATS, REGION
-from models.intl.team import integer_plan, share_plan
+from models.intl.config import BAT_SLOT_ROLE, FORMATS, UTC_OFFSET
+from models.intl.team import expected_lineup, integer_plan, share_plan, usual_share, with_ground
 from models.ipl.ingest import canon_venue
 
 API = "https://site.api.espn.com/apis/site/v2/sports/cricket"
 NOW = lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 RAW_KEYS = ("id", "league", "fmt", "date", "start_utc", "end_utc", "series", "desc", "status", "status_text", "teams",
-            "venue_name", "city", "country_raw", "seen_utc")
+            "venue_name", "city", "country_raw", "seen_utc", "night")
 CLASS = {"1": "test", "2": "odi"}                 # ESPN internationalClassId -> format (men's internationals)
+NIGHT_MARK = "(D/N)"                              # in the description of a day-night match; far-off fixtures' start times are often made up
 TEAM_ALIASES = {"USA": "United States of America", "U.S.A.": "United States of America",
                 "United States": "United States of America", "UAE": "United Arab Emirates", "U.A.E.": "United Arab Emirates",
                 "PNG": "Papua New Guinea", "P.N.G.": "Papua New Guinea", "Hong Kong, China": "Hong Kong"}
@@ -43,11 +45,6 @@ CARIBBEAN = {"Jamaica", "Barbados", "Trinidad and Tobago", "Trinidad & Tobago", 
              "St. Kitts and Nevis", "Saint Vincent and the Grenadines", "St Vincent and the Grenadines", "St Vincent"}
 SIMS = {"test": 6000, "odi": 10000}
 SQUAD_DAYS = 21      # read the announced squad for fixtures starting within this many days (XIs come ~3 days out)
-# hours ahead of UTC (standard time is close enough to put a start on the right local day)
-UTC_OFFSET = {"New Zealand": 13, "Australia": 10, "Papua New Guinea": 10, "Malaysia": 8, "Hong Kong": 8, "Bangladesh": 6,
-              "Nepal": 5.75, "India": 5.5, "Sri Lanka": 5.5, "Pakistan": 5, "United Arab Emirates": 4, "Oman": 4, "Kenya": 3,
-              "South Africa": 2, "Zimbabwe": 2, "Namibia": 2, "Netherlands": 1, "England": 0, "Ireland": 0, "Scotland": 0,
-              "West Indies": -4, "United States of America": -5, "Canada": -5}
 
 
 def local_date(start_utc, country, fallback):
@@ -57,7 +54,6 @@ def local_date(start_utc, country, fallback):
         return t.strftime("%Y-%m-%d")
     except (AttributeError, ValueError):
         return fallback
-BAT_SLOT_ROLE = ["open", "open", "top", "top", "middle", "middle", "middle", "lower", "lower", "tail", "tail"]
 
 
 def get(url, tries=3):
@@ -148,6 +144,7 @@ def fixtures_of(lg, today, days):
                 "teams": [norm_team(t["team"].get("displayName")) for t in teams],
                 "venue_name": ven.get("fullName") or "", "city": (ven.get("address") or {}).get("city") or "",
                 "country_raw": (ven.get("address") or {}).get("country") or "", "seen_utc": NOW(),
+                "night": NIGHT_MARK in (ev.get("description") or ""),
             }
         if len(evs) == 1 and (((evs[0].get("competitions") or [{}])[0].get("class") or {}).get("internationalClassId") == "1"):
             skip_until = day + timedelta(days=4)
@@ -217,15 +214,48 @@ def map_venue(fx, by_id, by_city, country):
     return by_city.get((fx["city"].lower(), country))
 
 
-def plan_from_usage(fmt, team, xi):
-    """Bowling plan for an XI from the squad's usage table in teams.json."""
+def plan_from_usage(fmt, team, xi, spin=None, odi_overs=None, bowls=None):
+    """Bowling plan for an XI in batting order from the side's usage table in teams.json. Tests: team.usual_share, with a man's
+    overs a match in ODIs (odi_overs), whether he bowls spin (a function of his id) and, for a newcomer, whether the team sheet
+    says he bowls (bowls, {id: bool}) in place of a guess from where he bats."""
     use = {s["id"]: s["usage"] for s in team["squad"] if s.get("usage")}
+    if fmt.key == "test":
+        others, bowls, q = team.get("others", {}), bowls or {}, {}
+        for k, p in enumerate(xi):
+            slot = k + 1 if p not in bowls else 11 if bowls[p] else 1
+            u = usual_share(use.get(p), others.get(p), (odi_overs or {}).get(p), bool(spin and spin(p)), slot)
+            if u:
+                q[p] = u
+        return share_plan(q) if q else []
     q = {p: use[p] for p in xi if p in use and sum(use[p]) > 0}
-    if fmt.key == "odi":
-        q = {p: u for p, u in q.items() if sum(u) >= 0.3}
-        top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-        return integer_plan({p: q[p] for p in top}) if top else []
-    return share_plan(q) if q else []
+    q = {p: u for p, u in q.items() if sum(u) >= 0.3}
+    top = sorted(q, key=lambda p: -sum(q[p]))[:8]
+    return integer_plan({p: q[p] for p in top}) if top else []
+
+
+def plan_on_ground(plan, spin, factors, region, home):
+    """A Test plan [{id, nb, mid, old}] with spin moved to what sides bowl in that part of the world (team.with_ground)."""
+    if not plan or not factors:
+        return plan
+    q = with_ground({e["id"]: [e["nb"], e["mid"], e["old"]] for e in plan}, spin, factors, region, home)
+    return share_plan({p: [x / 100.0 for x in u] for p, u in q.items()})
+
+
+# %% men the model has no rating for
+
+FACTS = {}   # cricinfo id -> facts from ESPN's player page: one request a man a run
+
+
+def facts(cricinfo):
+    """Batting hand, pace or spin, and bowling subtype from a man's ESPN page (models/intl/players_espn.py); {} without an answer."""
+    if cricinfo not in FACTS:
+        from models.intl import players_espn
+        try:
+            FACTS[cricinfo] = {k: v for k, v in players_espn.coded(players_espn.parse(players_espn.fetch(cricinfo, tries=2))).items() if v}
+        except (OSError, ValueError, KeyError) as e:   # URLError and time-outs are OSErrors
+            print("warn: no player page for", cricinfo, type(e).__name__)
+            FACTS[cricinfo] = {}
+    return FACTS[cricinfo]
 
 
 # %% lineups from the announced squad
@@ -366,7 +396,7 @@ def assemble(fmt, team, base, picks, players, rated):
 
 
 def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
-    """The last XI in comparable conditions, with anyone not in the announced squad replaced by the best-rated squad
+    """The expected XI, with anyone not in the announced squad replaced by the best-rated squad
     member for his place (batter, pace or spin bowler) and a keeper kept in the side. Also the closest alternative
     pick, for averaging the price over both. None when the squad is too short to use."""
     rated = rated or {"bat": set(), "bowl": set()}
@@ -419,7 +449,7 @@ def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
     pname = lambda p: (players.get(p) or {}).get("name") or p
     changes = [{"out": v["out"], "out_name": pname(v["out"]), "in": x["id"], "in_name": x["name"], "role": v["kind"],
                 "why": why.get(x["id"], "not in the announced squad")} for v, x in picks]
-    src = f"most recent XI in comparable conditions ({base['date']}, {base['country']})"
+    src = basis(base)
     n = len(changes)
     main.update({"source": f"announced squad: {src}, " + (f"{n} change{'s' if n > 1 else ''}" if n else "all available"),
                  "method": "squad", "base_xi": {k: base.get(k) for k in ("date", "country", "venue", "from_match")},
@@ -434,34 +464,49 @@ def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
     return main
 
 
-def lineup(fmt, team, country, ann, ids, squad=None, players=None, rated=None):
-    """Announced XI when the feed has one for this side; else the side's XI for these conditions, changed to fit the
-    announced squad when there is one."""
-    reg = REGION.get(country, "other")
-    base = team["by_region"].get(reg) or team["default"]
+def spin_test(players, roles):
+    """Function of a man's id: whether he bowls spin, from the player export, else from the role given to him."""
+    def spin(p):
+        g = ((players or {}).get(p) or {}).get("bowl_group")
+        return g == "spin" if g else str(roles.get(p, {}).get("bowl", "")).startswith("spin")
+    return spin
+
+
+def basis(base):
+    """What a predicted XI rests on, in words."""
+    return (f"most recent XI ({base['date']}, {base['country']})" if base.get("from_match")
+            else f"usual XI (most picked over the side's last matches, to {base['date']})")
+
+
+def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=None, odi_overs=None):
+    """Announced XI when the feed has one for this side; else the XI the side is expected to pick for a match on `date`
+    (models/intl/team.py), changed to fit the announced squad when there is one. ask: gives the facts of a man without a
+    rating from his cricinfo id (facts); odi_overs: {id: overs a match in ODIs}, for the plan of a Test side."""
+    base = expected_lineup(team, date, fmt.key)
     if ann:
         order, names, roles, new = [], {}, {}, set()
         for k, p in enumerate(ann):
             pid = ids.get(p["cricinfo"])
-            fix = rated and fmt.sub_unrated   # Tests: players with a cricsheet id but no rating get roles too
-            if pid is None or (fix and pid not in rated["bat"] and pid not in rated["bowl"]):
+            if pid is None or (rated and pid not in rated["bat"] and pid not in rated["bowl"]):   # a man we know may have no rating
                 # no rating: the engine gives him the role prior plus the side's team term
                 pid = pid or "espn:" + p["cricinfo"]
-                bowl = "pace_front" if "bowl" in p["pos"].lower() else ("pace_reg" if "allround" in p["pos"].lower() else "pace_part")
-                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": bowl}
+                x = ask(p["cricinfo"]) if ask else {}
+                group = x.get("group") or (players or {}).get(pid, {}).get("bowl_group") or "pace"
+                pos = p["pos"].lower()
+                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": group + ("_front" if "bowl" in pos else "_reg" if "allround" in pos else "_part")}
+                roles[pid].update({a: x[a] for a in ("hand", "sub") if x.get(a) and (a == "hand" or fmt.sub_unrated and x[a] in REAL_SUBS)})
                 new.add(pid)
-            elif fix and pid not in rated["bowl"]:   # rated batter only: bowls (if at all) as a part-timer of his group
+            elif rated and pid not in rated["bowl"]:   # rated batter only: bowls (if at all) as a part-timer of his group
                 roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": f"{(players or {}).get(pid, {}).get('bowl_group') or 'pace'}_part"}
             if pid in roles and known_sub(fmt, players, pid):
                 roles[pid]["sub"] = known_sub(fmt, players, pid)
             names[pid] = p["name"]
             order.append(pid)
-        plan = plan_from_usage(fmt, team, order)
+        new_bowls = {p: not roles[p]["bowl"].endswith("_part") for p in new}
+        plan = plan_from_usage(fmt, team, order, spin_test(players, roles), odi_overs, new_bowls)
         have = {p["id"] for p in plan}
-        extra = [p for p in order if p in new and roles[p]["bowl"] != "pace_part" and p not in have]
-        if fmt.key == "test":
-            plan += [{"id": p, "nb": 20.0, "mid": 20.0, "old": 20.0} for p in extra]
-        elif extra or len(plan) < 5:   # rebuild whole-over quotas with a usual 8 overs for each unrated bowler
+        extra = [p for p in order if new_bowls.get(p) and p not in have] if fmt.key == "odi" else []
+        if fmt.key == "odi" and (extra or len(plan) < 5):   # rebuild whole-over quotas with a usual 8 overs for each unrated bowler
             use = {s["id"]: s["usage"] for s in team["squad"] if s.get("usage")}
             q = {p: use[p] for p in order if p in use and sum(use[p]) >= 0.3}
             q.update({p: [2.0, 4.5, 1.5] for p in extra})
@@ -474,10 +519,18 @@ def lineup(fmt, team, country, ann, ids, squad=None, players=None, rated=None):
         if lu:
             return lu
     return {"order": base["order"], "plan": base["plan"], "roles": {}, "names": {},
-            "source": f"most recent XI in comparable conditions ({base['date']}, {base['country']})", "method": "last XI"}
+            "source": basis(base), "method": "last XI" if base.get("from_match") else "usual XI"}
 
 
 # %% build
+
+
+def one_day_overs():
+    """{id: overs a match for his ODI side}, from the ODI export's squads: what a man without a Test might bowl in one."""
+    p = FORMATS["odi"].export / "teams.json"
+    if not p.exists():
+        return {}
+    return {s["id"]: sum(s["usage"]) for t in json.loads(p.read_text())["teams"] for s in t["squad"] if s.get("usage")}
 
 
 def mix_variants(r, proj, res):
@@ -500,13 +553,18 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
     fetch(fx) returns the parsed summary (default: announced); squads=False ignores announced squads."""
     fmt = FORMATS[key]
     ex = fmt.export
+    ask = facts if fetch is None else None       # player pages are read on a live run only
     fetch = fetch or announced
-    teams = {t["name"]: t for t in json.loads((ex / "teams.json").read_text())["teams"]}
+    tj = json.loads((ex / "teams.json").read_text())
+    teams = {t["name"]: t for t in tj["teams"]}
+    odi_overs = one_day_overs() if key == "test" else {}
     venues = json.loads((ex / "venues.json").read_text())["venues"]
     ids = json.loads((ex / "ids.json").read_text())["cricinfo"]
     sp = json.loads((ex / "sim_params.json").read_text())
     players = {p["id"]: p for p in json.loads((ex / "players.json").read_text())["players"]} if squads else {}
     rated = {"bat": set(sp["batters"]), "bowl": set(sp["bowlers"])}
+    new = json.loads((ex / "newcomers.json").read_text()) if (ex / "newcomers.json").exists() else {"men": {}, "cricinfo": {}}
+    ids = {**new["cricinfo"], **ids}   # men without a rating too, so that their own records can be found
     by_id, by_city = venue_index(venues)
     now = datetime.now(timezone.utc)
     rows, jobs = [], []
@@ -539,7 +597,16 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
         ann = fetch(fx) if near else {}
         sq = ann.get("squad", {}) if squads else {}
         xi = ann.get("xi", {}) if soon else {}
-        r["lineups"] = {s: lineup(fmt, teams[t], country, xi.get(t), ids, sq.get(t), players, rated) for s, t in (("A", a), ("B", b))}
+        r["lineups"] = {s: lineup(fmt, teams[t], fx["date"], xi.get(t), ids, sq.get(t), players, rated, ask, odi_overs) for s, t in (("A", a), ("B", b))}
+        if tj.get("spin_factors"):   # Tests: how much spin sides bowl in this part of the world
+            for s, t in (("A", a), ("B", b)):
+                for lu in (r["lineups"][s], *(x["lineup"] for x in r["lineups"][s].get("alternates", []))):
+                    lu["plan"] = plan_on_ground(lu["plan"], spin_test(players, lu["roles"]), tj["spin_factors"], tj["region_of"].get(country, "other"), t == country)
+        for s in "AB":   # a man without a rating is priced on his own age and his records in other cricket
+            for lu in (r["lineups"][s], *(x["lineup"] for x in r["lineups"][s].get("alternates", []))):
+                for pid, x in lu["roles"].items():
+                    if pid in new["men"]:
+                        x["own"] = new["men"][pid]
         if ann.get("toss"):
             w, dec = ann["toss"]["winner"], ann["toss"]["decision"]
             first = w if dec == "bat" else (b if w == a else a)
@@ -548,6 +615,8 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
         spec = lambda lu, name: {"name": name, "order": lu["order"], "plan": lu["plan"], "roles": lu["roles"]}
         opts = {"venue": r["venue"], "country": country if r["env_known"] else "_default", "home": r["home"],
                 "batFirst": (r.get("toss") or {}).get("bat_first")}
+        if fx.get("night"):
+            r["night"] = opts["night"] = True
         seed = int(fx["id"]) % 1000003 + 1 if str(fx["id"]).isdigit() else 1   # one seed for a fixture and its variants
         if key == "test" and os.environ.get("INTL_TEST_WEATHER", "1") != "0":
             # overs available from the weather at the ground: forecast days when near, climatology otherwise

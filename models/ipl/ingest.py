@@ -105,6 +105,18 @@ VENUE_ALIASES = {
     "beausejour stadium": "daren sammy stadium",
     "sabina park": "sabina park",
     "sir vivian richards stadium": "sir vivian richards stadium",
+    # one ground under several names
+    "bir shrestha shahid ruhul amin stadium": "zahur ahmed chowdhury stadium",                    # Chattogram, 2006 to 2009
+    "bir sreshtho flight lieutenant matiur rahman stadium": "zahur ahmed chowdhury stadium",      # and since 2025
+    "narayanganj osmani stadium": "khan shaheb osman ali stadium",                                # Fatullah
+    "niranjan shah stadium": "saurashtra cricket association stadium",                            # Rajkot
+    "maharani usharaje trust cricket ground": "holkar stadium",                                   # Indore
+    "ami stadium": "jade stadium",                                                                # Lancaster Park, Christchurch
+    "sky stadium": "westpac stadium", "hnry stadium": "westpac stadium",                          # Wellington
+    "wellington regional stadium": "westpac stadium",
+    "national bank cricket arena": "national stadium karachi", "national bank stadium": "national stadium karachi",
+    "north west cricket stadium": "senwes park", "jb marks oval": "senwes park",                  # Potchefstroom
+    "bundaberg rum stadium": "cazalys stadium",                                                   # Cairns
 }
 
 
@@ -115,7 +127,7 @@ def _norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
-GENERIC_HEADS = {"county ground", "the county ground", "national stadium", "gymkhana club ground",
+GENERIC_HEADS = {"county ground", "the county ground", "national stadium", "gymkhana club ground", "nehru stadium",
                  "queens park", "nigeria cricket federation oval", "icc academy ground"}
 CITY_ALIASES = {"brighton": "hove", "bengaluru": "bangalore", "chattogram": "chittagong",
                 "gqeberha": "port elizabeth"}

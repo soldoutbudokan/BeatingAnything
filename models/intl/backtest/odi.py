@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from models.intl import config
+from models.intl import config, records
 from models.intl.backtest import elo as elo_mod
 from models.intl.backtest import folds, scoring, simulate
 from models.intl.team import integer_plan
@@ -80,9 +80,9 @@ def link_data(variant, fold, base=None):
     out.mkdir(parents=True, exist_ok=True)
     folds.slice_data(fold, base)
     src = folds.data_dir(fold, "odi", base)
-    for name in folds.DATA_FILES + folds.COPY_FILES:
+    for name in (*folds.DATA_FILES, *folds.COPY_FILES, records.NAME):
         p = out / name
-        if not p.exists():
+        if not p.exists() and (src / name).exists():
             p.symlink_to(src / name)
     return out
 
@@ -231,10 +231,11 @@ def held_out(lo, hi, proc=None):
     return m, f[f["match_id"].isin(m["match_id"])], pd.read_parquet(proc / "styles.parquet")
 
 
-def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None):
+def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=None):
     """Simulation jobs (pre-toss and toss-known) and one row of facts per match. usage (fold_usage): plan each side's
-    overs from before the cut-off instead of the overs it bowled in the match."""
+    overs from before the cut-off instead of the overs it bowled in the match. own: the fold's newcomers.json."""
     spin = styles["bowl_group"].eq("spin").to_dict()
+    known = simulate.facts(styles, own)
     order_of = {k: g.sort_values(["inn", "bat_pos"])["batter"].tolist()
                 for k, g in f.drop_duplicates(["match_id", "bat_team", "batter"]).groupby(["match_id", "bat_team"], observed=True)}
     lg = f[f["legal"]]
@@ -273,7 +274,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None):
                 if p not in sp["batters"] or (p in overs and p not in sp["bowlers"]):
                     o = overs.get(p, 0)
                     grp = "spin" if spin.get(p, False) else "pace"
-                    roles[p] = {"bat": simulate.SLOT[k], "bowl": f"{grp}_{'front' if o >= 7 else ('reg' if o >= 3 else 'part')}"}
+                    roles[p] = {"bat": config.BAT_SLOT_ROLE[k], "bowl": f"{grp}_{'front' if o >= 7 else ('reg' if o >= 3 else 'part')}", **known(p)}
                     unk += 1
             spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles}
         if not spec:
@@ -347,7 +348,7 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     before = pd.read_parquet(folds.data_dir(fold, "odi", base) / "frame.parquet", columns=["match_id", "date", "bowler", "phase", "legal"])
     assert before["date"].max() < lo
     usage = fold_usage(fold, variant, base) if plans == "projected" else None
-    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage)
+    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage, simulate.newcomers(d))
     rows = collect(rows, simulate.run_jobs(sp_path, jobs, Path(cli), procs))
     rows["variant"], rows["sim"] = variant, name
     rows.to_parquet(out, index=False)

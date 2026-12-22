@@ -14,9 +14,10 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
-from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REM4_EDGES,
+from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REGION, REM4_EDGES,
                                 ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
-from models.ipl.fit import Design, Fitter, predict_eta, probs_from_eta, weights  # noqa: F401  (re-exported)
+from models.intl.records import PREFIX, SOURCES
+from models.ipl.fit import FREE, Design, Fitter, predict_eta, probs_from_eta, weights  # noqa: F401  (re-exported)
 
 KM = K - 1
 # block -> columns per label of a random-walk block. ha_y (home edge by year), ts_* (team x year) exist only when
@@ -26,6 +27,8 @@ RW_LAM = {"cs": "rw", "cs_spin": "rw", "ha_y": "rw_ha", "ts_bat": "rw_ts", "ts_b
 RW_GROUPED = ("cs", "ts_")   # labels 'group|time': the walk stays inside a group
 HUBER = {"cs": "huber_cs", "cs_spin": "huber_cs", "ts_bat": "huber_ts", "ts_bowl": "huber_ts"}   # knee of a Huber walk
 XF_LEVELS = 4
+DISMISSED = [FREE.index(CLASSES.index(c)) for c in ("wicket", "runout")]
+LOW_ORDER = 3   # first role of the lower order: eight, nine and the tail share their experience terms
 BREAKS = STATIC / "breaks_test.json"
 
 
@@ -71,6 +74,22 @@ def fit_idx(f, lam, ref, idx=None):
     if "bat_recent" in lam or "bowl_recent" in lam:
         idx["recent_from"] = str((pd.Timestamp(ref) - pd.Timedelta(days=round(365.25 * lam.get("recent_yrs", 3.0)))).date())
     return idx
+
+
+def own_conditions(side, country):
+    """1.0 where a side is in its own kind of conditions, else 0.0: Asia for an Asian side, anywhere else for the others."""
+    asia = lambda c: c.astype(str).map({t: r == "asia" for t, r in REGION.items()}).fillna(False).to_numpy().astype(bool)
+    return (asia(side) == asia(country)).astype(np.float32)
+
+
+def own_edge(f):
+    """+1.0 on a delivery where only the batting side is in its own kind of conditions, -1.0 where only the bowling side is."""
+    return own_conditions(f["bat_team"], f["country"]) - own_conditions(f["bowl_team"], f["country"])
+
+
+def decades(date):
+    """Time as the trend terms count it: decades since the start of 2015."""
+    return np.asarray((pd.to_datetime(date) - pd.Timestamp("2015-01-01")) / pd.Timedelta(days=3652.5), np.float32)
 
 
 def team_year_index(f, idx, team_col):
@@ -123,6 +142,10 @@ def build_design(f, idx, fmt, lam):
         rrr = f["rrr_b"].to_numpy().astype(np.int64)
         D.add("chase", [f"p{p}_rrr{r}" for p in range(3) for r in range(nr)], "l0")
         put("chase", np.where(rrr >= 0, ph * nr + rrr, -1))
+        if "ev" in lam:   # deliveries of their own kind: a free hit, and the last ball of a full first innings
+            D.add("ev", ["free_hit", "last_ball"], "ev")
+            put("ev", np.zeros(n, np.int64), mask=f["free_hit"].to_numpy().astype(bool))
+            put("ev", np.ones(n, np.int64), mask=(inn == 0) & (f["legal_before"].to_numpy() == fmt.max_overs * 6 - 1))
         if "chase_w" in lam:   # chase pressure x wickets in hand (1-3, 4-6, 7-10)
             D.add("chase_w", [f"p{p}_rrr{r}_wih{w}" for p in range(3) for r in range(nr) for w in range(3)], "chase_w")
             put("chase_w", np.where(rrr >= 0, (ph * nr + rrr) * 3 + f["wih_b"].to_numpy(), -1))
@@ -194,8 +217,18 @@ def build_design(f, idx, fmt, lam):
     put("venue_late", vi, mask=late)
     D.add("venue_spin", idx["venues"], "venue2")
     put("venue_spin", vi, mask=spin)
+    if "dn" in lam:   # day-night Tests: the pink ball, on every delivery and on spin
+        night = f["night"].to_numpy().astype(bool)
+        D.add("dn", ["night", "night_spin"], "dn")
+        put("dn", np.zeros(n, np.int64), mask=night)
+        put("dn", np.ones(n, np.int64), mask=night & spin)
     # ---- home advantage
     bh, wh = f["bat_home"].to_numpy(), f["bowl_home"].to_numpy()
+    if "own" in lam:   # a side in its own kind of conditions (Asia, or elsewhere) against one that is not
+        own = own_edge(f)
+        D.add("own", ["own_edge", "own_edge_spin"], "own")
+        put("own", np.zeros(n, np.int64), mask=own != 0, v=own)
+        put("own", np.ones(n, np.int64), mask=(own != 0) & spin, v=own)
     if fmt.key == "test":
         # Tests are almost never played on neutral ground, so a batting-home and a bowling-home term cannot be told
         # apart from the intercept (their sum is 1 on nearly every ball). One signed home edge instead: +1 when
@@ -223,10 +256,28 @@ def build_design(f, idx, fmt, lam):
     put("bat_role", rb)
     D.add("bowl_role", ROLES_BOWL, "cov")
     put("bowl_role", rw)
-    D.add("bat_exp", [f"{r}_e{e}" for r in ROLES_BAT for e in range(ne)], "cov")
-    put("bat_exp", rb * ne + f["exp_bat_row"].to_numpy())
-    D.add("bowl_exp", [f"{r}_e{e}" for r in ROLES_BOWL for e in range(ne)], "cov")
-    put("bowl_exp", rw * ne + f["exp_bowl_row"].to_numpy())
+    if "tr" in lam:   # roles change slowly: openers score faster than they did, number eights bat better. A straight line each
+        dec = decades(f["date"])
+        for name, labels, ix in (("bat_tr", ROLES_BAT, rb), ("bowl_tr", ROLES_BOWL, rw)):
+            D.add(name, [r + "_trend" for r in labels], "tr")
+            put(name, ix, v=dec)
+    counted = {"bat": None, "bowl": None}   # deliveries whose experience bucket is right
+    if "old" in lam:   # men who were playing before the data begins: one constant a side in place of an experience they never had
+        for side in counted:
+            gone = f["old_" + side].to_numpy().astype(bool)
+            D.add(side + "_old", [side + "_old"], "old")
+            put(side + "_old", np.zeros(n, np.int64), mask=gone)
+            counted[side] = ~gone
+    shared = "exp_x" in lam   # experience shared by a side's batters, its lower order, its seamers and its spinners, and each
+    if shared:                # role's own departure from that on a heavier ridge: some role-by-experience cells hold one man
+        D.add("bat_exp_all", [f"{g}_e{e}" for g in ("bat", "low") for e in range(ne)], "cov")
+        put("bat_exp_all", (rb >= LOW_ORDER) * ne + f["exp_bat_row"].to_numpy(), mask=counted["bat"])
+        D.add("bowl_exp_all", [f"{g}_e{e}" for g in ("pace", "spin") for e in range(ne)], "cov")
+        put("bowl_exp_all", (rw >= 3) * ne + f["exp_bowl_row"].to_numpy(), mask=counted["bowl"])
+    D.add("bat_exp", [f"{r}_e{e}" for r in ROLES_BAT for e in range(ne)], "exp_x" if shared else "cov")
+    put("bat_exp", rb * ne + f["exp_bat_row"].to_numpy(), mask=counted["bat"])
+    D.add("bowl_exp", [f"{r}_e{e}" for r in ROLES_BOWL for e in range(ne)], "exp_x" if shared else "cov")
+    put("bowl_exp", rw * ne + f["exp_bowl_row"].to_numpy(), mask=counted["bowl"])
     na = len(AGE_LABELS)
     D.add("bat_age", AGE_LABELS, "cov")
     put("bat_age", f["age_bat_b"].to_numpy())
@@ -236,6 +287,10 @@ def build_design(f, idx, fmt, lam):
     put("bat_team", cat("bat_team", idx["teams"]))
     D.add("bowl_team", idx["teams"], "team")
     put("bowl_team", cat("bowl_team", idx["teams"]))
+    if "elo" in lam:   # each side's results-only Elo before the match, in units of 400 points from 1500
+        D.add("elo", ["bat", "bowl"], "elo")
+        put("elo", np.zeros(n, np.int64), v=f["elo_bat"].to_numpy())
+        put("elo", np.ones(n, np.int64), v=f["elo_bowl"].to_numpy())
     if "xf" in lam:
         for pre, name in (("xb", "bat_xf"), ("xw", "bowl_xf")):
             D.add(name, [f"x{k}" for k in range(1, XF_LEVELS)] + ["rate_a", "rate_o"], "xf")
@@ -243,6 +298,18 @@ def build_design(f, idx, fmt, lam):
             put(name, xb - 1)
             put(name, np.full(n, XF_LEVELS - 1), v=f[pre + "_a"].to_numpy())
             put(name, np.full(n, XF_LEVELS), v=f[pre + "_o"].to_numpy())
+    if "dom" in lam:   # records outside the format (models/intl/records.py): two rates each, 0 without one. dom_n: also a term for
+        for side, pre in PREFIX.items():   # how many balls stand behind it, which learns how Cricsheet's coverage grew (not used)
+            src = SOURCES[fmt.key]
+            if "dom_n" in lam:
+                D.add(side + "_dom_n", [f"{g}_n{k}" for g in src for k in (1, 2, 3)], "dom_n")
+            D.add(side + "_dom", [f"{g}_{c}" for g in src for c in ("runs", "outs")], "dom")
+            for j, g in enumerate(src):
+                lv = f[f"{pre}_{g}_n"].to_numpy().astype(np.int64)
+                if "dom_n" in lam:
+                    put(side + "_dom_n", 3 * j + lv - 1, mask=lv > 0)
+                put(side + "_dom", np.full(n, 2 * j), v=f[f"{pre}_{g}_a"].to_numpy())
+                put(side + "_dom", np.full(n, 2 * j + 1), v=f[f"{pre}_{g}_o"].to_numpy())
     # ---- players
     bi = pd.Series(np.arange(len(idx["bat"])), index=idx["bat"]).reindex(f["batter"].to_numpy()).fillna(-1).to_numpy().astype(np.int64)
     wi = pd.Series(np.arange(len(idx["bowl"])), index=idx["bowl"]).reindex(f["bowler"].to_numpy()).fillna(-1).to_numpy().astype(np.int64)
@@ -326,6 +393,11 @@ class RWFitter(Fitter):
 
     def __init__(self, X, y, w, D, lam):
         super().__init__(X, y, w, D, lam)
+        for name, (o, labels, k) in D.blocks.items():   # a block's own ridge, "ridge_<block>", in place of the one its key gives
+            if "ridge_" + name in lam:
+                self.pen[o:o + len(labels)] *= lam["ridge_" + name] / lam[k]
+            if "wkt_" + name in lam:   # that ridge times this on the two dismissal classes, in place of bat_wkt_mult
+                self.pen[o:o + len(labels), DISMISSED] = lam.get("ridge_" + name, lam[k]) * lam["wkt_" + name]
         prev, cur, key, blk = rw_walk(D.blocks)
         self.pen[cur] = 0.0
         self.rw_l = np.array([lam[RW_LAM[b]] if b in RW_LAM else lam.get("rw_gs", lam["rw"]) for b in blk])[:, None]

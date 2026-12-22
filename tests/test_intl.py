@@ -66,12 +66,13 @@ class ScheduleMapping(unittest.TestCase):
         fmt = FORMATS["test"]
         base = {"order": [f"p{k}" for k in range(11)], "plan": [{"id": "p9", "nb": 50, "mid": 50, "old": 50}, {"id": "p10", "nb": 50, "mid": 50, "old": 50}],
                 "date": "2026-01-01", "country": "India"}
-        team = {"name": "India", "default": base, "by_region": {"asia": base},
+        base["from_match"] = "1"
+        team = {"name": "India", "default": base, "last_match": "2026-01-01",
                 "squad": [{"id": f"p{k}", "usage": [0.25, 0.25, 0.25] if k >= 7 else None} for k in range(11)]}
-        self.assertIn("most recent XI", lineup(fmt, team, "India", None, {})["source"])
+        self.assertIn("most recent XI", lineup(fmt, team, "2026-01-09", None, {})["source"])
         ann = [{"cricinfo": str(100 + k), "name": f"N{k}", "pos": "Bowler" if k >= 8 else "Batter"} for k in range(11)]
         ids = {str(100 + k): f"p{k}" for k in range(10)}   # the eleventh has no rating
-        lu = lineup(fmt, team, "India", ann, ids)
+        lu = lineup(fmt, team, "2026-01-09", ann, ids)
         self.assertEqual(lu["source"], "announced XI")
         self.assertEqual(lu["order"][10], "espn:110")
         self.assertEqual(lu["roles"]["espn:110"], {"bat": "tail", "bowl": "pace_front"})

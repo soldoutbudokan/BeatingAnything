@@ -12,7 +12,7 @@ async function schedule(panel, sheet) {
   const fx = D.fixtures, gen = D.SCH.generated_utc;
   const eb = (fx.find(r => r.proj && r.proj.elo_blend) || {}).proj;   // win chances blended with Elo (models/intl/elo_blend.py): Tests, and ODIs with an associate side
   const blendNote = !eb ? '' : ` ${isTest ? 'Win chances' : 'When an associate side plays, win chances'} average the simulator's with a results-only Elo rating (results to ${S.esc(eb.elo_blend.as_of)}), half each on the log-odds; ${isTest ? "the draw is the simulator's, and " : ''}the Match sheet shows the simulator alone.`;
-  panel.append(h('p', { class: 'ck-intro', html: `Upcoming men's ${NAME}s${gen ? `, fetched ${S.esc(gen.replace('T', ' ').replace(/:\d\dZ$/, ' UTC'))}` : ''}. Each fixture is simulated ${F.int(D.SCH.sims_per_fixture || 0)} times before the match with the announced XI when there is one, otherwise each side's most recent XI in comparable conditions.${blendNote} <b>Click a row</b> to open it in the Match sheet, where the XI, batting order, bowling plan, toss, pitch${isTest ? ' and time available' : ' and dew'} can all be changed and the match re-simulated.` }));
+  panel.append(h('p', { class: 'ck-intro', html: `Upcoming men's ${NAME}s${gen ? `, fetched ${S.esc(gen.replace('T', ' ').replace(/:\d\dZ$/, ' UTC'))}` : ''}. Each fixture is simulated ${F.int(D.SCH.sims_per_fixture || 0)} times before the match with the announced XI when there is one, otherwise the XI each side is expected to pick: its last one if it has just played, else the eleven it has picked most lately.${blendNote} <b>Click a row</b> to open it in the Match sheet, where the XI, batting order, bowling plan, toss, pitch${isTest ? ' and time available' : ' and dew'} can all be changed and the match re-simulated.` }));
   if (!fx.length) { panel.append(h('div', { class: 'sh-note', text: 'No fixtures published yet. The Match sheet works without one: pick any two sides and a ground.' })); return; }
   const prob = k => r => r.proj ? r.proj[k] : null;
   const bar = r => { const p = r.proj; if (!p) return ''; const t = p.p_A + p.p_B + p.p_draw || 1; return `<span class="ck-bar3" title="${S.esc(r.A)} ${F.pct(p.p_A, 0)}${isTest ? ' · draw ' + F.pct(p.p_draw, 0) : ''} · ${S.esc(r.B)} ${F.pct(p.p_B, 0)}"><i class="a" style="width:${100 * p.p_A / t}%"></i><i class="d" style="width:${100 * p.p_draw / t}%"></i><i class="b" style="width:${100 * p.p_B / t}%"></i></span>`; };
@@ -37,7 +37,7 @@ async function schedule(panel, sheet) {
     { key: 'ground', label: 'Ground', group: 'Fixture', type: 'text', width: 220, get: r => r.venue_name },
     { key: 'country', label: 'Host', group: 'Fixture', type: 'cat', width: 110 },
     { key: 'series', label: 'Series', group: 'Fixture', type: 'text', width: 230 },
-    { key: 'xi', label: 'Lineups', group: 'Fixture', type: 'cat', width: 150, get: r => !r.modelled ? r.reason : ['A', 'B'].every(k => /announced/.test(r.lineups[k].source)) ? 'Announced XIs' : ['A', 'B'].some(k => /announced/.test(r.lineups[k].source)) ? 'One announced XI' : 'Most recent XIs', desc: 'Where the simulated lineups came from.' },
+    { key: 'xi', label: 'Lineups', group: 'Fixture', type: 'cat', width: 150, get: r => !r.modelled ? r.reason : ['A', 'B'].every(k => /announced/.test(r.lineups[k].source)) ? 'Announced XIs' : ['A', 'B'].some(k => /announced/.test(r.lineups[k].source)) ? 'One announced XI' : 'Expected XIs', desc: 'Where the simulated lineups came from.' },
     ...(isTest ? [{ key: 'wx', label: 'Weather', group: 'Fixture', type: 'text', width: 250, get: r => CK.wxLine(r.weather), desc: 'What sets the time available. Within eight days of the start: the rain forecast for the ground (NOAA GFS), turned into wet playing hours by how past forecasts turned out. Further out: the ground\'s rain record for that time of year. Shows the expected wet playing hours over the five days and the mean overs the weather leaves (450 is a full match).' }] : []),
     { key: 'toss', label: 'Toss', group: 'Fixture', type: 'text', width: 170, get: r => r.toss ? `${CK.short(r.toss.winner)} won, chose to ${r.toss.decision}` : null },
   ];
@@ -92,14 +92,15 @@ async function match(panel, sheet) {
     const pi = CO.pitch ? S.ui.select({ label: 'Pitch', options: ['normal', 'flat', 'green', 'turning', 'tough'].filter(k => CO.pitch[k]).map(k => ({ value: k, label: lab[k] })), value: s.pitch, onChange: v => set({ pi: v === 'normal' ? null : v }, false) }) : null;
     const dw = CO.dew ? S.ui.select({ label: 'Dew (second innings)', options: ['none', 'normal', 'heavy'].filter(k => CO.dew[k]).map(k => ({ value: k, label: k === 'normal' ? 'Normal' : lab[k] })), value: s.dew, onChange: v => set({ dw: v === 'normal' ? null : v }, false) }) : null;
     const ov = isTest ? S.ui.select({ label: 'Time available', options: [{ value: '', label: CK.fxAvail(s) ? 'From the weather at the ground' : 'Typical for the host (weather curve)' }, { value: 'full', label: 'No time lost (450 overs)' }, { value: 'm45', label: 'Half a day lost (−45 overs)' }, { value: 'm90', label: 'A day lost (−90 overs)' }, { value: 'm180', label: 'Two days lost (−180 overs)' }], value: s.ov, onChange: v => set({ ov: v || null }, false) }) : null;
+    const dn = SP.night ? S.ui.segmented({ label: 'Hours', options: [{ value: '0', label: 'Day' }, { value: '1', label: 'Day-night' }], value: s.night ? '1' : '0', onChange: v => set({ dn: (v === '1') === s.nightDef ? null : v }, false) }) : null;
     const nopts = isTest ? [2000, 4000, 10000, 20000] : [5000, 10000, 20000, 50000];
     const sims = S.ui.select({ label: 'Simulations', options: nopts.map(v => ({ value: v, label: F.int(v) })), value: s.n, onChange: v => set({ n: v === s.nDef ? null : v }, false) });
     const run = S.ui.button({ label: 'Run simulation', primary: true, onClick: () => go(true) });
     run.classList.add('ck-run');
-    const reset = S.ui.button({ label: 'Reset', onClick: () => { sheet.set(Object.assign({ g: null, tw: null, td: null, n: null, pi: null, dw: null, ov: null }, CLEAR)); markStale(); drawControls(); } });
+    const reset = S.ui.button({ label: 'Reset', onClick: () => { sheet.set(Object.assign({ g: null, tw: null, td: null, n: null, pi: null, dw: null, dn: null, ov: null }, CLEAR)); markStale(); drawControls(); } });
     const eA = CK.checkPlan(s.A.plan, s.A.order).errs, eB = CK.checkPlan(s.B.plan, s.B.order).errs;
     if (eA.length || eB.length) run.disabled = true;
-    left.append(S.ui.row(sa, sb), gsel, S.ui.row(tw, s.tw ? td : h('span')), S.ui.row(pi || h('span'), dw || ov || h('span')), S.ui.row(sims, run, reset));
+    left.append(S.ui.row(sa, sb), gsel, S.ui.row(tw, s.tw ? td : h('span')), S.ui.row(pi || h('span'), dw || ov || h('span')), ...(dn ? [dn] : []), S.ui.row(sims, run, reset));
     left.append(h('div', { class: 'sh-note', text: `${s.home ? (s.home === 'A' ? s.a.short : s.b.short) + ' are at home' : 'Neutral ground: no home advantage'}${s.batFirst ? `; ${s.batFirst === 'A' ? s.a.short : s.b.short} bat first` : ''}. ${isTest && CK.fxAvail(s) && !s.ov ? 'Time available comes from the weather at the ground (forecast when near, rain record otherwise; Method). Pitch is a scenario dial sized from the data, not a forecast for this match.' : `Pitch${isTest ? ' and time' : ' and dew'} are scenario dials sized from the data (Method), not forecasts for this match.`}` }));
     if (eA.length || eB.length) left.append(h('div', { class: 'sh-note bad', text: 'Fix the bowling plan before running: ' + [...eA.map(e => s.a.short + ': ' + e), ...eB.map(e => s.b.short + ': ' + e)].join('; ') + '.' }));
     left.append(sideEditor(s, 'a'), sideEditor(s, 'b'));
@@ -134,7 +135,8 @@ async function match(panel, sheet) {
       if (had && pn && pn.bowl && pn.bowl.role && !/part/.test(pn.bowl.role)) had.id = n;
       else {
         plan = plan.filter(x => x.id !== o);
-        if (sqn && sqn.usage && sqn.usage.some(v => v > 0) && !plan.some(x => x.id === n)) { const r = { id: n }; CK.PH.forEach((q, i) => { r[q] = isTest ? +(100 * sqn.usage[i]).toFixed(1) : Math.round(sqn.usage[i]); }); if (CK.PH.some(q => r[q] > 0)) plan.push(r); }
+        const use = (sqn && sqn.usage) || (t.others || {})[n], f = CK.groundFactor(n, { country: s.country, home: s.home === (k === 'a' ? 'A' : 'B') });
+        if (use && use.some(v => v > 0) && !plan.some(x => x.id === n)) { const r = { id: n }; CK.PH.forEach((q, i) => { r[q] = isTest ? +(100 * use[i] * f[i]).toFixed(1) : Math.round(use[i]); }); if (CK.PH.some(q => r[q] > 0)) plan.push(r); }
       }
       put({ order, plan });
     } });
@@ -334,7 +336,7 @@ async function bowlers(panel, sheet) {
 /* ───────── Teams ───────── */
 async function teams(panel, sheet) {
   await CK.load();
-  panel.append(h('p', { class: 'ck-intro', html: `Each side's default XI against every other on a neutral ground in average conditions (${F.int(D.T.rating_sims || 0)} simulated matches a pair). Team strength is not a sum of player ratings: it comes from playing the XI ball by ball. <b>Click a side</b> for its XI and bowling plan.` }));
+  panel.append(h('p', { class: 'ck-intro', html: `Each side's usual XI against every other on a neutral ground in average conditions (${F.int(D.T.rating_sims || 0)} simulated matches a pair). Team strength is not a sum of player ratings: it comes from playing the XI ball by ball. <b>Click a side</b> for its XI and bowling plan.` }));
   const rows = D.teams.map(t => Object.assign({ t }, t.rating, { name: t.name, short: t.short }));
   const g = S.grid(panel.appendChild(h('div')), { height: 'auto', search: false, chips: false, footer: false, csv: `${CK.FMT}-teams.csv`, sort: 'rank', columns: [
     { key: 'rank', label: '#', fmt: 'int', width: 40, firstDir: 1 }, { key: 'name', label: 'Side', type: 'text', width: 190, frozen: true },
@@ -357,11 +359,12 @@ async function teams(panel, sheet) {
 }
 function openTeam(t) {
   S.drawer.open({ title: t.name, sub: `Rank ${t.rating.rank} · last ${NAME} ${t.last_match}`, body: el => {
-    const lu = t.default;
-    el.append(h('div', { class: 'ck-sub', text: `Default XI (most recent: ${lu.date}, ${lu.country})` }));
+    const lu = CK.lineupFor(t), basis = CK.basis(lu);
+    el.append(h('div', { class: 'ck-sub', text: `Expected XI: ${basis}` }));
     S.table(el.appendChild(h('div')), [{ key: 'k', label: '#', fmt: 'int' }, { key: 'name', label: 'Player' }, { key: 'bat', label: 'Bat avg', fmt: 'num:1' }, { key: 'sr', label: 'SR', fmt: 'num:0' }, { key: 'bowl', label: 'Bowl avg', fmt: 'num:1' }, { key: 'plan', label: CK.PH_LABEL.join(' / ') }],
       lu.order.map((id, k) => { const p = CK.player(id), pl = lu.plan.find(x => x.id === id); return { k: k + 1, name: CK.pname(id), bat: p && p.bat ? p.bat.all.avg : null, sr: p && p.bat ? p.bat.all.sr : null, bowl: p && p.bowl && pl ? p.bowl.all.avg : null, plan: pl ? CK.PH.map(q => isTest ? F.num(pl[q], 0) + '%' : pl[q]).join(' / ') : '' }; }));
-    const other = Object.entries(t.by_region || {}).filter(([, x]) => x.from_match !== lu.from_match);
+    if (lu !== t.default) el.append(S.kv([[`Last XI (${t.default.date}, ${t.default.country})`, t.default.order.map(CK.pname).join(', ')]]));
+    const other = Object.entries(t.by_region || {}).filter(([, x]) => x.from_match !== t.default.from_match);
     other.forEach(([reg, x]) => el.append(S.kv([[`XI in ${{ asia: 'Asian', sena: 'SENA-type', other: 'other' }[reg]} conditions (${x.date}, ${x.country})`, x.order.map(CK.pname).join(', ')]])));
     el.append(h('div', { class: 'ck-links' }, h('a', { href: CK.matchHash({ a: t.short }), text: 'Open in the Match sheet →', onclick: e => { e.preventDefault(); S.drawer.close(); WB.activate('match', { push: true, params: { a: t.short } }); } })));
     el.append(h('div', { class: 'ck-sub', text: `Squad: everyone who has played a ${NAME} for the side in the last 30 months` }));

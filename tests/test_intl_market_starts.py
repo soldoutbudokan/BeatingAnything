@@ -28,7 +28,13 @@ class Starts(unittest.TestCase):
 
     def test_a_series_scoreboard_reads_the_same_way(self):
         board = panel(("21", "2", "2026-04-17T05:00Z"))["scores"][0]            # events and leagues at the top level
-        self.assertEqual(list(st.events(board)), [("21", "odi", "2026-04-17T05:00Z", "match 21", "A tour", "1")])
+        self.assertEqual(list(st.events(board)), [("21", "odi", "2026-04-17T05:00Z", "match 21", "A tour", "1", False)])
+
+    def test_a_match_marked_day_night_is_kept_as_one(self):
+        p = panel(("31", "1", "2026-12-17T04:00Z"), ("32", "1", "2026-12-26T00:00Z"))
+        p["scores"][0]["events"][0]["description"] = "1st Test (D/N), A tour at Adelaide, Dec 17-21 2026"
+        p["scores"][0]["events"][1]["description"] = "2nd Test, A tour at Melbourne, Dec 26-30 2026"
+        self.assertEqual([(g[0], g[-1]) for g in st.events(p)], [("31", True), ("32", False)])
 
     def test_one_row_per_match_and_the_lookup(self):
         with tempfile.TemporaryDirectory() as tmp:

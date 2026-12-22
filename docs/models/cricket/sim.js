@@ -9,7 +9,7 @@
  *          plan: ODI  [{id, pp, mid, death}]  whole overs per phase (1-10, 11-40, 41-50), 50 in total, 10 a bowler
  *                Test [{id, nb, mid, old}]    share of the overs with the new ball (ball 1-20 overs old), middle
  *                                             (21-55) and old ball (56-80); any positive numbers
- *          roles: {id: {bat: 'open'|'top'|'middle'|'lower'|'tail', bowl: 'pace_front'|...}}  optional, for ids the
+ *          roles: {id: {bat: 'open'|'top'|'middle'|'lower'|'nine'|'tail', bowl: 'pace_front'|...}}  optional, for ids the
  *                                             model has no rating for (they get the role prior plus the team term) }
  * opts = { venue, country, home: 'A'|'B'|null, batFirst: 'A'|'B'|null (null = half the sims each way),
  *          conditions: {pitch, dew}, n, seed,
@@ -20,11 +20,18 @@
  *          teamAdj: {A: [s, w], B: [s, w]} fixed shift on the shock axes (scoring, wicket; log-odds) added to every
  *                  innings the side bats, e.g. its batting strength offset minus the bowling side's,
  *          homeScale: multiplier on the home-advantage terms (default 1),
+ *          night: true for a day-night match (used when sim_params.night is there),
  *          diag: true to return per-innings records in raw.diag (diagnostics; costs memory) }
  * sim_params.sub_unrated (optional): {pace: subtype key, spin: subtype key} for bowlers without a rating and
  * without roles[id].sub (default: the fit's unknown types pace_U / spin_U, whose terms are near zero).
  * team.roles[id].sub (optional): a bowler's known subtype (pace_R, OB, ...), used when he has no rating.
- * Every opts key, sim_params.shock.L_side and sim_params.sub_unrated are optional: left out, the output is bit-identical for the same seed.
+ * team.roles[id].own (optional): {bat, bowl}, the worth of a man's own age and records in other cricket, used when he has no
+ * rating; it takes the place of the average newcomer's (sim_params.newcomer) inside the priors.
+ * sim_params.night {all, spin} and sim_params.own {edge, edge_spin, asia: [countries]} (optional): terms of a day-night match,
+ * and of a side in its own kind of conditions (Asia for Asian sides, elsewhere for the others) against one that is not.
+ * sim_params.free_hit and last_ball (optional, ODIs): terms of a free hit and of the last ball of a full first innings.
+ * Every opts key, sim_params.shock.L_side, sub_unrated, night, own, free_hit and last_ball are optional: left out, the output is
+ * bit-identical for the same seed.
  *
  * Per-ball probabilities are a softmax over 11 outcome classes. The logits are the sum of the exported
  * tables: match situation, settling, environment (year, host country, season, ground), bowling type, bowler,
@@ -101,6 +108,7 @@
       });
     } else {
       P.chase = f64(raw.chase); P.chaseW = f64(raw.chase_w); P.nRrr = raw.n_rrr; P.rrrEdges = raw.rrr_edges;
+      P.freeHit = f64(raw.free_hit); P.lastBall = f64(raw.last_ball);
     }
     return P;
   }
@@ -120,12 +128,19 @@
   function add(a, b, s) { if (b) for (var c = 0; c < NC; c++) a[c] += (s === undefined ? 1 : s) * b[c]; }
 
   // ---------------------------------------------------------------- players
-  var TAIL_ROLES = { lower: 1, tail: 1 };
+  var TAIL_ROLES = { lower: 1, nine: 1, tail: 1 };
+  /** Swap the average newcomer's age and records, inside a prior, for the man's own when they are known. */
+  function ownTerms(P, v, team, id, side, role) {
+    var o = team.roles && team.roles[id] && team.roles[id].own, m = P.raw.newcomer && P.raw.newcomer[side];
+    if (!o || !o[side] || !m || !m[role]) return;
+    add(v, o[side]); add(v, m[role], -1);
+  }
   function batterOf(P, id, team) {
     var b = P.raw.batters[id];
     if (b) return b;
     var role = (team.roles && team.roles[id] && team.roles[id].bat) || 'middle';
-    var v = (P.raw.batter_priors[role] || P.raw.batter_priors.middle).slice();
+    var pri = P.raw.batter_priors, v = (pri[role] || (role === 'nine' && pri.lower) || pri.middle).slice();
+    ownTerms(P, v, team, id, 'bat', role);
     add(v, (P.raw.team_prior[team.name] || {}).bat);
     return { b: v, pp: ZERO, de: ZERO, sp: ZERO, ea: ZERO, aw: ZERO, hand: (team.roles && team.roles[id] && team.roles[id].hand) || 'R', tl: TAIL_ROLES[role] ? 1 : 0 };
   }
@@ -134,6 +149,7 @@
     if (w) return w;
     var role = (team.roles && team.roles[id] && team.roles[id].bowl) || 'pace_part';
     var v = (P.raw.bowler_priors[role] || P.raw.bowler_priors.pace_part).slice();
+    ownTerms(P, v, team, id, 'bowl', role);
     add(v, (P.raw.team_prior[team.name] || {}).bowl);
     var spin = role.indexOf('spin') === 0 ? 1 : 0;
     // bowling subtype: the role's own if given and known, else sim_params.sub_unrated (optional), else the unknown type
@@ -199,6 +215,14 @@
     return out;
   }
 
+  /** 1 when only the batting side is in its own kind of conditions (Asia for Asian sides, elsewhere for the others), -1 when only
+      the bowling side is, else 0; 0 when the country is not known. */
+  function ownEdge(own, bat, bowl, country) {
+    if (!country || country === '_default') return 0;
+    var asia = function (t) { return own.asia.indexOf(t) >= 0; }, at = asia(country);
+    return (asia(bat) === at ? 1 : 0) - (asia(bowl) === at ? 1 : 0);
+  }
+
   /** Static logits for every (batter, bowler, phase) of one side batting against the other's attack. */
   function buildSide(P, bat, bowl, C, batHome, bowlHome) {
     var order = bat.order.slice(0, NBAT), nb = order.length, i, j, p, c, hs = C.homeScale;
@@ -208,6 +232,9 @@
     var bt = order.map(function (id) { return batterOf(P, id, bat); });
     var bw = ids.map(function (id) { return bowlerOf(P, id, bowl); });
     var S = new Float64Array(nb * nw * 3 * NC), edge = batHome ? 1 : (bowlHome ? -1 : 0);
+    // optional terms (absent: the arithmetic is unchanged): a day-night match, and a side in its own kind of conditions
+    var night = C.night && raw.night ? raw.night : null, own = raw.own || null, oe = own ? ownEdge(own, bat.name, bowl.name, C.country) : 0;
+    if (hs !== null) oe *= hs;
     for (i = 0; i < nb; i++) for (j = 0; j < nw; j++) {
       var b = bt[i], w = bw[j], spin = w.spin ? 1 : 0, lh = b.hand === 'L' ? 1 : 0;
       var sub = raw.sub[w.sub], subl = raw.sub_lhb[w.sub], ty = b.ty && b.ty[w.sub];
@@ -225,6 +252,8 @@
           else v += hs * ((batHome ? ha.bat_home[c] + (spin ? ha.bat_home_spin[c] : 0) : 0) + (bowlHome ? ha.bowl_home[c] + (spin ? ha.bowl_home_spin[c] : 0) : 0));
           if (spin) v += C.env.spin[c] + C.V.spin[c] + b.sp[c] + C.cond.spin[c];
           else v += C.cond.pace[c];
+          if (night) v += night.all[c] + (spin ? night.spin[c] : 0);
+          if (oe) v += oe * (own.edge[c] + (spin ? own.edge_spin[c] : 0));
           S[off + c] = v;
         }
       }
@@ -329,6 +358,8 @@
             for (c = 0; c < NC; c++) lg[c] += P.chase[chOff + c];
             if (P.chaseW) { var cwOff = ((ph * P.nRrr + rb) * 3 + (wk >= 7 ? 0 : (wk >= 4 ? 1 : 2))) * NC; for (c = 0; c < NC; c++) lg[c] += P.chaseW[cwOff + c]; }
           }
+          if (free && P.freeHit) for (c = 0; c < NC; c++) lg[c] += P.freeHit[c];
+          if (P.lastBall && x.inn === 1 && legal === maxO * 6 - 1) for (c = 0; c < NC; c++) lg[c] += P.lastBall[c];
           if (free) lg[WICKET] = -50;
         } else {
           var wkg = wk <= 3 ? 0 : (wk <= 6 ? 1 : 2), dOff, tbl;
@@ -475,7 +506,7 @@
     var country = opts.country || V.country || null;
     var env = raw.env[country] || raw.env._default;
     var cond = conditionTerms(P, opts.conditions);
-    var C = { env: env, V: V, cond: cond, country: country, homeScale: opts.homeScale != null ? +opts.homeScale : null };
+    var C = { env: env, V: V, cond: cond, country: country, homeScale: opts.homeScale != null ? +opts.homeScale : null, night: !!opts.night };
     var hA = opts.home === 'A', hB = opts.home === 'B';
     C.sides = { A: buildSide(P, A, B, C, hA, hB), B: buildSide(P, B, A, C, hB, hA) };  // sides[X]: X batting
     C.avail = raw.avail_q ? (raw.avail_q[country] || raw.avail_q._pooled) : null;

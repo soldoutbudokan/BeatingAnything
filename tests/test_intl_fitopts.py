@@ -145,11 +145,13 @@ class DebutPrior(unittest.TestCase):
         na, ne = len(AGE_LABELS), 3
         age = np.zeros((na, K))
         age[:-1, 3] = -0.3   # every known age: fewer wickets; 'unknown' stays 0
-        blk = {"bat_age": age, "bowl_age": np.vstack([age, age]), "bat_role": np.zeros((5, K)), "bowl_role": np.zeros((6, K)),
-               "bat_exp": np.zeros((5 * ne, K)), "bowl_exp": np.zeros((6 * ne, K))}
-        M = SimpleNamespace(fmt=SimpleNamespace(exp_edges=[0, 1, 2], ref_since="2020-01-01"), blk=lambda n, sd=False: blk.get(n))
+        blk = {"bat_age": age, "bowl_age": np.vstack([age, age]), "bat_role": np.zeros((len(ROLES_BAT), K)), "bowl_role": np.zeros((6, K)),
+               "bat_exp": np.zeros((len(ROLES_BAT) * ne, K)), "bowl_exp": np.zeros((6 * ne, K))}
+        M = SimpleNamespace(fmt=SimpleNamespace(exp_edges=[0, 1, 2], ref_since="2020-01-01"), blocks=blk, blk=lambda n, sd=False: blk.get(n))
+        M.exp_term = lambda side, role, e: ratings.Model.exp_term(M, side, role, e)
+        M.role_term = lambda side, role: ratings.Model.role_term(M, side, role)
         n = 1000
-        f = pd.DataFrame({"date": pd.Timestamp("2024-01-01"), "exp_bat_row": 0, "exp_bowl_row": 0, "role_bat_row": np.arange(n) % 5,
+        f = pd.DataFrame({"date": pd.Timestamp("2024-01-01"), "exp_bat_row": 0, "exp_bowl_row": 0, "role_bat_row": np.arange(n) % len(ROLES_BAT),
                           "role_bowl_row": np.arange(n) % 6, "age_bat_b": 3, "age_bowl_b": 4,
                           **{c: 0 for c in ("xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o")}})
         pb, pw = ratings.debut_priors(M, f)
