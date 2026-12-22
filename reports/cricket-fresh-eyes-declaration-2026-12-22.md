@@ -59,3 +59,33 @@ On the ODIs of 2008 to 2018 neither helped (margins +0.007 (0.005), conditions 0
 **Decision.** The new rating takes Elo's place in the published blend if B1 and B2 both come out below zero. With about 0.013 of
 noise on either, neither may exclude zero; the earlier years supply the evidence and these check it. If the interval of either lies
 wholly above zero, it is dropped.
+
+## C. The Test ball model
+
+Declared at 02:53 UTC, before any of the fits below had finished.
+
+**Faults and repairs.** The first five are the Test reviewer's, who saw the sixteen folds; the sixth is the lead of part B.
+
+| # | Fault | Repair |
+|---|---|---|
+| C0 | 142 recent players had no birth date, batting hand or bowling style | read from ESPN's player pages (`models/intl/players_espn.py`); the 27 birth dates also in our table all agree |
+| C1 | a bowler's role counted the overs of the match itself; positions 7.5 to 9.5 were one batting role; roles were career means in the fit and ten-match means in a forecast | both use the last ten matches or innings; a newcomer is placed by his batting slot; number eight has his own role |
+| C2 | role-by-experience terms that describe one man (Stokes, Root) and pass to others | experience shared by seamers, spinners, batters and the lower order, with a role's own departure on a heavy ridge |
+| C3 | day-night Tests priced as day Tests | a term for them, all deliveries and spin (ridge 25), from ESPN's start times |
+| C4 | an unrated bowler took the "unknown age" term, set by six men | the average age and one-day-record terms of real newcomers, as batters have had since 12 December |
+| C5 | bowling plans: a man without recent overs for the side got his one-day share or none; spin shares ignored the ground's region | his own last ten Tests; spin shares by region and home |
+| C6 | one home edge for all visitors | an edge for the side in its own kind of conditions (ridge 5) |
+
+**Choosing, on 2015 to 2018 only** (four yearly folds, before every match the walk-forward scores). C1, C2, C3 and C6 are judged on
+the held-out log loss per delivery summed over the four folds: a term stays if it lowers the loss. C2 also stays if the loss is
+unchanged within noise (z below 2), because the fault is plain. C5 is judged on the error in each bowler's share of the overs. C0 and
+C4 stay whatever the scores say: they correct wrong inputs.
+
+**Confirming, once, on the sixteen folds** with everything kept fitted together:
+
+* **C-a (primary).** Held-out log loss per delivery, new minus adopted, interval by match. The new model is taken if it comes out
+  below zero and C-b does not veto it. "Better" needs the 95% interval below zero.
+* **C-b (veto).** Two-way log loss of the simulator, new minus adopted with plans from earlier matches, 258 decided Tests. The new model
+  is dropped if the 95% interval lies wholly above zero.
+* **Context.** Misses for unrated bowlers, number eights and day-night Tests, which the reviewer has seen on these Tests; three-way
+  loss; first-innings ranges; the weights beside Elo.
