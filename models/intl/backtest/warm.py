@@ -4,6 +4,12 @@ import numpy as np
 
 
 # %% warm start
+def warm_start_from(model, D):
+    """`warm_start` from a saved model onto design D; a model cut down for forecasting carries its whole fit as "start"."""
+    m = model.get("start", model)
+    return warm_start(m["W"], m["blocks"], D.blocks, D.p)
+
+
 def warm_start(W_prev, blocks_prev, blocks_new, p_new):
     """Map a solution onto a new design by block name and label: a column whose (block, label) existed before
     takes its old coefficients, every other column starts at zero. Repeated labels inside a block (season

@@ -35,7 +35,7 @@ def grid(fmt, rnd):
              ("season walk tighter", H, dict(rw=800)), ("no other-format prior", H, dict(xf=None)),
              ("team prior tighter", H, dict(team=30)), ("venue tighter", H, dict(venue=1000, venue2=2000))]
         if fmt.key == "odi":
-            g += [("chase x wickets in hand", H, dict(chase_w=30.0)), ("no old-powerplay terms", H, dict(pp_old=None))]
+            g += [("chase x wickets in hand", H, dict(chase_w=30.0)), ("no terms for past field restrictions", H, dict(rules=None))]
         else:
             g += [("match-state tighter", H, dict(sit=10.0)), ("match-state looser", H, dict(sit=1.0))]
         g += [("half-life 3", 3.0, {}), ("season walk looser", H, dict(rw=50)), ("venue looser", H, dict(venue=100, venue2=200)),
@@ -58,7 +58,7 @@ def grid(fmt, rnd):
                  ("match-state looser", dict(sit=1.0)), ("chase x wickets in hand", dict(chase_w=30.0))):
         if better(n):
             over.update(o)
-    for n, k in (("no other-format prior", "xf"), ("no old-powerplay terms", "pp_old")):
+    for n, k in (("no other-format prior", "xf"), ("no terms for past field restrictions", "rules")):
         if not_worse(n):   # a block that does not pay for itself is left out
             over[k] = None
     g = [("combined", H2, dict(over))]

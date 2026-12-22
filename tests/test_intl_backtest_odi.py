@@ -149,7 +149,7 @@ class Jobs(unittest.TestCase):
         # the plan is the match's own: five bowlers, ten overs each
         self.assertEqual(sorted(p["id"] for p in pre["A"]["plan"]), [f"In{k}" for k in range(5)])
         # In0 bowled but has no bowling rating: a spin frontline prior, with what is known of him; rated players get no role
-        self.assertEqual(pre["A"]["roles"], {"In0": {"bat": "tail", "bowl": "spin_front", "hand": "L", "sub": "LB"}})
+        self.assertEqual(pre["A"]["roles"], {"In0": {"bat": "eleven", "bowl": "spin_front", "hand": "L", "sub": "LB"}})
         # Kenya has no ratings at all: eleven priors, pace by default, slots by batting position
         self.assertEqual(len(pre["B"]["roles"]), 11)
         self.assertEqual(pre["B"]["roles"]["Ke10"], {"bat": "open", "bowl": "pace_part"})
@@ -407,7 +407,8 @@ class NothingAfterTheCut(unittest.TestCase):
             step = mock.Mock(side_effect=Started)
             with tempfile.TemporaryDirectory() as tmp, mock.patch.object(odi, "link_data", return_value=Path(tmp)), \
                     stubs(models__intl__backtest__fitting=dict(run_fit=step),
-                          models__intl__fit=dict(load=lambda key: f, fit_idx=step, RWFitter=step, build_design=step, weights=step)):
+                          models__intl__fit=dict(load=lambda key: f, known_at=lambda f, *a: f, fit_idx=step, make_fitter=step, build_design=step,
+                                                 forecast_part=step, weights=step)):
                 odi.fit_fold("f2025")
         with self.assertRaisesRegex(AssertionError, "past the cut-off"):
             fit("2025-07-01")

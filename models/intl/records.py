@@ -170,8 +170,15 @@ def before(r, key, side, players, dates):
     return out
 
 
-def frozen(d, r, key, date):
-    """Deliveries with every man's record as it stood at a date: what a forecast made that day could know."""
+def as_of(r):
+    """The day after the last match on record."""
+    return r["last"].max() + pd.Timedelta(days=1)
+
+
+def frozen(d, r, key, date=None):
+    """Deliveries with every man's record as it stood at one date (default: now), the same on all he played: what a fit or a forecast
+    made that day could know of him."""
+    date = as_of(r) if date is None else pd.Timestamp(date)
     for side, who in (("bat", "batter"), ("bowl", "bowler")):
         d = d.assign(**before(r, key, side, d[who], [date] * len(d)))
     return d

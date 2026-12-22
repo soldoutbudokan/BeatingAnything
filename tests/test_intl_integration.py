@@ -149,7 +149,7 @@ class ScheduleSubtype(unittest.TestCase):
         ids = {str(100 + k): p for k, p in enumerate(base["order"])}
         rated = {"bat": set(base["order"]), "bowl": {f"p{k}" for k in range(10)}}   # bt: rated batter, no bowling rating
         lu = lineup(FORMATS["test"], team, "2026-01-09", ann, ids, None, players(), rated)
-        self.assertEqual(lu["roles"]["bt"], {"bat": "tail", "bowl": "spin_part", "sub": "LB"})
+        self.assertEqual(lu["roles"]["bt"], {"bat": "eleven", "bowl": "spin_part", "sub": "LB"})
         self.assertEqual(lu["source"], "announced XI")
         self.assertEqual(sorted(e["id"] for e in lu["plan"]), ["bt", "p7", "p8", "p9"])   # no extra plan entry for him
         odi = lineup(FORMATS["odi"], team, "2026-01-09", ann, ids, None, players(), rated)

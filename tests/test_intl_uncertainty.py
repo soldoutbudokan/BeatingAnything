@@ -94,6 +94,37 @@ class SimOptions(unittest.TestCase):
         self.assertEqual(run({"bat": better, "bowl": zero}, better), plain)
         self.assertGreater(run({"bat": better, "bowl": zero})["A"]["t1_mean"], plain["A"]["t1_mean"] + 20)
 
+    def test_a_swing_is_shared_by_what_it_names(self):
+        """sim_params.swings: a match's is shared by all its innings, a side's by its two, an innings' and a man's by nothing else."""
+        p, runs, wicket = simcheck.synthetic_params("test"), [0.0] * 11, [0.0] * 11
+        runs[6:], wicket[3] = [0.3] * 5, 0.8
+        job = dict(simcheck.fixtures("test")[0], n=3000)
+        job["opts"] = dict(job["opts"], diag=True, batFirst="A", overs=450)
+        p["shock"] = dict(p["shock"], L_match=[[0, 0], [0, 0]], L_inn=[[0, 0], [0, 0]])
+
+        def run(**swings):
+            q = dict(p, swings=swings) if swings else p
+            r = simcheck.run_cli(q, [job], hists=["A.players", "B.players"])["home"]
+            d = pd.DataFrame(r["diag"]["inn"], columns=["inn", "a", "score", "wk", "legal", "end", "target", "lead", "b0"])
+            d = d.assign(m=(d["inn"] == 1).cumsum())
+            t = d[d["end"] != 3].pivot_table(index="m", columns="inn", values="score")
+            men = {k: v["r1"] for k, v in r["hists"]["A.players"].items()}
+            bowl = {k: v["w1"] for k, v in r["hists"]["B.players"].items() if v["nw"]}
+            sd = lambda h: np.sqrt(np.average(np.arange(len(h)) ** 2, weights=h) - np.average(np.arange(len(h)), weights=h) ** 2)
+            return dict(summary=r["summary"], ab=t[1].corr(t[2]), aa=t[1].corr(t[3]), sd=t[1].std(), man=sd(men[job["A"]["order"][0]]),
+                        bowler=np.mean([sd(h) for h in bowl.values()]))
+        plain = run()
+        self.assertEqual(run(match=[], side=[], inn=[], bat=[], bowl=[])["summary"], plain["summary"])
+        self.assertLess(abs(plain["ab"]), 0.08)
+        m, side, inn = run(match=[runs]), run(side=[runs]), run(inn=[runs])
+        self.assertGreater(m["ab"], 0.3)
+        self.assertLess(abs(side["ab"]), 0.08)
+        self.assertGreater(side["aa"], plain["aa"] + 0.2)
+        self.assertGreater(inn["sd"], 1.2 * plain["sd"])
+        self.assertLess(abs(inn["ab"]), 0.08)
+        self.assertGreater(run(bat=[wicket])["man"], 1.1 * plain["man"])
+        self.assertGreater(run(bowl=[wicket])["bowler"], 1.05 * plain["bowler"])
+
     def test_free_hit_and_last_ball(self):
         """The two ODI terms touch only the balls they name."""
         p = simcheck.synthetic_params("odi")

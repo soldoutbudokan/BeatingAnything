@@ -20,7 +20,7 @@ import pandas as pd
 
 from models.intl import config, elo_blend, records
 from models.intl.backtest import folds, odi
-from models.intl.config import CLASSES, FULL_MEMBERS, K
+from models.intl.config import CLASSES, FULL_MEMBERS
 
 RUNS = {"r0": 0, "r1": 1, "r2": 2, "r3": 3, "r4": 4, "r6": 6}
 BASE = {"odi": (odi.HALF_LIFE, odi.LAM), "test": (14.0, None)}
@@ -106,6 +106,32 @@ VARIANTS["osize3"] = {**on_top("osize2slope"), "dom_n": None, "ev": 0.5, "bat": 
 # variants are the match-day ones again on batting records that fade
 VARIANTS["size3now"], VARIANTS["size3fade"] = on_top("size3", dom=5.0, now=True), on_top("size3", dom=5.0)
 VARIANTS["osize2now"], VARIANTS["osize2fade"] = on_top("osize2", dom=5.0, now=True), on_top("osize2", dom=5.0)
+VARIANTS["size3nowx"] = {**on_top("size3now"), "xf": None}   # the one-day record twice over (xf and dom): drop the older form
+VARIANTS["osize2nowtr"], VARIANTS["size3nowtr"] = on_top("osize2now", tr=5.0), on_top("size3now", tr=5.0)
+# swings shared by a match (rm), a side's batting in it (rs) and an innings (ri): sizes from the simulator's shocks, then half and twice
+SWING = {"test": dict(rm=40.0, wkt_re_match=0.6, rs=40.0, wkt_re_side=0.3, ri=15.0, wkt_re_inn=10.0),
+         "odi": dict(rm=30.0, wkt_re_match=3.0, ri=40.0, wkt_re_inn=2.0)}
+for v, k in (("size3now", "test"), ("osize2now", "odi")):
+    for tag, c in (("re", 1.0), ("rehalf", 0.5), ("retwice", 2.0)):   # the ridge times this
+        VARIANTS[v + tag] = on_top(v, **{x: y * (1.0 if x.startswith("wkt_") else c) for x, y in SWING[k].items()})
+# every prior a covariance across the outcomes, sized on the deliveries before 2015 (models/intl/priors.py); "men" adds the swings of
+# one man's batting or bowling in an innings
+VARIANTS["size3nowcov"] = on_top("size3nowre", priors="size3nowre_y2015")
+VARIANTS["osize2nowcov"] = on_top("osize2nowre", priors="osize2nowre_y2015")
+VARIANTS["size3nowmen"] = on_top("size3nowre", rbat=25.0, rbowl=60.0, lv=1e-4)
+VARIANTS["osize2nowmen"] = on_top("osize2nowre", rbat=30.0, rbowl=70.0, lv=1e-4)
+VARIANTS["size3nowmencov"] = on_top("size3nowmen", priors="size3nowmen_y2015")
+VARIANTS["osize2nowmencov"] = on_top("osize2nowmen", priors="osize2nowmen_y2015")
+# on the sized priors: a side in conditions like its own, and each role's straight line in time
+VARIANTS["size3nowmencovown"] = on_top("size3nowmencov", own=5.0)
+VARIANTS["size3nowmencovtr"] = on_top("size3nowmencov", tr=5.0)
+# where the sized fit missed on its own training balls: wickets down by themselves, number elevens (a role of their own from here on),
+# the balls after a wicket, who is in with whom in the lower order, the last overs of a day, and in ODIs the field restrictions of
+# earlier years
+CREASE = dict(since=50.0, pair=50.0, farm=50.0)
+VARIANTS["size3crease"] = on_top("size3nowmen", own=5.0, wk=100.0, stumps=200.0, **CREASE)
+VARIANTS["osize2crease"] = on_top("osize2nowmen", rules=10.0, **CREASE)
+VARIANTS["size3creasecov"], VARIANTS["osize2creasecov"] = on_top("size3crease", priors="size3crease_y2015"), on_top("osize2crease", priors="osize2crease_y2015")
 # each role's slow change, a straight line in time
 VARIANTS["size4tr"], VARIANTS["osize3tr"], VARIANTS["osize2tr"] = on_top("size4", tr=5.0), on_top("osize3", tr=5.0), on_top("osize2slope", tr=5.0)
 for v, h in (("size4", (9.0, 20.0)), ("osize3", (6.0, 13.0))):   # and the memory again, now that the ridges have moved
@@ -121,7 +147,7 @@ def settings(key, name):
         h = json.loads((config.STATIC / f"hyper_{key}.json").read_text())
         hl, lam = h["half_life"], h["lam"]
     v = dict(VARIANTS[name])
-    for k in ("frame", "warm", "now"):
+    for k in ("frame", "warm", "now", "priors"):
         v.pop(k, None)
     hl = v.pop("half_life", hl)
     lam = {k: x for k, x in {**lam, **v}.items() if x is not None}
@@ -167,12 +193,14 @@ def old_roles(b, cuts):
 
 
 def known_roles(b, cuts, which):
-    """Roles as a forecast would have them: from the matches before this one. For the old model, number nine is the lower order."""
+    """Roles as a forecast would have them: from the matches before this one. For the old model, number nine is the lower order and
+    number eleven the tail."""
     from models.intl import prep
     r = {**prep.bat_roles(b), **prep.bowl_roles(b, cuts)}
     if which == "old":
-        i = config.ROLES_BAT.index
-        r["role_bat_row"] = np.where(r["role_bat_row"] == i("nine"), i("lower"), r["role_bat_row"]).astype(np.int8)
+        for new, old in (("nine", "lower"), ("eleven", "tail")):
+            i = config.ROLES_BAT.index
+            r["role_bat_row"] = np.where(r["role_bat_row"] == i(new), i(old), r["role_bat_row"]).astype(np.int8)
     return r
 
 
@@ -183,31 +211,52 @@ def frame(key, which="new"):
     f = f[~f["reduced"]].reset_index(drop=True)
     cuts = config.FORMATS[key].role_overs
     f = f.assign(**(old_roles(f, cuts) if which == "old" else {**prep.bat_roles(f), **prep.bowl_roles(f, cuts)}))
+    f = f.assign(**prep.crease(f))
     if "night" not in f:
         f["night"] = f["match_id"].astype(str).isin(prep.night_matches(f.drop_duplicates("match_id"))).to_numpy()
     return f
 
 
 # %% fit and score
-def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
-    """Fit a variant on a fold and score its held-out balls. Writes model.pkl and heldout.parquet (one row per innings) under
-    lab_<format>_<variant>/<fold>."""
-    from models.intl.backtest.warm import warm_start
-    from models.intl.fit import RWFitter, build_design, fit_idx, map_env, predict_eta, probs_from_eta, weights
-    from models.ipl.fit import scaled_lbfgs
-    out = folds.fold_dir(f"lab_{key}_{name}", fold)
-    if (out / "heldout.parquet").exists() and not force:
-        return pd.read_parquet(out / "heldout.parquet")
-    out.mkdir(parents=True, exist_ok=True)
+def seen_at(key, name, fold, f=None):
+    """(every delivery to the end of a fold's window, as a forecast at the cut-off knows the men; half-life; penalties)."""
     f = frame(key, VARIANTS[name].get("frame", "new")) if f is None else f
-    fmt = config.FORMATS[key]
     hl, lam = settings(key, name)
     cut, end = folds.window(fold)
     f = fold_rows(f[f["date"] < end], key, fold)
     if VARIANTS[name].get("now"):
         f = records.frozen(f, records.load(folds.LIVE / key), key, cut)
-    if "elo" in lam:
-        f = f.assign(**elo_columns(f, key, cut))
+    return (f.assign(**elo_columns(f, key, cut)) if "elo" in lam else f), hl, lam
+
+
+def training(key, name, fold):
+    """What sizes.py needs of a fold: (deliveries before the cut-off, their weights, labels, half-life, penalties, a saved fit's
+    coefficients and its blocks, if there is one)."""
+    from models.intl.fit import fit_idx, weights
+    f, hl, lam = seen_at(key, name, fold)
+    f = f[f["date"] < folds.cut_of(fold)]
+    ref = f["date"].max()
+    w = weights(f["date"], ref, hl)
+    v = name
+    while source(key, v, fold) is None and v != "base":     # down the line of variants this one was made from
+        v = VARIANTS[v].get("warm", "base")
+    p = source(key, v, fold)
+    m = pickle.loads(p.read_bytes()) if p else {}
+    return f[w > 0.01].reset_index(drop=True), w[w > 0.01], fit_idx(f, lam, ref), hl, lam, m.get("W"), m.get("blocks")
+
+
+def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
+    """Fit a variant on a fold and score its held-out balls. Writes model.pkl and heldout.parquet (one row per innings) under
+    lab_<format>_<variant>/<fold>."""
+    from models.intl.backtest.warm import warm_start
+    from models.intl.fit import RANDOM, RWFitter, build_design, fit_idx, map_env, predict_eta, probs_from_eta, weights
+    from models.ipl.fit import scaled_lbfgs
+    out = folds.fold_dir(f"lab_{key}_{name}", fold)
+    if (out / "heldout.parquet").exists() and not force:
+        return pd.read_parquet(out / "heldout.parquet")
+    out.mkdir(parents=True, exist_ok=True)
+    f, hl, lam = seen_at(key, name, fold, f)
+    fmt, cut = config.FORMATS[key], folds.cut_of(fold)
     train, test = f[f["date"] < cut], held_out_rows(f, cut, key, name)
     ref = train["date"].max()
     idx = fit_idx(train, lam, ref)
@@ -215,21 +264,38 @@ def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
     keep = w > 0.01
     fk = train[keep].reset_index(drop=True)
     D, X = build_design(fk, idx, fmt, lam)
-    fitr = RWFitter(X, fk["y"].to_numpy(), w[keep], D, lam)
+    pri = VARIANTS[name].get("priors")   # {part: covariance} sized by models/intl/priors.py; whole matrices in place of the ridges
+    starts = [(f"{v}:{p}", source(key, v, p)) for v, p in ((warm or VARIANTS[name].get("warm", "base"), fold), ("base", fold))]
+    own = [(f"{name}:{p}", source(key, name, p)) for p in before(fold)]
+    if pri:      # there are swings to start from as well: the fit that sized these priors has them, or the variant's own earlier folds
+        from models.intl.priors import PriorFitter
+        at = folds.BASE / f"priors_{key}_{pri}.json"
+        starts = [(f"sizes:{fold}", at.with_suffix(".pkl"))] * pri.endswith("_" + fold) + own + starts
+        pri = json.loads(at.read_text())
+        fitr = PriorFitter(X, fk["y"].to_numpy(), w[keep], D, lam, pri)
+    else:
+        fitr, starts = RWFitter(X, fk["y"].to_numpy(), w[keep], D, lam), starts + own
     W0, src = None, None
-    for v, fo in ((warm or VARIANTS[name].get("warm", "base"), fold), ("base", fold), *((name, p) for p in before(fold))):
-        p = source(key, v, fo)
-        if v and p is not None and not (v == name and fo == fold):
+    for src_, p in starts:
+        if p is not None and p.exists():
             prev = pickle.loads(p.read_bytes())
             W0, _ = warm_start(prev["W"], prev["blocks"], D.blocks, D.p)
-            src = f"{v}:{fo}"
+            src = src_
             break
     t = time.time()
-    fitr.W, fitr.res = scaled_lbfgs(fitr, W0, D.p, maxiter if W0 is not None else 800, tol)
-    model = dict(W=fitr.W, sd=1.0 / np.sqrt(fitr.hessian_diag()), blocks=D.blocks, p=D.p, half_life=hl, lam=lam, ref_date=str(ref.date()),
-                 idx=idx, iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), fmt=key, secs=time.time() - t, warm_from=src)
+    if pri:
+        fitr.fit(W0, maxiter, tol)
+    else:
+        fitr.W, fitr.res = scaled_lbfgs(fitr, W0, D.p, maxiter if W0 is not None else 800, tol)
+    model = dict(W=fitr.W, sd=1.0 / np.sqrt(fitr.hessian_diag()), blocks=D.blocks, p=D.p, half_life=hl, lam=lam, priors=pri, ref_date=str(ref.date()),
+                 idx=idx, iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), fmt=key, secs=time.time() - t, warm_from=src,
+                 given=getattr(fitr, "given", None))
     (out / "model.pkl").write_bytes(pickle.dumps(model))
-    r = save(held_out(test, map_env(fk, test), idx, fmt, lam, fitr.W, build_design, predict_eta, probs_from_eta), out, fold)
+    W = fitr.W.copy()
+    for b in RANDOM:
+        if b in D.blocks:
+            W[D.blocks[b][0]:D.blocks[b][0] + len(D.blocks[b][1])] = 0.0
+    r = save(held_out(test, map_env(fk, test), idx, fmt, lam, W, build_design, predict_eta, probs_from_eta), out, fold)
     print(f"{key} {name}/{fold}: n={fitr.n:,} p={D.p:,} iters={fitr.res.nit} {time.time() - t:.0f}s from {src}; held-out loss {r['loss'].sum() / r['balls'].sum():.5f}",
           flush=True)
     return r
@@ -318,7 +384,9 @@ def held_out(raw, mapped, idx, fmt, lam, W, build_design, predict_eta, probs_fro
 # %% tables
 def table(key, names, fl, old="base"):
     """Each variant minus `old`, clustered by match: log loss per 1,000 balls, and the squared error of an innings' runs and
-    wickets, overall and by how many full members play."""
+    wickets, overall and by how many full members play. The loss decides. The squared errors do not compare fits: what an innings was
+    expected to bring is added up ball by ball along the way it went, so a rate that rises after every wicket ends nearer to the count
+    whether or not it is right (with right rates, the squared error in wickets is about the wickets that fell, 7 in an ODI innings)."""
     def load(n):
         d = pd.concat([pd.read_parquet(folds.fold_dir(f"lab_{key}_{n}", f) / "heldout.parquet") for f in fl])
         d["k"] = d["bat"].isin(FULL_MEMBERS).astype(int) + d["bowl"].isin(FULL_MEMBERS)

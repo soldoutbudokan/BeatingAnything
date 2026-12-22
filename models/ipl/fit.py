@@ -410,6 +410,8 @@ class Fitter:
 
 
 def predict_eta(X, W):
+    if X.shape[1] != len(W):        # the loop below does not look: it would read past the end
+        raise ValueError(f"a design of {X.shape[1]} columns for {len(W)} rows of coefficients: not the design of this fit")
     X = X.tocsr()
     eta = np.zeros((X.shape[0], KM))
     _xw(X.indptr, X.indices, X.data, W, eta)

@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from models.intl import elo_blend, prep
+from models.intl import config, elo_blend, prep
 from models.intl.backtest import folds, margin_rating, simulate
 from models.ipl.ingest import canon_venue
 
@@ -137,6 +137,22 @@ class Marks(unittest.TestCase):
         r = prep.before_record(b)
         self.assertEqual(r["old_bat"].tolist(), [True, False, False])
         self.assertEqual(r["old_bowl"].tolist(), [True, True, False])
+
+    def test_the_men_in_and_the_last_wicket(self):
+        """Two innings: a wicket, a wide straight after it, a partner who never faces a ball."""
+        i = config.ROLES_BAT.index
+        b = pd.DataFrame([(1, 0, "a", "b", "r0", 0), (1, 0, "a", "b", "wicket", 0), (1, 0, "c", "b", "wide", 1), (1, 0, "c", "b", "r1", 1),
+                          (1, 1, "c", "b", "r0", 1), (1, 1, "c", "b", "runout", 1), (1, 1, "c", "x", "r0", 2), (2, 0, "p", "q", "noball", 0), (2, 0, "p", "q", "r0", 0)],
+                         columns=["inn", "over", "batter", "non_striker", "cls", "wkts_before"]).assign(match_id="m", role_bat_row=np.int8(i("open")))
+        b.loc[b["batter"].eq("c"), "role_bat_row"] = i("top")
+        b["legal"] = ~b["cls"].isin(["wide", "noball"])
+        c = prep.crease(b)
+        self.assertEqual(c["since_w"].tolist(), [-1, -1, 0, 1, 2, 3, 0, -1, -1])
+        self.assertEqual(c["over_had"].tolist(), [0, 1, 2, 2, 0, 1, 2, 0, 0])
+        self.assertEqual(c["role_ns_row"].tolist()[6], i("top"))                 # next in after two wickets: number four
+        self.assertEqual(c["role_ns_row"].tolist()[:2], [i("open")] * 2)         # b never faced either: number two
+        swapped = pd.concat([b, b.iloc[[3]].assign(batter="b", non_striker="c")], ignore_index=True)
+        self.assertEqual(prep.crease(swapped)["role_ns_row"].tolist()[-1], i("top"))      # a man who has faced has his own role
 
 
 class Grounds(unittest.TestCase):

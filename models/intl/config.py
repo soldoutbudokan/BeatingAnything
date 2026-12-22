@@ -27,9 +27,9 @@ SUBTYPES = ["pace_R", "pace_L", "OB", "LB", "SLA", "SLW", "pace_U", "spin_U"]
 TYPES6 = SUBTYPES[:6]
 AGE_EDGES = [0, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]
 AGE_LABELS = ["<20", "20-21", "22-23", "24-25", "26-27", "28-29", "30-31", "32-33", "34-35", "36-37", "38+", "unknown"]
-ROLES_BAT = ["open", "top", "middle", "lower", "nine", "tail"]
-BAT_ROLE_EDGES = [2.5, 4.5, 7.5, 8.5, 9.5]   # mean batting position up to which a man is each of the roles above but the last
-BAT_SLOT_ROLE = ["open", "open", "top", "top", "middle", "middle", "middle", "lower", "nine", "tail", "tail"]   # one to eleven
+ROLES_BAT = ["open", "top", "middle", "lower", "nine", "tail", "eleven"]
+BAT_ROLE_EDGES = [2.5, 4.5, 7.5, 8.5, 9.5, 10.5]   # mean batting position up to which a man is each of the roles above but the last
+BAT_SLOT_ROLE = ["open", "open", "top", "top", "middle", "middle", "middle", "lower", "nine", "tail", "eleven"]   # one to eleven
 ROLES_BOWL = ["pace_part", "pace_reg", "pace_front", "spin_part", "spin_reg", "spin_front"]
 WK_GROUP = np.array([0, 0, 0, 0, 1, 1, 1, 2, 2, 2])  # wickets down 0-3, 4-6, 7-9
 
@@ -132,7 +132,7 @@ ODI = Fmt(
     early_bf=15, exp_edges=(0, 120, 500, 1500, 4000, 8000), role_overs=(3.0, 7.0),
     pool_since="2022-11-01", ref_since="2023-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
-    default_lam=dict(LAM_COMMON, pp_old=1.0), default_half_life=5.0,
+    default_lam=dict(LAM_COMMON, rules=1.0), default_half_life=5.0,
 )
 TEST = Fmt(
     key="test", name="Test cricket", zip_name="tests_male_json.zip", match_type="Test", n_inn=4, max_overs=0,

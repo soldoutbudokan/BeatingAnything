@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 
+from models.intl import records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REGION, REM4_EDGES,
                                 ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.intl.records import PREFIX, SOURCES
@@ -27,7 +28,15 @@ RW_LAM = {"cs": "rw", "cs_spin": "rw", "ha_y": "rw_ha", "ts_bat": "rw_ts", "ts_b
 RW_GROUPED = ("cs", "ts_")   # labels 'group|time': the walk stays inside a group
 HUBER = {"cs": "huber_cs", "cs_spin": "huber_cs", "ts_bat": "huber_ts", "ts_bowl": "huber_ts"}   # knee of a Huber walk
 XF_LEVELS = 4
+# swings shared by a match, a side's batting in it, one innings, one man's batting in an innings, or his bowling: block -> penalty key.
+# They exist in the fit alone: a forecast has none (the simulator draws them). Without them the fit takes the balls of an innings as
+# independent, and trusts whole sides' averages and every man's record far too much
+RANDOM = {"re_match": "rm", "re_side": "rs", "re_inn": "ri", "re_bat": "rbat", "re_bowl": "rbowl"}
+WHO = {"re_match": ("match_id",), "re_side": ("match_id", "bat_team"), "re_inn": ("match_id", "inn"),
+       "re_bat": ("match_id", "inn", "batter"), "re_bowl": ("match_id", "inn", "bowler")}
 DISMISSED = [FREE.index(CLASSES.index(c)) for c in ("wicket", "runout")]
+EXTRAS = [FREE.index(CLASSES.index(c)) for c in ("wide", "noball", "byes")]
+OF = {"wkt_": DISMISSED, "ext_": EXTRAS}   # classes with a ridge of their own: a multiple of the block's (or, in wkt_walk_, of its walk's)
 LOW_ORDER = 3   # first role of the lower order: eight, nine and the tail share their experience terms
 BREAKS = STATIC / "breaks_test.json"
 
@@ -73,7 +82,19 @@ def fit_idx(f, lam, ref, idx=None):
     idx = dict(idx or indices(f))
     if "bat_recent" in lam or "bowl_recent" in lam:
         idx["recent_from"] = str((pd.Timestamp(ref) - pd.Timedelta(days=round(365.25 * lam.get("recent_yrs", 3.0)))).date())
+    for name, key in RANDOM.items():
+        if key in lam:
+            idx[name] = sorted(random_labels(f, name).unique())
     return idx
+
+
+def random_labels(f, name):
+    """Which match, side in a match, innings, or man's innings each delivery belongs to."""
+    first, *more = WHO[name]
+    m = f[first].astype(str)
+    for c in more:
+        m = m + "|" + f[c].astype(str)
+    return m
 
 
 def own_conditions(side, country):
@@ -85,6 +106,36 @@ def own_conditions(side, country):
 def own_edge(f):
     """+1.0 on a delivery where only the batting side is in its own kind of conditions, -1.0 where only the bowling side is."""
     return own_conditions(f["bat_team"], f["country"]) - own_conditions(f["bowl_team"], f["country"])
+
+
+SINCE_EDGES, SINCE_END = [0, 1, 4, 12, 30], 60      # deliveries since the last wicket: the first of each row, and where the effect ends
+PAIR = ["recognised", "eight", "nine", "ten", "eleven"]
+FARM = ["better_with_ten", "better_with_eight", "ten_with_better", "eight_with_better"]
+RULES = ["first15", "fielding_pp", "batting_pp", "batting_pp_four_out", "middle_five_out", "death_four_out"]
+
+
+def pair_group(role):
+    """A batting role's place in PAIR."""
+    return np.maximum(np.asarray(role).astype(np.int64) - 2, 0)
+
+
+def pair_rows(striker, partner, had):
+    """Rows of the blocks pair and farm for two men's groups and the legal balls the over has had, -1 where neither is in the lower order
+    (farm: or where they are of a kind). The better man looks for the strike late in the over, his partner is left to hold it."""
+    kind = np.select([(striker < partner) & (partner >= 3), striker < partner, (striker > partner) & (striker >= 3), striker > partner], [0, 1, 2, 3], -1)
+    return np.where(striker + partner > 0, striker * len(PAIR) + partner, -1), np.where(kind >= 0, kind * 6 + had, -1)
+
+
+def old_rules(f):
+    """Which of ODI cricket's past field restrictions a delivery was bowled under, as a row of RULES, or -1 where today's hold (since 5
+    July 2015: two men outside the circle in overs 1-10, four in 11-40, five in 41-50). Before 7 July 2005 the first fifteen overs were
+    restricted; then, until 30 October 2012, five men stood outside but in the powerplays the fielding side called and, from October
+    2008, the batting side; and until July 2015 four men to the end, with a batting powerplay by the fortieth over."""
+    d, o, pp = pd.to_datetime(f["date"]).to_numpy(), f["over"].to_numpy(), f["pp_type"].to_numpy()
+    before = lambda day: d < np.datetime64(day)
+    return np.select([o < 10, before("2005-07-07") & (o < 15), pp == 3, (pp == 2) & before("2012-10-30"), pp == 2,
+                      before("2012-10-30") & (o < 40), ~before("2012-10-30") & before("2015-07-05") & (o >= 40)],
+                     [-1, 0, 1, 2, 3, 4, 5], -1).astype(np.int64)
 
 
 def decades(date):
@@ -127,6 +178,9 @@ def build_design(f, idx, fmt, lam):
     bfb = f["bf_b"].to_numpy().astype(np.int64)
     spin = f["bowl_spin"].to_numpy().astype(bool)
     lhb = (f["bat_hand"].astype(str) == "L").to_numpy()
+    if "lv" in lam:   # an overall level, all but free: with sized priors no other block may have to carry the base rates
+        D.add("level", ["all"], "lv")
+        put("level", np.zeros(n, np.int64))
     # ---- match situation
     D.add("io", [f"i{i + 1}_o{o}" for i in range(ni) for o in range(nb)], "l0")
     put("io", inn * nb + ovb)
@@ -137,6 +191,27 @@ def build_design(f, idx, fmt, lam):
     nbf = len(fmt.bf_edges)
     D.add("bf", [f"p{p}_bf{b}" for p in range(3) for b in range(nbf)], "l0")
     put("bf", ph * nbf + bfb)
+    if "wk" in lam:    # wickets down by themselves: what the rows of ipw have in common over innings and phases
+        D.add("wk", [f"w{w}" for w in range(10)], "wk")
+        put("wk", wk)
+    if "since" in lam:   # the deliveries after a wicket, to the new man and to the one who stayed
+        ns = len(SINCE_EDGES)
+        since = f["since_w"].to_numpy().astype(np.int64)
+        old = f["bf_before"].to_numpy() > since
+        D.add("since", [f"{who}_{b}" for who in ("new", "old") for b in SINCE_EDGES], "since")
+        put("since", old * ns + np.searchsorted(SINCE_EDGES, since, side="right") - 1, mask=(since >= 0) & (since < SINCE_END))
+    if "pair" in lam:    # who is in with whom, in the lower order: rows of (striker, partner) among recognised, eight, nine, ten, eleven
+        pair, farm = pair_rows(pair_group(f["role_bat_row"].to_numpy()), pair_group(f["role_ns_row"].to_numpy()), f["over_had"].to_numpy())
+        D.add("pair", [f"{x}_with_{y}" for x in PAIR for y in PAIR], "pair")
+        put("pair", pair)
+        D.add("farm", [f"{x}_b{b}" for x in FARM for b in range(6)], "farm")
+        put("farm", farm)
+    if "had" in lam:     # which ball of the over it is
+        D.add("had", [f"b{b}" for b in range(6)], "had")
+        put("had", f["over_had"].to_numpy())
+    if "rbf" in lam:   # how a man starts and settles, by his place in the order
+        D.add("rbf", [f"{r}_bf{b}" for r in ROLES_BAT for b in range(nbf)], "rbf")
+        put("rbf", f["role_bat_row"].to_numpy().astype(np.int64) * nbf + bfb)
     if fmt.key == "odi":
         nr = len(RRR_EDGES) - 1
         rrr = f["rrr_b"].to_numpy().astype(np.int64)
@@ -149,10 +224,9 @@ def build_design(f, idx, fmt, lam):
         if "chase_w" in lam:   # chase pressure x wickets in hand (1-3, 4-6, 7-10)
             D.add("chase_w", [f"p{p}_rrr{r}_wih{w}" for p in range(3) for r in range(nr) for w in range(3)], "chase_w")
             put("chase_w", np.where(rrr >= 0, (ph * nr + rrr) * 3 + f["wih_b"].to_numpy(), -1))
-        if "pp_old" in lam:    # batting / fielding powerplays of the 2005-2015 rules (never simulated)
-            pt = f["pp_type"].to_numpy().astype(np.int64)
-            D.add("pp_old", ["batting_pp", "fielding_pp"], "pp_old")
-            put("pp_old", np.where(pt >= 2, pt - 2, -1), mask=f["over"].to_numpy() >= 10)
+        if "rules" in lam:     # overs bowled under field restrictions that no longer hold (never simulated)
+            D.add("rules", RULES, "rules")
+            put("rules", old_rules(f))
     else:
         nm = len(MO_EDGES)
         mo = f["mo_b"].to_numpy().astype(np.int64)
@@ -177,6 +251,10 @@ def build_design(f, idx, fmt, lam):
         ns = len(SPELL_EDGES)
         D.add("spell", [f"{g}_sp{k}" for g in ("pace", "spin") for k in range(ns)], "sit")
         put("spell", spin.astype(np.int64) * ns + f["spell_b"].to_numpy())
+        if "stumps" in lam:   # the last fifteen overs of a day of ninety
+            left = 540 - f["m_legal_before"].to_numpy().astype(np.int64) % 540
+            D.add("stumps", ["last_over", "last_five", "last_fifteen"], "stumps")
+            put("stumps", np.select([left <= 6, left <= 30, left <= 90], [0, 1, 2], -1))
         # a recognised batter left with the tail changes his game
         rb_row = f["role_bat_row"].to_numpy().astype(np.int64)
         D.add("tail", ["wk7", "wk8", "wk9"], "sit")
@@ -352,8 +430,40 @@ def build_design(f, idx, fmt, lam):
             else:
                 D.add("step_" + sid, [f"{s_['who']}_{s_['kind']}"], "step_" + sid)
                 put("step_" + sid, np.zeros(n, np.int64), mask=on & (f[s_["kind"] + "_team"].astype(str) == s_["who"]).to_numpy())
+    for name, key in RANDOM.items():   # these come last, so that `forecast_part` can cut them off
+        if key in lam:   # a match the fit has not seen has no term
+            D.add(name, idx[name], key)
+            put(name, random_labels(f, name).map({x: i for i, x in enumerate(idx[name])}).fillna(-1).to_numpy())
     X = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, D.p), dtype=np.float32)
     return D, X
+
+
+def forecast_part(m):
+    """A saved fit as a forecast and a rating use it: without its swings (the last rows of the design), with the overall level inside the
+    block of overs, where every delivery has one row, and with the wickets down inside the block of innings, phase and wickets (their own
+    rows stay, at nothing). "given": the same
+    of the rates given the swings, for a fit that has them (priors.PriorFitter); the simulator, which draws the swings, runs on those."""
+    gone = [b for b in RANDOM if b in m["blocks"]]
+    if not gone and "level" not in m["blocks"] and "wk" not in m["blocks"]:
+        return m
+    p, top = min([m["blocks"][b][0] for b in gone] + [len(m["W"])]), int("level" in m["blocks"])       # its one row is the first
+
+    def cut(W):
+        W = W.copy()
+        if top:
+            o, labels, _ = m["blocks"]["io"]
+            W[o:o + len(labels)] += W[0]
+        if "wk" in m["blocks"]:     # wickets down by themselves go into the rows of innings x phase x wickets down
+            (o, labels, _), (o2, downs, _) = m["blocks"]["ipw"], m["blocks"]["wk"]
+            W[o:o + len(labels)] += np.tile(W[o2:o2 + len(downs)], (len(labels) // len(downs), 1))
+            W[o2:o2 + len(downs)] = 0.0
+        return W[top:p]
+    keys = [RANDOM[b] for b in gone] + ["lv"]
+    return {**m, "W": cut(m["W"]), "p": p - top, "blocks": {b: (v[0] - top, *v[1:]) for b, v in m["blocks"].items() if b not in (*gone, "level")},
+            "idx": {k: v for k, v in m["idx"].items() if k not in gone}, "lam": {k: v for k, v in m["lam"].items() if k not in keys},
+            "start": {"W": m["W"], "blocks": m["blocks"]},      # the whole fit, for the next one to start from
+            "swings": gone,
+            **({"sd": m["sd"][top:p]} if "sd" in m else {}), **({"given": cut(m["given"])} if m.get("given") is not None else {})}
 
 
 # %% fitter with random-walk blocks
@@ -393,14 +503,23 @@ class RWFitter(Fitter):
 
     def __init__(self, X, y, w, D, lam):
         super().__init__(X, y, w, D, lam)
+        self.swing = np.ones(self.p)
         for name, (o, labels, k) in D.blocks.items():   # a block's own ridge, "ridge_<block>", in place of the one its key gives
             if "ridge_" + name in lam:
                 self.pen[o:o + len(labels)] *= lam["ridge_" + name] / lam[k]
-            if "wkt_" + name in lam:   # that ridge times this on the two dismissal classes, in place of bat_wkt_mult
-                self.pen[o:o + len(labels), DISMISSED] = lam.get("ridge_" + name, lam[k]) * lam["wkt_" + name]
+            for pre, cl in OF.items():   # in place of bat_wkt_mult
+                if pre + name in lam:
+                    self.pen[o:o + len(labels), cl] = lam.get("ridge_" + name, lam[k]) * lam[pre + name]
+            if name in RANDOM:   # an old match counts for less, and so does what holds its swing near zero
+                c = X[:, o:o + len(labels)].T
+                self.swing[o:o + len(labels)] = np.asarray(c @ w).ravel() / np.maximum(c.getnnz(1), 1)
+        self.pen *= self.swing[:, None]
         prev, cur, key, blk = rw_walk(D.blocks)
         self.pen[cur] = 0.0
-        self.rw_l = np.array([lam[RW_LAM[b]] if b in RW_LAM else lam.get("rw_gs", lam["rw"]) for b in blk])[:, None]
+        self.rw_l = np.array([lam.get("walk_" + b, lam[RW_LAM[b]] if b in RW_LAM else lam.get("rw_gs", lam["rw"])) for b in blk], float)
+        self.rw_l = np.repeat(self.rw_l[:, None], KM, 1)
+        for pre, cl in OF.items():
+            self.rw_l[:, cl] *= np.array([lam.get(pre + "walk_" + b, 1.0) for b in blk])[:, None]
         self.rw_idx = (prev, cur)
         # Huber walk: quadratic for steps up to the knee, linear beyond, so a few seasons can jump. None = all quadratic
         hub = np.array([float(lam[HUBER[b]]) if b in HUBER and HUBER[b] in lam else np.inf for b in blk])[:, None]
@@ -444,10 +563,25 @@ class RWFitter(Fitter):
 # %% fit helpers
 
 
+def make_fitter(X, y, w, D, lam):
+    """The fitter the settings call for: ridges, or with lam["priors"] (the name of a file in static/) the covariances that
+    models/intl/priors.py sized."""
+    if not lam.get("priors"):
+        return RWFitter(X, y, w, D, lam)
+    from models.intl.priors import PriorFitter, load_sizes
+    return PriorFitter(X, y, w, D, lam, load_sizes(lam["priors"]))
+
+
 def load(key):
     fmt = FORMATS[key]
     f = pd.read_parquet(fmt.proc / "frame.parquet")
     return f[~f["reduced"]].reset_index(drop=True)
+
+
+def known_at(f, fmt, lam, date=None):
+    """The deliveries as a fit or a forecast on `date` (default: now) sees them: each man with the record he had outside the format
+    by then, on every ball he played. The fit learns what such a record is worth, and his own deliveries move him from there."""
+    return records.frozen(f, records.load(fmt.proc), fmt.key, date) if "dom" in lam else f
 
 
 def fit_model(f, fmt, lam, half_life, ref_date, idx=None, maxiter=500, tol=1e-7, W0=None, verbose=False):
@@ -456,7 +590,7 @@ def fit_model(f, fmt, lam, half_life, ref_date, idx=None, maxiter=500, tol=1e-7,
     keep = w > 0.01
     fk = f[keep].reset_index(drop=True)
     D, X = build_design(fk, idx, fmt, lam)
-    fitr = RWFitter(X, fk["y"].to_numpy(), w[keep], D, lam)
+    fitr = make_fitter(X, fk["y"].to_numpy(), w[keep], D, lam)
     t = time.time()
     if W0 is not None and W0.shape != (D.p, KM):
         W0 = None

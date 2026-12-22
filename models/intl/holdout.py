@@ -13,7 +13,7 @@ import pandas as pd
 
 from models.intl.config import FORMATS
 from models.intl.final_fit import hyper
-from models.intl.fit import build_design, fit_model, indices, load, map_env, predict_eta
+from models.intl.fit import build_design, fit_model, indices, known_at, load, map_env, predict_eta
 
 
 def main(key):
@@ -28,8 +28,8 @@ def main(key):
         lo, hi = pd.Timestamp(lo), pd.Timestamp(hi)
         tr = f["date"] < lo
         te = (f["date"] >= lo) & (f["date"] < hi)
-        train = f[tr].reset_index(drop=True)
-        test = map_env(train, f[te].reset_index(drop=True))
+        train = known_at(f[tr].reset_index(drop=True), fmt, lam, lo)
+        test = known_at(map_env(train, f[te].reset_index(drop=True)), fmt, lam, lo)
         w0 = W0[f"W{k}"] if W0 is not None and f"W{k}" in W0 else None
         fitr, D, idx_k = fit_model(train, fmt, lam, H, train["date"].max(), idx=idx, maxiter=600, tol=1e-9, W0=w0, verbose=True)
         _, Xt = build_design(test, idx_k, fmt, lam)   # idx_k: idx plus the fit's recent window, if any

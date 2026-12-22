@@ -260,7 +260,6 @@ def facts(cricinfo):
 
 # %% lineups from the announced squad
 
-ESPN_BAT = {"OBT": "open", "TBT": "top", "BT": "top", "MBT": "middle", "WBT": "middle", "AR": "lower", "BLA": "lower", "BL": "tail"}
 ESPN_SLOT = {"OBT": 0, "TBT": 2, "BT": 3, "MBT": 4, "WBT": 5, "AR": 6, "BLA": 7, "BL": 9}
 BAT_POS, BOWL_POS = {"OBT", "TBT", "BT", "MBT", "WBT", "AR"}, {"BL", "BLA", "AR"}
 FRONT_BOWL = {"pace_front", "pace_reg", "spin_front", "spin_reg"}
@@ -385,7 +384,7 @@ def assemble(fmt, team, base, picks, players, rated):
         if not brole:
             g = x["group"] or ("pace" if v["kind"] == "bat" else v["kind"])
             brole = "pace_part" if v["kind"] == "bat" else f"{g}_front" if x["pos"] == "BL" else f"{g}_reg"
-        r = {"bat": (p.get("bat") or {}).get("role") or ESPN_BAT.get(x["pos"]) or BAT_SLOT_ROLE[min(order.index(x["id"]), 10)],
+        r = {"bat": (p.get("bat") or {}).get("role") or BAT_SLOT_ROLE[min(order.index(x["id"]), 10)],
              "bowl": brole}
         if p.get("bat_hand") in ("L", "R"):
             r["hand"] = p["bat_hand"]

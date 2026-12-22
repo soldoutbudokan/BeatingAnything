@@ -184,7 +184,7 @@ class PlayerPages(unittest.TestCase):
              "squad": [{"id": f"p{i}", "usage": [0.3] * 3} for i in (7, 8, 9)]}
         rated = {"bat": {f"p{i}" for i in range(10)}, "bowl": {f"p{i}" for i in range(10)}}
         lu = schedule.lineup(TEST, t, "2026-12-26", xi, ids, None, {}, rated, lambda c: {"hand": "L", "group": "spin", "sub": "SLA"})
-        self.assertEqual(lu["roles"], {"espn:10": {"bat": "tail", "bowl": "spin_front", "hand": "L", "sub": "SLA"}})
+        self.assertEqual(lu["roles"], {"espn:10": {"bat": "eleven", "bowl": "spin_front", "hand": "L", "sub": "SLA"}})
         self.assertIn("espn:10", {e["id"] for e in lu["plan"]})
         lu = schedule.lineup(TEST, t, "2026-12-26", xi, ids, None, {}, rated)      # nobody to ask: a seamer, as before
         self.assertEqual(lu["roles"]["espn:10"]["bowl"], "pace_front")

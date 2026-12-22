@@ -10,7 +10,7 @@ CK.isNum = isNum;
 CK.PH = isTest ? ['nb', 'mid', 'old'] : ['pp', 'mid', 'death'];
 CK.PH_LABEL = isTest ? ['New ball', 'Middle', 'Old ball'] : ['Powerplay', 'Middle', 'Death'];
 CK.PH_HINT = isTest ? ['Overs 1–20 of each ball', 'Overs 21–55 of each ball', 'Overs 56–80 of each ball'] : ['Overs 1–10', 'Overs 11–40', 'Overs 41–50'];
-CK.ROLE = { open: 'Opener', top: 'Top order', middle: 'Middle order', lower: 'Lower order', tail: 'Tail' };
+CK.ROLE = { open: 'Opener', top: 'Top order', middle: 'Middle order', lower: 'Lower order', nine: 'Lower order', tail: 'Tail', eleven: 'Tail' };
 CK.BROLE = { pace_part: 'Part-time pace', pace_reg: 'Support pace', pace_front: 'Frontline pace', spin_part: 'Part-time spin', spin_reg: 'Support spin', spin_front: 'Frontline spin' };
 CK.TYPES = [['pace_R', 'Right-arm pace'], ['pace_L', 'Left-arm pace'], ['OB', 'Off-spin'], ['LB', 'Leg-spin'], ['SLA', 'Slow left-arm'], ['SLW', 'Left-arm wrist spin']];
 CK.SIM_WORKERS = 4; CK.SIM_SEED = 7;
@@ -104,7 +104,7 @@ function rolesFor(ids, SP) {
   ids.forEach((id, k) => {
     if (SP.batters[id] && SP.bowlers[id]) return;
     const p = CK.player(id), r = D.roles.get(id) || {};
-    const slot = ['open', 'open', 'top', 'top', 'middle', 'middle', 'middle', 'lower', 'nine', 'tail', 'tail'][Math.min(k, 10)];
+    const slot = ['open', 'open', 'top', 'top', 'middle', 'middle', 'middle', 'lower', 'nine', 'tail', 'eleven'][Math.min(k, 10)];
     out[id] = { bat: r.bat || (p && p.bat && p.bat.role) || slot, bowl: r.bowl || (p && p.bowl && p.bowl.role) || (p && p.bowl_group === 'spin' ? 'spin_part' : 'pace_part'), hand: r.hand || (p && p.bat_hand) || 'R' };
     if (r.sub) out[id].sub = r.sub;   // what he bowls, where the schedule build knew it
     if (r.own) out[id].own = r.own;   // what his age and his records in other cricket are worth

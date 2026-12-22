@@ -10,8 +10,9 @@ import sys
 
 import numpy as np
 
+from models.intl import records
 from models.intl.config import FORMATS, STATIC
-from models.intl.fit import fit_model, load
+from models.intl.fit import fit_model, forecast_part, known_at, load
 
 
 def hyper(fmt):
@@ -32,14 +33,17 @@ def main(key, maxiter=800, tol=1e-9, out_name="model.pkl", before=None):
         idx = indices(f)
         f = f[f["date"] < before].reset_index(drop=True)
     H, lam = hyper(fmt)
+    known = before or (str(records.as_of(records.load(fmt.proc)).date()) if "dom" in lam else None)   # the date of the outside records
+    f = known_at(f, fmt, lam, known)
     ref = f["date"].max()
     fitr, D, idx = fit_model(f, fmt, lam, H, ref, idx=idx, maxiter=maxiter, tol=tol, verbose=True)
     sd = 1.0 / np.sqrt(fitr.hessian_diag())
     out = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=H, lam=lam, ref_date=str(ref.date()),
-               iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt=key)
+               iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt=key, known=known,
+               given=getattr(fitr, "given", None), priors=getattr(fitr, "sizes", None))
     tmp = fmt.proc / (out_name + ".tmp")
     with open(tmp, "wb") as fh:
-        pickle.dump(out, fh)
+        pickle.dump(forecast_part(out), fh)
     os.replace(tmp, fmt.proc / out_name)
     print(f"{key}: final fit H={H} iters={out['iters']} n={out['n']:,} p={D.p:,} -> {out_name}")
 

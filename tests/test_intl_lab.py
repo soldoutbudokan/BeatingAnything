@@ -6,10 +6,12 @@ import pandas as pd
 
 from models.intl import config, prep
 from models.intl.backtest import folds, lab
+from models.intl.backtest.warm import warm_start_from
 from models.intl.config import FORMATS, REGION, ROLES_BAT
 
 try:
-    from models.intl.fit import Design, RWFitter, own_conditions
+    from models.intl.fit import (DISMISSED, EXTRAS, FARM, PAIR, RULES, Design, RWFitter, fit_idx, forecast_part, old_rules, own_conditions,
+                                 pair_group, pair_rows, random_labels)
     from models.intl import ratings
     import scipy.sparse as sp
 except ImportError:   # numba is not in the locked test requirements
@@ -103,6 +105,87 @@ class Penalties(unittest.TestCase):
         self.assertEqual((f1.pen[g, 0], f1.pen[g + 1, 0]), (7.0, 0.0))     # the walk's later years stay off the ridge
 
 
+    def test_dismissals_and_extras_can_have_ridges_of_their_own(self):
+        D, f = self.fitter(ridge_bat_age=50.0, wkt_bat_age=0.5, ext_bat_age=4.0, walk_cs=100.0, wkt_walk_cs=3.0, bat_wkt_mult=1.0)
+        o = D.blocks["bat_age"][0]
+        runs = [k for k in range(config.K - 1) if k not in DISMISSED + EXTRAS]
+        self.assertEqual([set(f.pen[o, c]) for c in (DISMISSED, EXTRAS, runs)], [{25.0}, {200.0}, {50.0}])
+        walk = f.rw_l[f.rw_idx[1] == D.blocks["cs"][0] + 1][0]
+        self.assertEqual([set(walk[c]) for c in (DISMISSED, EXTRAS, runs)], [{300.0}, {100.0}, {100.0}])
+        self.assertEqual(set(f.rw_l[f.rw_idx[1] == D.blocks["gs"][0] + 1][0]), {3000.0})   # the other walk keeps the shared step
+
+    def test_a_swing_from_an_old_match_is_held_down_as_its_balls_are(self):
+        D = Design()
+        D.add("io", ["a"], "l0")
+        D.add("re_match", ["new", "old"], "rm")
+        D.add("cs", ["A|1"], "cs")
+        X = sp.csr_matrix(np.array([[1, 1, 0, 1], [1, 1, 0, 1], [1, 0, 1, 1], [1, 0, 1, 1]], np.float32))
+        lam = dict(l0=1.0, cs=1.0, rw=1.0, rm=40.0, wkt_re_match=0.5)
+        f = RWFitter(X, np.zeros(4, int), np.array([1.0, 1.0, 0.25, 0.25]), D, lam)
+        k = DISMISSED[0]
+        self.assertEqual([f.pen[1, 5], f.pen[2, 5], f.pen[1, k], f.pen[2, k], f.pen[0, 0]], [40.0, 10.0, 20.0, 5.0, 1.0])
+
+
+@unittest.skipIf(RWFitter is None, "numba / scipy not installed")
+class Swings(unittest.TestCase):
+    """Terms a match, a side's batting in it, or an innings has to itself (fit.RANDOM)."""
+
+    def rows(self):
+        return pd.DataFrame({"match_id": [1, 1, 1, 1, 2], "bat_team": ["X", "Y", "X", "Y", "X"], "inn": [1, 2, 3, 4, 1],
+                             "batter": ["a", "b", "a", "b", "a"], "bowler": ["d", "c", "d", "c", "d"]})
+
+    def test_a_side_keeps_its_swing_over_both_its_innings(self):
+        f = self.rows()
+        self.assertEqual([random_labels(f, b).nunique() for b in ("re_match", "re_side", "re_inn")], [2, 3, 5])
+        side = random_labels(f, "re_side").tolist()
+        self.assertTrue(side[0] == side[2] and side[1] == side[3] and len({side[0], side[1], side[4]}) == 3)
+
+    def test_a_mans_swing_lasts_one_innings(self):
+        f = pd.concat([self.rows(), self.rows().assign(batter="z")], ignore_index=True)
+        self.assertEqual([random_labels(f, b).nunique() for b in ("re_bat", "re_bowl")], [10, 5])
+
+    def test_only_the_swings_asked_for_get_labels(self):
+        f = self.rows()
+        idx = fit_idx(f, dict(rm=40.0, ri=15.0), "2020-01-01", idx={"bat": []})
+        self.assertEqual((sorted(idx), len(idx["re_match"]), len(idx["re_inn"])), (["bat", "re_inn", "re_match"], 2, 5))
+        self.assertEqual(fit_idx(f, dict(bat=1.0), "2020-01-01", idx={"bat": []}), {"bat": []})
+
+    def test_a_forecast_carries_no_swings(self):
+        W = np.arange(12.0).reshape(6, 2)
+        m = dict(W=W, sd=W, p=6, lam=dict(bat=1.0, rm=2.0, rbat=3.0), idx=dict(bat=["a", "b"], re_match=["1"], re_bat=["1|1|a"] * 3),
+                 blocks=dict(bat=(0, ["a", "b"], "bat"), re_match=(2, ["1"], "rm"), re_bat=(3, ["1|1|a"] * 3, "rbat")), ref_date="2020-01-01")
+        g = forecast_part(m)
+        self.assertEqual((g["p"], list(g["blocks"]), g["lam"], list(g["idx"]), g["ref_date"]), (2, ["bat"], dict(bat=1.0), ["bat"], "2020-01-01"))
+        np.testing.assert_array_equal(g["W"], W[:2])
+        self.assertEqual(len(m["W"]), 6)                     # the fit itself is left as it was
+        self.assertIs(forecast_part(g), g)
+
+    def test_the_overall_level_goes_into_the_block_of_overs(self):
+        W = np.arange(12.0).reshape(6, 2)
+        m = dict(W=W, p=6, lam=dict(l0=1.0, lv=1e-4, ri=2.0), idx=dict(re_inn=["1"]), sd=W,
+                 blocks=dict(level=(0, ["all"], "lv"), io=(1, ["o1", "o2"], "l0"), bat=(3, ["a", "b"], "bat"), re_inn=(5, ["1"], "ri")))
+        g = forecast_part(m)
+        np.testing.assert_array_equal(g["W"], [W[1] + W[0], W[2] + W[0], W[3], W[4]])
+        self.assertEqual({b: v[0] for b, v in g["blocks"].items()}, dict(io=0, bat=2))
+        self.assertEqual((g["lam"], g["p"], len(g["sd"])), (dict(l0=1.0), 4, 4))
+        D = Design()                                       # the next fit starts from the whole of this one, swings and all
+        for name, (_, labels, key) in m["blocks"].items():
+            D.add(name, labels[::-1], key)
+        W0, n = warm_start_from(g, D)
+        self.assertEqual(n, 6)
+        np.testing.assert_array_equal(W0, W[[0, 2, 1, 4, 3, 5]])
+
+    def test_wickets_down_go_into_the_rows_the_simulator_reads(self):
+        W = np.arange(28.0).reshape(14, 2)
+        m = dict(W=W, given=W * 2, p=14, lam=dict(l0=1.0, wk=9.0), idx={}, sd=W,
+                 blocks=dict(ipw=(0, [f"i{i}_w{w}" for i in (1, 2, 3) for w in range(3)], "l0"), wk=(9, ["w0", "w1", "w2"], "wk"), bat=(12, ["a", "b"], "bat")))
+        g = forecast_part(m)
+        np.testing.assert_array_equal(g["W"][:9], W[:9] + np.tile(W[9:12], (3, 1)))
+        np.testing.assert_array_equal(g["W"][9:], np.concatenate([np.zeros((3, 2)), W[12:]]))      # taken out where it was
+        np.testing.assert_array_equal(g["given"], 2 * g["W"])
+        np.testing.assert_array_equal(forecast_part(g)["W"], g["W"])                             # and not added twice
+
+
 @unittest.skipIf(RWFitter is None, "numba / scipy not installed")
 class NewTerms(unittest.TestCase):
     def test_own_conditions(self):
@@ -111,6 +194,25 @@ class NewTerms(unittest.TestCase):
         self.assertEqual(at("Pakistan"), [1, 0, 1, 0, 0])
         self.assertEqual(at("Australia"), [0, 1, 0, 1, 1])
         self.assertEqual({t for t, r in REGION.items() if r == "asia"} & {"India", "England"}, {"India"})
+
+    def test_who_is_in_with_whom(self):
+        """The better man with a ten or an eleven looks for the strike; one of two alike does not; two recognised men have no rows."""
+        i = ROLES_BAT.index
+        rows = lambda a, b, had: tuple(int(x) for x in pair_rows(pair_group([i(a)]), pair_group([i(b)]), np.array([had])))
+        self.assertEqual(pair_group([i(r) for r in ("open", "top", "middle", "lower", "nine", "tail", "eleven")]).tolist(), [0, 0, 0, 1, 2, 3, 4])
+        self.assertEqual(rows("open", "middle", 3), (-1, -1))
+        pair, farm = rows("lower", "eleven", 5)
+        self.assertEqual((pair, FARM[farm // 6], farm % 6), (1 * len(PAIR) + 4, "better_with_ten", 5))
+        self.assertEqual([FARM[rows(a, b, 0)[1] // 6] for a, b in (("top", "nine"), ("eleven", "top"), ("nine", "top"))],
+                         ["better_with_eight", "ten_with_better", "eight_with_better"])
+        self.assertEqual(rows("nine", "nine", 2), (2 * len(PAIR) + 2, -1))
+
+    def test_field_restrictions_of_earlier_years(self):
+        f = pd.DataFrame([("2004-01-01", 12, 0, "first15"), ("2004-01-01", 20, 0, "middle_five_out"), ("2006-01-01", 12, 3, "fielding_pp"),
+                          ("2010-01-01", 44, 2, "batting_pp"), ("2010-01-01", 45, 0, None), ("2014-01-01", 37, 2, "batting_pp_four_out"),
+                          ("2014-01-01", 30, 0, None), ("2014-01-01", 45, 0, "death_four_out"), ("2020-01-01", 12, 1, None), ("2004-01-01", 5, 0, None)],
+                         columns=["date", "over", "pp_type", "is"])
+        self.assertEqual([RULES[k] if k >= 0 else None for k in old_rules(f)], f["is"].tolist())
 
     def test_experience_is_shared_and_a_roles_own(self):
         from types import SimpleNamespace

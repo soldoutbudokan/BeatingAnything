@@ -75,7 +75,7 @@ class ScheduleMapping(unittest.TestCase):
         lu = lineup(fmt, team, "2026-01-09", ann, ids)
         self.assertEqual(lu["source"], "announced XI")
         self.assertEqual(lu["order"][10], "espn:110")
-        self.assertEqual(lu["roles"]["espn:110"], {"bat": "tail", "bowl": "pace_front"})
+        self.assertEqual(lu["roles"]["espn:110"], {"bat": "eleven", "bowl": "pace_front"})
         self.assertIn("espn:110", [p["id"] for p in lu["plan"]])
 
     def test_declaration_features_match_the_engine_layout(self):

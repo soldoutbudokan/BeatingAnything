@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.request
 
+from models.intl import records
 from models.intl.config import FORMATS, META_RDA, PEOPLE
 
 META_URL = "https://raw.githubusercontent.com/robjhyndman/cricketdata/master/data/player_meta.rda"
@@ -40,8 +41,9 @@ def step(name, outputs, fn, force=False, inputs=()):
 def main(argv):
     keys = [a for a in argv if a in FORMATS] or ["odi", "test"]
     force, args = "--force" in argv, set(argv)
-    if "--skip-download" not in args:
-        urls = {PEOPLE: "https://cricsheet.org/register/people.csv", META_RDA: META_URL}
+    if "--skip-download" not in args:   # records.ZIP: every men's match on Cricsheet, domestic cricket and T20s included (130 MB)
+        urls = {PEOPLE: "https://cricsheet.org/register/people.csv", META_RDA: META_URL,
+                records.ZIP: f"https://cricsheet.org/downloads/{records.ZIP.name}"}
         urls.update({FORMATS[k].zip: f"https://cricsheet.org/downloads/{FORMATS[k].zip_name}" for k in ("odi", "test")})
         for path, url in urls.items():
             if force or not path.exists():
@@ -49,6 +51,9 @@ def main(argv):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 urllib.request.urlretrieve(url, path)
     from models.intl import diagnostics, elo_blend, export, final_fit, holdout, ingest, meta, method, prep, ratings, schedule, tune
+    known = FORMATS["test"].proc.parent / records.NAME
+    if records.ZIP.exists():   # what every man has done outside the format; without the archive the fits go on without it
+        step("records outside the format", [known], lambda: records.build(known), force, [records.ZIP])
     # both formats are ingested first: each one's priors read the other's record
     for k in ("odi", "test"):
         fmt = FORMATS[k]

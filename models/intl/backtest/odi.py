@@ -99,8 +99,8 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
     """Fit the ODI model on deliveries before the fold's cut-off, then build its ratings and simulator parameters.
     warm: "prev" (this variant's fit of the fold before, if there is one), None, or "variant:fold"."""
     from models.intl.backtest.fitting import run_fit
-    from models.intl.backtest.warm import warm_start
-    from models.intl.fit import RWFitter, build_design, fit_idx, load, weights
+    from models.intl.backtest.warm import warm_start_from
+    from models.intl.fit import build_design, fit_idx, forecast_part, known_at, load, make_fitter, weights
     out = link_data(variant, fold, base)
     meta_p = out / "meta.json"
     if meta_p.exists() and (out / "sim_params.json").exists() and not force:
@@ -113,14 +113,15 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
         fmt = fm["odi"]
         f = load("odi")
         assert f["date"].max() < folds.cut_of(fold), "fold data reaches past the cut-off"
-        ref = f["date"].max()
         lam = dict(LAM)
+        f = known_at(f, fmt, lam, folds.cut_of(fold))
+        ref = f["date"].max()
         idx = fit_idx(f, lam, ref)
         w = weights(f["date"], ref, HALF_LIFE)
         keep = w > 0.01
         fk = f[keep].reset_index(drop=True)
         D, X = build_design(fk, idx, fmt, lam)
-        fitr = RWFitter(X, fk["y"].to_numpy(), w[keep], D, lam)
+        fitr = make_fitter(X, fk["y"].to_numpy(), w[keep], D, lam)
         print(f"[{variant}/{fold}] design n={fitr.n:,} p={D.p:,} H={HALF_LIFE}", flush=True)
         W0, src, n_mapped = None, None, 0
         if warm == "prev":
@@ -129,17 +130,17 @@ def fit_fold(fold, variant=VARIANT, warm="prev", maxiter=600, tol=1e-9, base=Non
         if warm:
             wv, wf = warm.split(":")
             with open(folds.fold_dir(wv, wf, base) / "model.pkl", "rb") as fh:
-                prev = pickle.load(fh)
-            W0, n_mapped = warm_start(prev["W"], prev["blocks"], D.blocks, D.p)
+                W0, n_mapped = warm_start_from(pickle.load(fh), D)
             src = warm
         hist, secs = run_fit(fitr, W0, maxiter, tol)
         sd = 1.0 / np.sqrt(fitr.hessian_diag())
-        m = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=HALF_LIFE, lam=lam, ref_date=str(ref.date()),
+        m = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=HALF_LIFE, lam=lam, ref_date=str(ref.date()), known=str(folds.cut_of(fold).date()),
                  iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt="odi", secs=secs,
+                 given=getattr(fitr, "given", None), priors=getattr(fitr, "sizes", None),
                  warm_from=src, n_warm=n_mapped, history=hist)
         tmp = out / "model.pkl.tmp"
         with open(tmp, "wb") as fh:
-            pickle.dump(m, fh)
+            pickle.dump(forecast_part(m), fh)
         tmp.replace(out / "model.pkl")
         print(f"[{variant}/{fold}] fit iters={m['iters']} loss={m['loss']:.1f} {secs:.0f}s warm={src} ({n_mapped:,}/{D.p:,} columns)",
               flush=True)

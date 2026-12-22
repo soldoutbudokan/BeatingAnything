@@ -234,6 +234,24 @@ def bat_roles(b):
     return {"bat_pos_mean": pos, "role_bat_row": bat_role(pos)}
 
 
+def crease(b):
+    """What a delivery needs to know of the two men in and of the last wicket (roles must be set): the partner's role, the deliveries
+    since a wicket last fell in the innings (-1 up to the first), and the legal balls the over has had. A partner who never faced a
+    ball in the innings is placed by where he came in: next in after the wickets down."""
+    inn = b["match_id"].astype(str) + "|" + b["inn"].astype(str)
+    i = pd.factorize(inn)[0]
+    role = b.assign(i=i, who=b["batter"].astype(str)).drop_duplicates(["i", "who"]).set_index(["i", "who"])["role_bat_row"]
+    ns = role.reindex(pd.MultiIndex.from_arrays([i, b["non_striker"].astype(str)])).to_numpy(float)
+    ns = np.where(np.isnan(ns), bat_role(b["wkts_before"].to_numpy() + 2), ns).astype(np.int8)
+    n = np.arange(len(b))
+    fell = pd.Series(np.where(b["cls"].astype(str).isin(["wicket", "runout"]), n, np.nan)).groupby(i).ffill().groupby(i).shift().to_numpy()
+    legal = b["legal"].to_numpy().astype(int)
+    over = pd.factorize(pd.Series(i).astype(str) + "|" + pd.Series(b["over"].to_numpy()).astype(str))[0]
+    had = pd.Series(legal).groupby(over).cumsum().to_numpy() - legal
+    return {"role_ns_row": ns, "since_w": np.where(np.isnan(fell), -1, n - np.nan_to_num(fell) - 1).astype(np.int16),
+            "over_had": np.minimum(had, 5).astype(np.int8)}
+
+
 def bowl_roles(b, cuts):
     """Each delivery's bowler's overs a match over his last ROLE_INNINGS matches before this one, and the role they make: pace or
     spin x part-time, regular, front-line (cuts: overs a match). A man who has not bowled before is placed by where he bats in
@@ -304,6 +322,29 @@ def time_left(b, m, avail_q):
             "rr4_b": np.where(b["inn"] == 4, bucket(rr.to_numpy(), RR4_EDGES) * 4 + bucket(rem.to_numpy(), REM4_EDGES), -1).astype(np.int8)}
 
 
+def match_state(b, key):
+    """The buckets the model reads a delivery's match state in, from the counts before it (over, wickets, balls faced, score, target,
+    lead). models/intl/parity.py runs the simulator's deliveries through the same lines."""
+    fmt = FORMATS[key]
+    down, inn = b["wkts_before"].to_numpy(), b["inn"].to_numpy()
+    s = {"phase": fmt.phase_of_over(b["over"].to_numpy()), "ovb": fmt.over_bucket(np.minimum(b["over"].to_numpy(), 10**6)),
+         "wk_b": np.minimum(down, 9).astype(np.int8), "bf_b": bucket(b["bf_before"].to_numpy(), fmt.bf_edges).astype(np.int8)}
+    need = b["target"] - b["score_before"]
+    if key == "odi":
+        rrr = need * 6.0 / (fmt.max_overs * 6 - b["legal_before"]).clip(lower=1)
+        return {**s, "rrr": rrr.astype("float32"),
+                "rrr_b": np.where(inn == 2, bucket(rrr.fillna(5.0).to_numpy(), RRR_EDGES), -1).astype(np.int8),
+                "wih_b": np.select([down >= 7, down >= 4], [0, 1], 2).astype(np.int8)}      # wickets in hand 1-3, 4-6, 7-10
+    lead = b["lead_before"].to_numpy()
+    return {**s, "mo_b": bucket((b["m_legal_before"] / 6.0).to_numpy(), MO_EDGES).astype(np.int8),
+            "wkg": np.select([down <= 3, down <= 6], [0, 1], 2).astype(np.int8),
+            # the batting side's position: runs on the board, then the lead, then the runs still needed
+            "pos12_b": np.select([inn == 1, inn == 2], [bucket(lead, SCORE1_EDGES), 5 + bucket(lead, LEAD2_EDGES)], -1).astype(np.int8),
+            "lead3_b": np.where(inn == 3, bucket(lead, LEAD3_EDGES), -1).astype(np.int8),
+            "need4_b": np.where(inn == 4, bucket(need.fillna(0).to_numpy(), NEED4_EDGES), -1).astype(np.int8),
+            "spell_b": bucket((b["bowl_legal_before"] // 6).to_numpy(), SPELL_EDGES).astype(np.int8)}
+
+
 # %% build
 
 
@@ -318,10 +359,6 @@ def build(key):
     b["cls"] = b["cls"].astype(str)
     b["y"] = b["cls"].map({c: i for i, c in enumerate(CLASSES)}).astype(np.int8)
     b["legal"] = ~b["cls"].isin(["wide", "noball"])
-    b["phase"] = fmt.phase_of_over(b["over"].to_numpy())
-    b["ovb"] = fmt.over_bucket(np.minimum(b["over"].to_numpy(), 10**6))
-    b["wk_b"] = np.minimum(b["wkts_before"], 9).astype(np.int8)
-    b["bf_b"] = bucket(b["bf_before"].to_numpy(), fmt.bf_edges).astype(np.int8)
     b["country"] = b["country"].astype(str)
     b["bat_home"] = (b["bat_team"].astype(str) == b["country"]).to_numpy()
     b["bowl_home"] = (b["bowl_team"].astype(str) == b["country"]).to_numpy()
@@ -331,30 +368,10 @@ def build(key):
     b["night"] = b["match_id"].astype(str).isin(night_matches(m)).to_numpy()
     for c, v in before_record(b).items():
         b[c] = v
-    # ---- format-specific match state
-    if key == "odi":
-        left = (fmt.max_overs * 6 - b["legal_before"]).clip(lower=1)
-        rrr = (b["target"] - b["score_before"]) * 6.0 / left
-        b["rrr"] = rrr.astype("float32")
-        b["rrr_b"] = np.where(b["inn"] == 2, bucket(rrr.fillna(5.0).to_numpy(), RRR_EDGES), -1).astype(np.int8)
-        b["wih_b"] = np.select([b["wkts_before"] >= 7, b["wkts_before"] >= 4], [0, 1], 2).astype(np.int8)  # wickets in hand 1-3, 4-6, 7-10
-        b["free_hit"] = free_hits(b)
-        avail_q = None
-    else:
-        avail_q = overs_available(m)
-        b["mo_b"] = bucket((b["m_legal_before"] / 6.0).to_numpy(), MO_EDGES).astype(np.int8)
-        for c, v in time_left(b, m, avail_q).items():
-            b[c] = v
-        wkg = np.select([b["wkts_before"] <= 3, b["wkts_before"] <= 6], [0, 1], 2)
-        b["wkg"] = wkg.astype(np.int8)
-        b["lead3_b"] = np.where(b["inn"] == 3, bucket(b["lead_before"].to_numpy(), LEAD3_EDGES), -1).astype(np.int8)
-        # first two innings: the batting side's position (runs on the board, then the lead)
-        b["pos12_b"] = np.select([b["inn"] == 1, b["inn"] == 2],
-                                 [bucket(b["lead_before"].to_numpy(), SCORE1_EDGES),
-                                  5 + bucket(b["lead_before"].to_numpy(), LEAD2_EDGES)], -1).astype(np.int8)
-        need = b["target"] - b["score_before"]
-        b["need4_b"] = np.where(b["inn"] == 4, bucket(need.fillna(0).to_numpy(), NEED4_EDGES), -1).astype(np.int8)
-        b["spell_b"] = bucket((b["bowl_legal_before"] // 6).to_numpy(), SPELL_EDGES).astype(np.int8)
+    # ---- match state
+    avail_q = overs_available(m) if key == "test" else None
+    for c, v in {**match_state(b, key), **(time_left(b, m, avail_q) if key == "test" else {"free_hit": free_hits(b)})}.items():
+        b[c] = v
     # ---- styles
     st, acc = load_styles(b)
     b["bat_hand"] = b["batter"].map(st["bat_hand"]).fillna("U")
@@ -368,6 +385,8 @@ def build(key):
     cum_w = lg.groupby(b["bowler"]).cumsum() - lg
     b["exp_bowl_row"] = bucket(cum_w.to_numpy(), fmt.exp_edges).astype(np.int8)
     for c, v in {**bat_roles(b), **bowl_roles(b, fmt.role_overs)}.items():
+        b[c] = v
+    for c, v in crease(b).items():
         b[c] = v
     for who, col in (("batter", "age_bat_b"), ("bowler", "age_bowl_b")):
         age = (b["date"] - b[who].map(st["dob"])).dt.days / 365.25
@@ -387,7 +406,7 @@ def build(key):
             "legal_before", "m_legal_before", "wk_b", "wkts_before", "bf_b", "bf_before", "batter", "non_striker", "bowler",
             "bat_team", "bowl_team", "bat_home", "bowl_home", "night", "bat_hand", "bowl_subtype", "bowl_spin", "y", "cls", "legal",
             "runs_bat", "runs_extras", "runs_total", "wides", "noballs", "byes", "wicket_kind", "player_out",
-            "score_before", "target", "lead_before", "bat_pos", "bat_pos_mean", "bowl_opm", "role_bat_row", "role_bowl_row",
+            "score_before", "target", "lead_before", "since_w", "over_had", "bat_pos", "bat_pos_mean", "bowl_opm", "role_bat_row", "role_ns_row", "role_bowl_row",
             "exp_bat_row", "exp_bowl_row", "old_bat", "old_bowl", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
             "bowl_legal_before", "pp_type", "reduced", "winner", "result", "brun_before"]
     keep += ["rrr", "rrr_b", "wih_b", "free_hit"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b"]

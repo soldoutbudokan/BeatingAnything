@@ -1,0 +1,264 @@
+"""The ball model's priors (models/intl/priors.py): the fitter, its curvature, and the sizing against exact algebra and known answers."""
+import unittest
+
+import numpy as np
+
+try:
+    import numba
+    import scipy.sparse as sp
+    from models.intl import priors
+    from models.intl.fit import Design, RWFitter
+except ImportError:   # numba is not in the locked test requirements
+    priors = None
+
+LAM = dict(l0=1.0, cs=3.0, rw=20.0, bat=10.0, ri=15.0, bat_wkt_mult=1.0)
+RATES = np.array([.02, .01, .015, .02, .004, .70, .15, .03, .008, .06, .01])     # wide ... six, a dot ball sixth
+
+
+# %% made-up deliveries
+def design(**labels):
+    D = Design()
+    for name, (n, key) in labels.items():
+        D.add(name, n if isinstance(n, list) else [str(i) for i in range(n)], key)
+    return D
+
+
+def matrix(D, cols):
+    n = len(cols[0])
+    j = np.concatenate([c + o for c, (o, _, _) in zip(cols, D.blocks.values())])
+    return sp.csr_matrix((np.ones(n * len(cols), np.float32), (np.tile(np.arange(n), len(cols)), j)), shape=(n, D.p))
+
+
+def draw(X, W, rng):
+    e = X @ W
+    q = np.exp(np.column_stack([e, np.zeros(len(e))]))
+    q = (q / q.sum(1, keepdims=True)).cumsum(1)
+    return np.array(priors.FREE + [priors.REF])[(q > rng.random((len(e), 1))).argmax(1)]
+
+
+@unittest.skipIf(priors is None, "numba / scipy not installed")
+class OneThread(unittest.TestCase):
+    """Problems this small spend their time handing work to threads."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.threads = numba.get_num_threads()
+        numba.set_num_threads(1)
+
+    @classmethod
+    def tearDownClass(cls):
+        numba.set_num_threads(cls.threads)
+
+
+# %% exact algebra
+class Small(OneThread):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        K, rng, n = priors.KM, np.random.default_rng(1), 1200
+        D = design(io=(2, "l0"), bat=(6, "bat"), re_inn=(12, "ri"), cs=(["x|1", "x|2", "x|3", "y|1", "y|2"], "cs"))
+        X = matrix(D, [rng.integers(0, 2, n), rng.integers(0, 6, n), np.arange(n) * 12 // n, rng.integers(0, 5, n)])
+        A = rng.normal(size=(K, K))
+        cov = 0.05 * (A @ A.T / K + np.eye(K))
+        cls.y, cls.w = rng.choice(11, n, p=RATES / RATES.sum()), np.repeat(rng.uniform(0.2, 1, 12), n // 12)
+        cls.D, cls.X, cls.cov = D, X, cov
+        cls.f = priors.PriorFitter(X, cls.y, cls.w, D, LAM, {"ridge_bat": cov, "walk_cs": cov / 4, "ridge_re_inn": cov / 2})
+        cls.f.solve(None, 400, 1e-12)
+        cls.C = priors.Curvature(cls.f, cls.f.W)
+        cls.H = np.stack([cls.C.times(e.reshape(D.p, K)).ravel() for e in np.eye(D.p * K)])
+        cls.V = np.linalg.inv(cls.H)
+
+    def block(self, i, j):
+        K = priors.KM
+        return self.V[i * K:(i + 1) * K, j * K:(j + 1) * K]
+
+    def test_without_sizes_it_is_the_ridge_fitter(self):
+        lam = {**LAM, "wkt_bat": 2.0, "ext_re_inn": 4.0, "wkt_walk_cs": 3.0}
+        W = np.random.default_rng(2).normal(size=(self.D.p, priors.KM)) * 0.3
+        a, b = (F(self.X, self.y, self.w, self.D, lam).fg(W.ravel()) for F in (RWFitter, priors.PriorFitter))
+        self.assertAlmostEqual(a[0], b[0], places=6)
+        np.testing.assert_allclose(a[1], b[1], atol=1e-8)
+
+    def test_curvature_is_the_slope_of_the_gradient(self):
+        d = np.random.default_rng(2).normal(size=self.f.W.shape)
+        g0 = self.f.fg(self.f.W.ravel())[1].copy()
+        self.assertLess(np.abs(g0).max(), 1e-3)            # the fit is at its optimum
+        g1 = self.f.fg((self.f.W + 1e-5 * d).ravel())[1]
+        np.testing.assert_allclose((g1 - g0) / 1e-5, self.C.times(d).ravel(), atol=2e-2, rtol=1e-3)
+        np.testing.assert_allclose(self.H, self.H.T, atol=1e-8)
+
+    def test_each_rows_own_curvature(self):
+        B, K = self.f.row_curves(self.f.W), priors.KM
+        for j in (0, 3, 9, 20, 22, 24):
+            np.testing.assert_allclose(B[j], self.H[j * K:(j + 1) * K, j * K:(j + 1) * K], atol=1e-8)
+        np.testing.assert_allclose(self.f.hessian_diag().ravel(), np.diag(self.H), atol=1e-8)
+
+    def test_the_solver_inverts_it_from_any_start(self):
+        B = np.ones(self.f.W.shape)
+        exact = self.V @ B.ravel()
+        for x0 in (None, np.full(B.shape, 0.3)):
+            x, k = self.C.solve(B, x0, tol=1e-8, most=500)
+            np.testing.assert_allclose(x.ravel(), exact, rtol=1e-5, atol=1e-8)
+        self.assertEqual(self.C.solve(B, x, tol=1e-3)[1], 0)       # nothing left to do
+
+    def test_the_gain_is_prior_minus_posterior(self):
+        R, _ = priors.gains(self.f, self.f.W, 200, 5, {})
+        for q, (r, se) in zip(self.f.parts, R):
+            exact = np.zeros((priors.KM, priors.KM))
+            for k, i in enumerate(q.ix):
+                b = self.block(i, i)
+                if q.prev is not None:
+                    j = q.prev[k]
+                    b = b + self.block(j, j) - self.block(i, j) - self.block(j, i)
+                exact += q.s[k] * (q.cov - q.s[k] * b) / q.s.sum()
+            miss = (r - np.diag(exact) / np.diag(q.cov)) / se
+            self.assertLess(np.abs(miss).max(), 4.0, q.name)
+            self.assertLess(se.max(), 0.08, q.name)
+
+    def test_a_row_alone_in_the_design_is_pinned_down_as_informed_says(self):
+        D = design(io=(1, "l0"), bat=(3, "bat"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(600, int), np.arange(600) % 3, np.zeros(600, int)])
+        f = priors.PriorFitter(X, self.y[:600], np.ones(600), D, {**LAM, "l0": 1e9, "cs": 1e9}, {"ridge_bat": self.cov})
+        f.solve(None, 300, 1e-11)
+        k = next(k for k, q in enumerate(f.parts) if q.name == "ridge_bat")
+        q, R = f.parts[k], priors.gains(f, f.W, 400, 5, {})[0][k]
+        I = priors.informed(q, f.row_curves(f.W, prior=False), R)
+        C = priors.Curvature(f, f.W)
+        e = np.zeros(f.W.shape)
+        e[q.ix[1], 4] = 1.0
+        x, _ = C.solve(e, tol=1e-9, most=400)
+        np.testing.assert_allclose(np.linalg.inv(I[1] + q.prec)[:, 4], x[q.ix[1]], atol=0.004)
+        L, Li = priors.root(q.cov), priors.root(q.cov, -0.5)
+        np.testing.assert_allclose(L @ L, q.cov, atol=1e-10)
+        np.testing.assert_allclose(L @ Li, np.eye(priors.KM), atol=1e-8)
+
+    def test_the_likelihood_of_the_rows_and_its_slope(self):
+        """`fitted` against the normal distribution it stands for, and the sums `resize` steps by against the slope of its likelihood."""
+        rng, K = np.random.default_rng(8), priors.KM
+        A = rng.normal(size=(40, K, 14))
+        I, s = A @ A.transpose(0, 2, 1) * 3, rng.uniform(0.3, 1, 40)
+        x = rng.normal(size=(40, K)) * 0.4
+        B = np.einsum("jab,jb->ja", I, x)
+
+        def exact(C):
+            T = C + np.linalg.inv(I)
+            return -0.5 * float(s @ (np.linalg.slogdet(T)[1] + np.einsum("ja,jab,jb->j", x, np.linalg.inv(T), x)))
+        C2 = self.cov * 0.5 + 0.02 * np.eye(K)
+        self.assertAlmostEqual(priors.fitted(I, B, s, self.cov)[0] - priors.fitted(I, B, s, C2)[0], exact(self.cov) - exact(C2), places=7)
+        ll, S, R, V = priors.fitted(I, B, s, self.cov)
+        P, h = np.linalg.inv(self.cov), 1e-6
+        for a, b in ((0, 0), (3, 5)):
+            E = np.zeros((K, K))
+            E[a, b] = E[b, a] = h
+            slope = (priors.fitted(I, B, s, self.cov + E)[0] - priors.fitted(I, B, s, self.cov - E)[0]) / (2 * h)
+            self.assertAlmostEqual(slope, 0.5 * float(np.trace(P @ (S - R) @ P @ E)) / h, delta=1e-3 * max(1, abs(slope)))
+
+
+# %% known answers
+class Recovery(OneThread):
+    def test_a_shared_scale_and_a_correlation_come_back(self):
+        """250 men whose runs move together, their dismissals apart, over 100 innings whose scoring swings: 25,000 balls."""
+        K, rng, n = priors.KM, np.random.default_rng(4), 25000
+        at = priors.NAMES.index
+        u = np.isin(priors.NAMES, ["r1", "r2", "r3", "r4", "r6"]).astype(float)
+        men = 0.10 * np.outer(u, u) + 0.01 * np.eye(K)
+        inn = 0.05 * np.outer(u, u) + 1e-4 * np.eye(K)
+        D = design(io=(1, "l0"), bat=(250, "bat"), re_inn=(100, "ri"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), rng.integers(0, 250, n), np.arange(n) * 100 // n, np.zeros(n, int)])
+        base = np.log(RATES[priors.FREE] / RATES[priors.REF])
+        W = np.vstack([base[None], rng.multivariate_normal(np.zeros(K), men, 250), rng.multivariate_normal(np.zeros(K), inn, 100), np.zeros((1, K))])
+        y = draw(X, W, rng)
+        lam = {**LAM, "l0": 0.1, "cs": 100.0, "bat": 30.0, "ri": 30.0}
+        moved = []
+        pri, V, T = priors.size(X, y, np.ones(n), D, lam, rounds=6, probes=3, say=lambda s: None, keep=lambda p, T, r: moved.append(T["moved"].max()))
+        got = np.array(pri["ridge_bat"])
+        self.assertAlmostEqual(got[at("r1"), at("r1")], 0.11, delta=0.035)
+        self.assertAlmostEqual(got[at("r1"), at("r4")], 0.10, delta=0.04)
+        self.assertLess(abs(got[at("r1"), at("wicket")]), 0.03)
+        self.assertAlmostEqual(np.array(pri["ridge_re_inn"])[at("r1"), at("r1")], 0.05, delta=0.03)
+        self.assertLess(moved[-1], 0.05)                    # the sizes have settled
+        # what a forecast without a swing says must add up to what happened
+        f = priors.PriorFitter(X, y, np.ones(n), D, lam, pri)
+        f.solve(V)
+        L, shift = f.level(f.W)
+        for name in ("re_inn",):
+            o, labels, _ = D.blocks[name]
+            np.testing.assert_array_equal(L[o:o + len(labels)], f.W[o:o + len(labels)])    # the swings themselves stay in the fit
+            L[o:o + len(labels)] = 0.0
+        want = np.bincount(y, minlength=11)[priors.FREE] / n
+        np.testing.assert_allclose(f.probs(L).mean(0), want, atol=1e-5)
+        self.assertGreater(np.abs(shift).max(), 1e-3)
+
+    def test_a_forecast_without_swings_knows_who_is_still_in(self):
+        """1,500 innings with the same chance of a wicket on every ball of an innings but a good or bad day behind it (sd 0.8): those still
+        in after 20 balls are the men having a good day, so the average chance falls with balls faced. The fit with swings says it does
+        not, which is right for a given man, and the one for a forecast must say how far it falls."""
+        rng, K, at = np.random.default_rng(12), priors.KM, priors.NAMES.index("wicket")
+        base = np.log(RATES[priors.FREE] / RATES[priors.REF])
+        base[at] = np.log(0.05 / RATES[priors.REF])
+        day, rows = rng.normal(0, 0.8, 1500), []
+        for i in range(1500):
+            e = base.copy()
+            e[at] += day[i]
+            q = np.exp(np.append(e, 0.0))
+            y = rng.choice(np.array(priors.FREE + [priors.REF]), 60, p=q / q.sum())
+            n = np.flatnonzero(y == priors.CLASSES.index("wicket"))
+            rows += [(i, b, y[b]) for b in range((n[0] + 1) if len(n) else 60)]
+        inn, ball, y = np.array(rows).T
+        late = np.digitize(ball, [5, 10, 20, 40])
+        D = design(level=(["all"], "lv"), bf=(5, "l0"), cs=(["x|1"], "cs"), re_bat=(1500, "rbat"))
+        X = matrix(D, [np.zeros(len(y), int), late, np.zeros(len(y), int), inn])
+        cov = 0.01 * np.eye(K)
+        cov[at, at] = 0.64
+        f = priors.PriorFitter(X, y, np.ones(len(y)), D, dict(l0=0.5, cs=1e6, rw=1.0, lv=1e-4, rbat=100.0, bat_wkt_mult=1.0), {"ridge_re_bat": cov})
+        f.fit()
+        got = np.bincount(late, y == priors.CLASSES.index("wicket")) / np.bincount(late)
+        self.assertLess(got[4], 0.7 * got[0])                                    # the average chance does fall
+        rate = lambda W: np.bincount(late, f.probs(W)[:, at]) / np.bincount(late)
+        given, V = f.given.copy(), f.W.copy()
+        for W in (given, V):
+            W[f.rows(["re_bat"])] = 0.0
+        np.testing.assert_allclose(rate(V) / got, 1.0, atol=0.03)
+        self.assertGreater(rate(given)[4], 0.8 * rate(given)[0])                 # a given man's does not
+        np.testing.assert_array_equal(f.W[f.rows(["re_bat", "cs"])], f.given[f.rows(["re_bat", "cs"])])
+
+    def test_weights_do_not_change_the_size_of_a_swing(self):
+        """The same 150 innings at full weight and at a third of it: a swing is as large, whatever its match counts for."""
+        rng, n, K = np.random.default_rng(6), 30000, priors.KM
+        at = priors.NAMES.index("r1")
+        D = design(io=(1, "l0"), re_inn=(150, "ri"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), np.arange(n) * 150 // n, np.zeros(n, int)])
+        W = np.vstack([np.log(RATES[priors.FREE] / RATES[priors.REF])[None], rng.normal(0, 0.25, (150, K)), np.zeros((1, K))])
+        y, got = draw(X, W, rng), []
+        for w in (1.0, 0.33):
+            pri, _, _ = priors.size(X, y, np.full(n, w), D, {**LAM, "l0": 0.01}, rounds=5, probes=3, say=lambda s: None)
+            got.append(pri["ridge_re_inn"][at][at])
+        self.assertAlmostEqual(got[0], 0.0625, delta=0.02)
+        self.assertAlmostEqual(got[1] / got[0], 1.0, delta=0.1)
+
+    def test_a_block_the_data_say_little_about_keeps_its_size(self):
+        """300 rows of five balls each, all alike: the likelihood is flat, and the sizes must not run off."""
+        rng, n = np.random.default_rng(5), 1500
+        D = design(io=(1, "l0"), bat=(300, "bat"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), np.arange(n) % 300, np.zeros(n, int)])
+        y = rng.choice(11, n, p=RATES / RATES.sum())
+        pri, _, _ = priors.size(X, y, np.ones(n), D, {**LAM, "bat": 50.0, "l0": 0.01}, rounds=5, probes=3, say=lambda s: None)
+        sd = np.sqrt(np.diag(np.array(pri["ridge_bat"])))
+        self.assertTrue((sd < 0.45).all(), sd)
+
+    def test_a_large_spread_is_found_from_a_small_start(self):
+        """60 grounds whose sixes differ by a factor e^0.6 either way, with a prior that starts at a twentieth of that."""
+        rng, n, K = np.random.default_rng(9), 24000, priors.KM
+        at = priors.NAMES.index("r6")
+        D = design(io=(1, "l0"), bat=(60, "bat"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), rng.integers(0, 60, n), np.zeros(n, int)])
+        W = np.vstack([np.log(RATES[priors.FREE] / RATES[priors.REF])[None], np.zeros((60, K)), np.zeros((1, K))])
+        W[1:61, at] = rng.normal(0, 0.6, 60)
+        pri, _, _ = priors.size(X, draw(X, W, rng), np.ones(n), D, {**LAM, "bat": 1000.0, "l0": 0.01}, rounds=6, probes=3, say=lambda s: None)
+        sd = np.sqrt(np.diag(np.array(pri["ridge_bat"])))
+        self.assertAlmostEqual(sd[at], 0.6, delta=0.2)
+        self.assertLess(sd[priors.NAMES.index("r1")], 0.12)
+
+
+if __name__ == "__main__":
+    unittest.main()
