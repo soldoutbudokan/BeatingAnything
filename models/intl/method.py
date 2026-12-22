@@ -13,6 +13,7 @@ from models.intl.config import FORMATS, ROOT
 from models.intl.final_fit import hyper
 
 ODI_BACKTEST = ROOT / "data" / "backtest" / "odi" / "results.json"
+ODI_SECOND = ROOT / "data" / "backtest" / "odi" / "results_2019_2022.json"
 
 
 def tuning_lines(rows):
@@ -318,7 +319,37 @@ def verdict(r, better="better", worse="worse"):
     return better if r["hi"] < 0 else (worse if r["lo"] > 0 else "not separated: the interval includes zero")
 
 
-def odi_sections(path=ODI_BACKTEST):
+def odi_second(path=ODI_SECOND):
+    """The second walk-forward (models/intl/backtest/odi_early.py) and both runs together, or two empty strings."""
+    if not path.exists():
+        return "", ""
+    R = json.loads(path.read_text())
+    n, L, C = R["matches"], R["loss"]["both"], R["coverage"]["in_90"]
+    D = {k: dict(v["both"], diff=v["both"]["mean"]) for k, v in R["R6"].items()}
+    B = {r["sides"]: r for r in R.get("by_members", [])}
+    rows = "\n".join(f"| {k} | {r['n']} | {r['loss_model']:.3f} | {r['loss_Elo']:.3f} | {r['loss_blend']:.3f} | {r['slope_model']['slope']:.2f} ± {r['slope_model']['se']:.2f} |"
+                     for k, r in B.items())
+    a = R["R3_blend_minus_model_associates"]["new"]
+    sec = f"""
+**A second run, 2019 to 2022.** The same code, refitted at eight earlier cut-offs and scored on {n['new']['odis']} more ODIs. On the
+{n['both']['odis']} ODIs of both runs the log loss is {L['model']:.3f} for the model, {L['Elo']:.3f} for Elo and {L['blend']:.3f} for the even blend. The model minus a
+coin is {ci(D['model minus coin'])}, minus Elo {ci(D['model minus Elo'])}. The simulated 5-95% range held {pct(C['new, base']['mean'])} of the new first
+innings and {pct(C['both, base']['mean'])} of both runs'. With an associate side playing, the blend beat the model by {-a['mean']:.3f} on the new ODIs
+(98.3% interval {-a['hi_wide']:.3f} to {-a['lo_wide']:.3f}), which was declared beforehand; it is used for those matches (section 9).
+
+Decided ODIs of both runs, by who played (a slope of 1 means the chances are as spread as the results warrant):
+
+| sides | ODIs | model | Elo | blend | slope of the model |
+|---|---|---|---|---|---|
+{rows}
+"""
+    w = B.get("two associates")
+    weak = (f"* **Between two associates the model says little about who wins:** log loss {w['loss_model']:.3f} on {w['n']} ODIs, a coin 0.693. Their players\n"
+            f"  have few ODI deliveries, and it reads nothing else on them.\n" if w and w["loss_model"] > 0.66 else "")
+    return sec, weak
+
+
+def odi_sections(path=ODI_BACKTEST, second=None):
     """The ODI page's account of the walk-forward (models/intl/backtest/odi.py report): the section and the first
     known weaknesses, or two empty strings without a results file."""
     if not path.exists():
@@ -366,6 +397,7 @@ matches, 95% interval; negative would favour the forecaster:
     shocks = (f"* Match and innings shocks sized on held-out innings, tried in place of the fitted ones, put {pct(sh['totals']['in_90'])} and "
               f"{pct(sh['totals']['in_50'])} of\n  totals inside those ranges and moved the win-chance log loss by {ci(sh['vs_base'])} ({verdict(sh['vs_base'])}). They are not used.\n"
               if sh.get("totals") else "")
+    more, more_weak = odi_second(second or ODI_SECOND)
     sec = f"""
 ## 10. Walk-forward backtest
 
@@ -390,10 +422,10 @@ Favourites by quoted chance:
 * Home sides were quoted {pct(H['said'])} and won {pct(H['won'])} of {H['n']}.
 {plans}* Full first innings: {pct(T['in_90'])} of totals fell inside the simulated 5-95% range and {pct(T['in_50'])} inside the 25-75% range
   ({T['n']} innings); mean forecast minus actual {T['bias']:+.1f} runs.
-{narrow}{shocks}{mk}"""
+{narrow}{shocks}{mk}{more}"""
     e, c = diff["model minus Elo"], diff["model minus coin"]
     weak = (f"* **On held-out ODIs the model minus a results-only Elo is {ci(e)}** in log loss ({verdict(e)}), and minus a coin\n"
-            f"  {ci(c)} ({verdict(c)}). Section 10.\n{mk_weak}"
+            f"  {ci(c)} ({verdict(c)}). Section 10.\n{more_weak}{mk_weak}"
             "* **The backtest knew the XIs and the bowling plans.** Published forecasts before the toss use the announced squad or the\n"
             "  last XI, so they carry selection error the backtest did not.")
     return sec, weak
@@ -617,7 +649,7 @@ match is read from its series. A fixture is mapped to the model's sides and grou
 side is the one whose country hosts, and each side gets the announced XI once ESPN has it (within three days of the
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
-{ELO_SCHEDULE if test else ''}{evidence}{odi_evidence}
+{ELO_SCHEDULE if test else ELO_SCHEDULE_ODI}{evidence}{odi_evidence}
 ## {('14' if evidence else '11') if test else ('11' if odi_evidence else '10')}. Simulator replay{' (in sample)' if evidence or odi_evidence else ''}
 
 {rp.get('note', '')}
@@ -710,7 +742,7 @@ Every vector has 11 entries in the order of `classes`.
 ## diagnostics.json, meta.json, ids.json, method.md
 Diagnostics: `holdout`, `tuning[]`, `adopted`, `replay`, `shock`{', `flow`' if test else ''}. Meta: build stamp, counts, adopted settings,
 file sizes, simulator speed. `ids.json`: `cricinfo` (ESPN / Cricinfo id to cricsheet id) and `names`.
-{ELO_SCHEMA if test else ''}"""
+{ELO_SCHEMA if test else ELO_SCHEMA_ODI}"""
 
 
 # the Test schedule's optional Elo blend (models/intl/elo_blend.py), switched on in .github/workflows/cricket-schedule.yml
@@ -723,6 +755,23 @@ The scheduled refresh sets `INTL_TEST_ELO_BLEND=0.5`: each Test's two-way price 
 Elo rating frozen at the build's data cut-off (`elo.json`). The two log-odds are averaged and the draw stays the
 simulator's; `proj.elo_blend` keeps the simulator's own chances. Declared and scored in
 `reports/cricket-test-books-2026-12-20.md`. The Match sheet shows the simulator alone.
+"""
+
+
+ELO_SCHEDULE_ODI = """
+When an associate side plays, the scheduled refresh (`INTL_ODI_ELO_BLEND=0.5`) averages the log-odds of each side's chance
+with a results-only Elo rating frozen at the build's data cut-off (`elo.json`); a tie keeps the simulator's chance.
+`proj.elo_blend` keeps the simulator's own chances. Declared and scored in
+`reports/cricket-odi-walkforward-2019-2022-2026-12-22.md`. Between full members the price is the simulator's alone, and the
+Match sheet always shows the simulator alone.
+"""
+
+
+ELO_SCHEMA_ODI = """
+## elo.json
+Results-only Elo after every ODI to `as_of` (the build's data cut-off): `K`, `H` (home points), `decay`, `ratings`
+(side to rating), `other` (a side with no ODI yet). Read by `models/intl/elo_blend.py` only when `INTL_ODI_ELO_BLEND` is set,
+for matches with an associate side.
 """
 
 

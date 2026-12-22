@@ -30,8 +30,8 @@ delivery, fitted on every delivery at once, then a simulator that plays those de
 
 ## 1. Data
 
-* Every men's Test on cricsheet.org with ball-by-ball data: 906 matches from 2001-12-19 to
-  2026-11-27, 1,743,527 deliveries in the fit.
+* Every men's Test on cricsheet.org with ball-by-ball data: 907 matches from 2001-12-19 to
+  2026-12-09, 1,746,045 deliveries in the fit.
   Cricsheet withholds Afghanistan's matches, so Afghanistan cannot be rated or simulated.
 * One row per delivery with the state before it: innings, over, wickets, score, lead, target, overs bowled in the match so far, striker,
   non-striker, bowler, balls the striker has faced, overs the bowler has bowled in the innings, outcome, extras and dismissal.
@@ -96,7 +96,7 @@ rating redraws his own coefficients from it. It ignores the other terms, so it i
 ## 4. How the settings were chosen
 
 Two walk-forward folds: train on everything before a cut-off, score per-ball log loss on the window after it
-(2024-07-01 to 2025-06-28: 82,621 balls, 51 matches; 2025-07-01 to 2026-11-27: 95,279 balls, 54 matches). An unseen
+(2024-07-01 to 2025-06-28: 82,621 balls, 51 matches; 2025-07-01 to 2026-12-09: 97,797 balls, 55 matches). An unseen
 season takes its country's latest training season, which is what a projection does. Each variant is compared with
 the base ball by ball, with a standard error clustered by match. This is a check of fit quality, not a betting
 backtest. Settings are now judged on match outcomes in the walk-forward backtest (section 11).
@@ -118,9 +118,9 @@ backtest. Settings are now judged on match outcomes in the walk-forward backtest
 
 Adopted: half-life 14 years; penalties bat 40, bat_split 100, bat_type 150, bowl 100, bowl_split 100, cell 30, comp 5, cov 2, cs 200, gs 20, l0 1, rw 3000, sit 3, team 30, venue 300, venue2 600, xf 2.
 
-On the holdout the adopted model scores 1.0936 nats per ball against 1.1155 for outcome
-frequencies alone. It expected 266.6 runs and 9.06 wickets per innings; the innings
-produced 268.2 and 8.84.
+On the holdout the adopted model scores 1.0912 nats per ball against 1.1130 for outcome
+frequencies alone. It expected 267.9 runs and 9.09 wickets per innings; the innings
+produced 269.1 and 8.84.
 
 ## 5. Conditions the model cannot see
 
@@ -136,14 +136,14 @@ becomes an innings-level shock. The sizes come from held-out matches: each walk-
 * Batting-side shock, wicket axis (SD): 0.225 (wicket rate x 1.25 at +1 SD)
 * Innings shock, scoring axis (SD): 0.172
 * Innings shock, wicket axis (SD): 0.022
-* In-sample estimate, no side shock (match scoring / match wicket / innings scoring / innings wicket SD): 0.053 / 0.022 / 0.137 / 0.076 from 1085 innings since 2019 (not used)
+* In-sample estimate, no side shock (match scoring / match wicket / innings scoring / innings wicket SD): 0.053 / 0.023 / 0.137 / 0.076 from 1088 innings since 2019 (not used)
 
 **Home advantage.** Tests are almost never played on neutral ground, so a batting-at-home and a bowling-at-home term cannot be told apart from the overall level. The model carries one signed home edge instead (plus its spin part): it helps the home side with bat and ball by the same amount on the logit scale, and a neutral ground sits half-way. Each player also has his own shrunk away-from-home split.
 India, England, Australia, New Zealand against each other in average conditions, 3,000 simulated matches a pairing and setting: the same two XIs with one side at home, on neutral ground, and away.
 
-* Win probability at home / neutral / away: 50.5% / 42.4% / 35.3%
-* Total batting first at home / neutral / away: 345 / 331 / 314
-* Draw at home or away / neutral: 14.1% / 15.0%
+* Win probability at home / neutral / away: 49.0% / 41.8% / 35.3%
+* Total batting first at home / neutral / away: 350 / 333 / 321
+* Draw at home or away / neutral: 15.7% / 16.3%
 
 **Pitch dial.** The simulator's pitch options move along those axes: *flat* is one match SD easier to score on and
 harder to take wickets on, *hard to bat on* the reverse, *green seamer* adds the pace-wicket gap between the most
@@ -213,9 +213,9 @@ works in overs.
   length and on pace or spin, and the next bowler is drawn by share. The second new ball at 80 overs resets both
   ends. Spell length feeds back into the per-ball model.
 
-* Innings 1: declared / all innings since 2010: 126 / 689 (model expects 127.6)
-* Innings 2: declared / all innings since 2010: 70 / 686 (model expects 74.8)
-* Innings 3: declared / all innings since 2010: 204 / 679 (model expects 204.9)
+* Innings 1: declared / all innings since 2010: 126 / 690 (model expects 126.4)
+* Innings 2: declared / all innings since 2010: 70 / 687 (model expects 74.7)
+* Innings 3: declared / all innings since 2010: 205 / 680 (model expects 205.4)
 * Follow-on enforced when available (since 2010): 63 of 132
 * Mean spell, pace / spin (overs): 4.3 / 6.3
 
@@ -390,34 +390,34 @@ changes improved it while making match forecasts no better or worse. Settings ar
 
 In sample. Each match is re-simulated with the real XIs, batting order of appearance, each bowler's real share of the bowling by phase, the ground and the side that batted first. The ratings were fitted on these same matches, so this checks that the simulator turns per-ball probabilities into realistic matches. It is not evidence of predictive skill, and the win-probability table flatters the model for the same reason.
 
-196 matches since 2022-01-01, 300 simulations each:
+197 matches since 2022-01-01, 300 simulations each:
 
 | quantity | real | simulated |
 |---|---|---|
-| First innings of the match: mean total | 324.7 | 334.1 |
-| First innings of the match: SD of totals | 141.2 | 152.1 |
+| First innings of the match: mean total | 325.0 | 335.0 |
+| First innings of the match: SD of totals | 140.9 | 152.9 |
 | First innings: wickets lost | 9.5 | 9.2 |
-| First innings: all out (%) | 84.7 | 80.7 |
-| First innings: overs | 91.6 | 93.6 |
-| Side batting first wins (%) | 42.9 | 45.0 |
-| Match runs | 1018.9 | 1016.7 |
-| Match runs: SD | 260.2 | 284.9 |
-| Second side's first innings: mean total | 316.0 | 314.0 |
-| First innings: declared (%) | 15.3 | 19.2 |
-| Draw (%) | 12.2 | 13.1 |
-| Overs bowled in the match | 289.5 | 288.3 |
-| Follow-on enforced (%) | 8.2 | 10.7 |
-| Second-innings totals (third and fourth innings of the match) | 213.0 | 213.0 |
+| First innings: all out (%) | 84.8 | 80.2 |
+| First innings: overs | 91.7 | 93.9 |
+| Side batting first wins (%) | 42.6 | 44.6 |
+| Match runs | 1019.6 | 1021.0 |
+| Match runs: SD | 259.7 | 284.5 |
+| Second side's first innings: mean total | 316.8 | 315.5 |
+| First innings: declared (%) | 15.2 | 19.6 |
+| Draw (%) | 12.7 | 13.5 |
+| Overs bowled in the match | 290.1 | 290.3 |
+| Follow-on enforced (%) | 8.1 | 10.7 |
+| Second-innings totals (third and fourth innings of the match) | 213.3 | 214.0 |
 
 Pre-match win probability of the side batting first, in fifths:
 
 | model said | matches | mean prediction | won |
 |---|---|---|---|
-| 2-23% | 41 | 15% | 15% |
-| 24-37% | 39 | 31% | 23% |
-| 37-50% | 38 | 44% | 42% |
-| 51-67% | 39 | 58% | 56% |
-| 68-93% | 39 | 78% | 79% |
+| 3-22% | 40 | 15% | 15% |
+| 23-37% | 40 | 30% | 18% |
+| 37-51% | 38 | 44% | 45% |
+| 51-67% | 39 | 58% | 54% |
+| 68-92% | 40 | 76% | 82% |
 
 ## 15. Known weaknesses
 

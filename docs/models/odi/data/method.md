@@ -8,8 +8,8 @@ delivery, fitted on every delivery at once, then a simulator that plays those de
 
 ## 1. Data
 
-* Every men's ODI on cricsheet.org with ball-by-ball data: 2,617 matches from 2002-06-27 to
-  2026-11-02, 1,230,608 deliveries in the fit (395 rain-shortened or abandoned matches are left out of the fit: an over means something else in a shortened game).
+* Every men's ODI on cricsheet.org with ball-by-ball data: 2,656 matches from 2002-06-27 to
+  2026-12-19, 1,249,095 deliveries in the fit (399 rain-shortened or abandoned matches are left out of the fit: an over means something else in a shortened game).
   Cricsheet withholds Afghanistan's matches, so Afghanistan cannot be rated or simulated.
 * One row per delivery with the state before it: innings, over, wickets, score, target, striker,
   non-striker, bowler, balls the striker has faced, outcome, extras and dismissal.
@@ -69,7 +69,7 @@ rating redraws his own coefficients from it. It ignores the other terms, so it i
 ## 4. How the settings were chosen
 
 Two walk-forward folds: train on everything before a cut-off, score per-ball log loss on the window after it
-(2024-07-01 to 2025-06-12: 56,537 balls, 104 matches; 2025-07-01 to 2026-11-02: 74,639 balls, 135 matches). An unseen
+(2024-07-01 to 2025-06-12: 56,537 balls, 104 matches; 2025-07-01 to 2026-12-19: 93,126 balls, 170 matches). An unseen
 season takes its country's latest training season, which is what a projection does. Each variant is compared with
 the base ball by ball, with a standard error clustered by match. This is a check of fit quality, not a betting
 backtest.
@@ -98,9 +98,9 @@ backtest.
 
 Adopted: half-life 9 years; penalties bat 40, bat_split 100, bat_type 150, bowl 100, bowl_split 100, cell 30, comp 5, cov 2, cs 200, gs 20, l0 1, rw 3000, team 30, venue 1000, venue2 2000.
 
-On the holdout the adopted model scores 1.3398 nats per ball against 1.3991 for outcome
-frequencies alone. It expected 236.7 runs and 8.17 wickets per innings; the innings
-produced 236.7 and 7.72.
+On the holdout the adopted model scores 1.3375 nats per ball against 1.3959 for outcome
+frequencies alone. It expected 236.6 runs and 8.19 wickets per innings; the innings
+produced 234.2 and 7.74.
 
 ## 5. Conditions the model cannot see
 
@@ -111,18 +111,18 @@ and applied to every ball. What is left of an innings' residual variance after s
 becomes an innings-level shock. The estimate is in-sample: fitted ground and season terms absorb part of a match's
 conditions, so the match-level spread is if anything understated. This build:
 
-* Match shock, scoring axis (SD, log-odds): 0.127 (about +15.61 runs per 50 overs)
-* Match shock, wicket axis (SD, log-odds): 0.055 (wicket rate x 1.06 at +1 SD)
-* Innings shock, scoring axis (SD): 0.065
-* Innings shock, wicket axis (SD): 0.099
-* Share of the unexplained scoring variance that both sides share: 0.88
-* Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD): 0.173 / 0.065 / 0.061 / 0.266 from 254 innings; noisier, and it includes the error of ratings projected forward
+* Match shock, scoring axis (SD, log-odds): 0.122 (about +14.98 runs per 50 overs)
+* Match shock, wicket axis (SD, log-odds): 0.059 (wicket rate x 1.06 at +1 SD)
+* Innings shock, scoring axis (SD): 0.076
+* Innings shock, wicket axis (SD): 0.090
+* Share of the unexplained scoring variance that both sides share: 0.78
+* Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD): 0.155 / 0.080 / 0.121 / 0.240 from 276 innings; noisier, and it includes the error of ratings projected forward
 
 **Home advantage.** ODIs are played on neutral ground often enough (World Cups, the UAE, associate events) to fit a batting-at-home and a bowling-at-home term separately, each with a spin part. Each player also has his own shrunk away-from-home split.
-Australia, India, England, Pakistan against each other in average conditions, 10,000 simulated matches a pairing and setting: the same two XIs with one side at home, on neutral ground, and away.
+India, England, Australia, South Africa against each other in average conditions, 10,000 simulated matches a pairing and setting: the same two XIs with one side at home, on neutral ground, and away.
 
-* Win probability at home / neutral / away: 57.6% / 49.6% / 41.7%
-* Total batting first at home / neutral / away: 292 / 284 / 274
+* Win probability at home / neutral / away: 57.6% / 49.6% / 41.5%
+* Total batting first at home / neutral / away: 297 / 290 / 281
 
 **Pitch dial.** The simulator's pitch options move along those axes: *flat* is one match SD easier to score on and
 harder to take wickets on, *hard to bat on* the reverse, *green seamer* adds the pace-wicket gap between the most
@@ -148,7 +148,7 @@ state, and the model's probabilities are averaged. That gives context-neutral, o
   recent XI in Asia, in SENA-type conditions and elsewhere, used for fixtures there when it is under two years old.
   The batting order is each player's mean order of appearance over his last ten innings.
 * Bowling plans turn each bowler's usual overs by phase (last 30 matches, weighted to the recent ones) into whole overs that fill 10 / 30 / 10 with at most 10 a bowler. A captain rule then assigns the overs so nobody bowls two in a row.
-* Team strength is not a sum of player ratings: the Teams sheet plays every pair of the 19 sides on neutral
+* Team strength is not a sum of player ratings: the Teams sheet plays every pair of the 23 sides on neutral
   ground.
 
 ## 8. Simulator
@@ -171,39 +171,114 @@ side is the one whose country hosts, and each side gets the announced XI once ES
 start) or its most recent XI in comparable conditions. Each fixture is simulated before play; a match in progress
 keeps its pre-match view. Sides without data are listed and not simulated.
 
-## 10. Simulator replay
+When an associate side plays, the scheduled refresh (`INTL_ODI_ELO_BLEND=0.5`) averages the log-odds of each side's chance
+with a results-only Elo rating frozen at the build's data cut-off (`elo.json`); a tie keeps the simulator's chance.
+`proj.elo_blend` keeps the simulator's own chances. Declared and scored in
+`reports/cricket-odi-walkforward-2019-2022-2026-12-22.md`. Between full members the price is the simulator's alone, and the
+Match sheet always shows the simulator alone.
+
+## 10. Walk-forward backtest
+
+The model was refitted at 8 half-year cut-offs and scored on the six months after each: 526 ODIs, 2023 to 2026, 275
+of them between full members. A forecast knows the XIs that played and each bowler's overs by phase, not the result
+or anything later. Elo uses results only. A coin scores 0.693; lower is better.
+
+| forecaster | log loss | favourite said / won | log loss, full members |
+|---|---|---|---|
+| model, pre-toss | 0.635 | 65.9% / 64.9% | 0.619 |
+| model, toss known | 0.634 | 66.3% / 65.8% | 0.617 |
+| Elo | 0.639 | 68.0% / 63.9% | 0.644 |
+| blend: half model, half Elo | 0.624 | 66.5% / 63.5% | 0.623 |
+| coin | 0.693 |  | 0.693 |
+
+| difference in log loss, 95% interval | all | full members |
+|---|---|---|
+| model minus Elo | -0.004 [-0.033, +0.026] | -0.025 [-0.056, +0.004] |
+| model minus a coin | -0.058 [-0.091, -0.024] | -0.075 [-0.114, -0.034] |
+| Elo minus a coin | -0.054 [-0.092, -0.014] | -0.049 [-0.098, +0.002] |
+| even blend of model and Elo, minus the model | -0.011 [-0.026, +0.004] | +0.005 [-0.011, +0.020] |
+| the blend minus Elo | -0.015 [-0.030, -0.000] | -0.021 [-0.037, -0.006] |
+
+Favourites by quoted chance:
+
+| quoted | ODIs | model said | won | Elo ODIs | Elo said | won |
+|---|---|---|---|---|---|---|
+| 50-60% | 189 | 54.7% | 56.6% | 175 | 55.1% | 54.3% |
+| 60-70% | 157 | 64.6% | 66.2% | 144 | 64.7% | 59.7% |
+| 70-80% | 109 | 74.6% | 62.4% | 108 | 74.8% | 70.4% |
+| 80-90% | 49 | 83.9% | 89.8% | 59 | 85.5% | 74.6% |
+| 90-100% | 17 | 93.7% | 88.2% | 35 | 95.3% | 91.4% |
+
+* Home sides were quoted 57.5% and won 62.5% of 373.
+* With each side's bowling plan taken from its earlier matches, as a live forecast has it, the log loss moves by -0.006 [-0.012, +0.001].
+* Full first innings: 84.6% of totals fell inside the simulated 5-95% range and 44.0% inside the 25-75% range
+  (495 innings); mean forecast minus actual -8.5 runs.
+  Those ranges are too narrow.
+* Match and innings shocks sized on held-out innings, tried in place of the fitted ones, put 90.1% and 50.1% of
+  totals inside those ranges and moved the win-chance log loss by -0.003 [-0.008, +0.001] (not separated: the interval includes zero). They are not used.
+
+**Against the market.** Kalshi and Polymarket priced 82 of these ODIs (2025 on). Log loss minus the market's on the same
+matches, 95% interval; negative would favour the forecaster:
+
+| price | ODIs | model | Elo |
+|---|---|---|---|
+| 24 hours before | 78 | -0.024 [-0.071, +0.020] | +0.012 [-0.057, +0.082] |
+| 3 hours before | 82 | -0.025 [-0.066, +0.016] | +0.012 [-0.057, +0.082] |
+| 10 minutes before, toss known | 61 | +0.011 [-0.041, +0.063] | +0.060 [-0.027, +0.145] |
+
+**A second run, 2019 to 2022.** The same code, refitted at eight earlier cut-offs and scored on 371 more ODIs. On the
+897 ODIs of both runs the log loss is 0.630 for the model, 0.623 for Elo and 0.614 for the even blend. The model minus a
+coin is -0.063 [-0.088, -0.037], minus Elo +0.007 [-0.014, +0.028]. The simulated 5-95% range held 89.0% of the new first
+innings and 86.5% of both runs'. With an associate side playing, the blend beat the model by 0.047 on the new ODIs
+(98.3% interval 0.007 to 0.084), which was declared beforehand; it is used for those matches (section 9).
+
+Decided ODIs of both runs, by who played (a slope of 1 means the chances are as spread as the results warrant):
+
+| sides | ODIs | model | Elo | blend | slope of the model |
+|---|---|---|---|---|---|
+| two full members | 505 | 0.608 | 0.620 | 0.606 | 1.08 ± 0.13 |
+| one of each | 69 | 0.442 | 0.499 | 0.429 | 1.31 ± 0.32 |
+| two associates | 313 | 0.701 | 0.647 | 0.661 | 0.42 ± 0.15 |
+
+## 11. Simulator replay (in sample)
 
 Each match is re-simulated with the real XIs, batting order of appearance, each bowler's real share of the bowling by phase, the ground and the side that batted first. The ratings were fitted on these same matches, so this checks that the simulator turns per-ball probabilities into realistic matches. It is not evidence of predictive skill, and the win-probability table flatters the model for the same reason.
 
-323 matches since 2023-07-01, 300 simulations each:
+355 matches since 2023-07-01, 300 simulations each:
 
 | quantity | real | simulated |
 |---|---|---|
-| First innings of the match: mean total | 259.3 | 256.4 |
-| First innings of the match: SD of totals | 69.6 | 69.6 |
+| First innings of the match: mean total | 258.2 | 254.9 |
+| First innings of the match: SD of totals | 70.1 | 70.1 |
 | First innings: wickets lost | 8.4 | 8.3 |
-| First innings: all out (%) | 43.7 | 43.2 |
+| First innings: all out (%) | 44.2 | 43.9 |
 | First innings: overs | 47.8 | 47.6 |
-| Side batting first wins (%) | 46.7 | 47.2 |
-| Match runs | 480.9 | 479.5 |
-| Match runs: SD | 117.3 | 122.6 |
-| Tie (%) | 0.9 | 0.8 |
-| First innings: runs in overs 1-10 | 48.2 | 47.0 |
+| Side batting first wins (%) | 46.8 | 46.6 |
+| Match runs | 478.5 | 477.2 |
+| Match runs: SD | 117.3 | 123.4 |
+| Tie (%) | 0.8 | 0.9 |
+| First innings: runs in overs 1-10 | 48.2 | 46.8 |
 
 Pre-match win probability of the side batting first, in fifths:
 
 | model said | matches | mean prediction | won |
 |---|---|---|---|
-| 9-31% | 65 | 22% | 18% |
-| 31-42% | 64 | 37% | 33% |
-| 42-51% | 66 | 46% | 39% |
-| 51-63% | 63 | 58% | 70% |
-| 64-92% | 65 | 73% | 74% |
+| 5-29% | 72 | 22% | 19% |
+| 29-41% | 74 | 36% | 30% |
+| 41-52% | 69 | 47% | 45% |
+| 52-63% | 69 | 58% | 64% |
+| 63-94% | 71 | 72% | 77% |
 
-## 11. Known weaknesses
+## 12. Known weaknesses
 
-* No market comparison has been run. Nothing here shows the model beats a price.
-* Afghanistan is missing from the data. Associates play few matches and lean on their priors. On the holdout the model expected +11% wickets in matches with an associate side and +1% in matches between full members: treat associate projections with care.
+* **On held-out ODIs the model minus a results-only Elo is -0.004 [-0.033, +0.026]** in log loss (not separated: the interval includes zero), and minus a coin
+  -0.058 [-0.091, -0.024] (better). Section 10.
+* **Between two associates the model says little about who wins:** log loss 0.701 on 313 ODIs, a coin 0.693. Their players
+  have few ODI deliveries, and it reads nothing else on them.
+* **Not shown to beat the market.** On 61 priced ODIs the model minus the market is +0.011 [-0.041, +0.063] ten minutes before the start (not separated: the interval includes zero).
+* **The backtest knew the XIs and the bowling plans.** Published forecasts before the toss use the announced squad or the
+  last XI, so they carry selection error the backtest did not.
+* Afghanistan is missing from the data. Associates play few matches and lean on their priors. On the holdout the model expected +10% wickets in matches with an associate side and +1% in matches between full members: treat associate projections with care.
 * No ball tracking: "expected" means expected given the situation, opposition, ground and era, not line and length.
 * Fielding, keeping and captaincy are not modelled separately.
 * Day and day-night matches are not distinguished beyond each ground's second-innings term.

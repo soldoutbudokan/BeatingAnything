@@ -123,6 +123,36 @@ def rules(out):
             "R5 confirmed": bool(out["R5_first_innings_minus_actual"]["new"]["folds_983"]["hi"] < 0)}
 
 
+def slope(p, y, iters=50):
+    """The scale on a forecast's log odds that fits the results best, with its standard error. 1: as spread as the
+    results warrant; near 0: the forecast says little."""
+    z, w = scoring.logit(np.asarray(p, float)), 1.0
+    y = np.asarray(y, float)
+    for _ in range(iters):
+        q = 1 / (1 + np.exp(-w * z))
+        w += ((y - q) * z).sum() / (q * (1 - q) * z * z).sum()
+    q = 1 / (1 + np.exp(-w * z))
+    return dict(slope=float(w), se=float(1 / np.sqrt((q * (1 - q) * z * z).sum())))
+
+
+def by_members(d):
+    """Decided ODIs by how many full members play. Looked at after the declared tests; it decides nothing."""
+    d = d[d["y"] != 0.5]
+    k, y = d["A"].isin(config.FULL_MEMBERS).astype(int) + d["B"].isin(config.FULL_MEMBERS), d["y"].to_numpy(float)
+    P = {"model": d["f_pre"].to_numpy(float), "Elo": d["elo_A"].to_numpy(float)}
+    P["blend"] = odi.blend(P["model"], P["Elo"])
+    rows = []
+    for n, name in ((2, "two full members"), (1, "one of each"), (0, "two associates")):
+        g = (k == n).to_numpy()
+        if not g.any():
+            continue
+        up = d["A"].isin(config.FULL_MEMBERS).to_numpy()[g] if n == 1 else P["model"][g] > 0.5
+        rows.append(dict(sides=name, n=int(g.sum()), **{f"loss_{f}": float(odi.ll_each(v[g], y[g]).mean()) for f, v in P.items()},
+                         slope_model=slope(P["model"][g], y[g]), slope_Elo=slope(P["Elo"][g], y[g]),
+                         said=float(np.where(up, P["model"][g], 1 - P["model"][g]).mean()), won=float(np.where(up, y[g], 1 - y[g]).mean())))
+    return rows
+
+
 # %% run
 def main():
     early = odi.build_elo(list(folds.EARLY), out=ELO)
@@ -131,6 +161,7 @@ def main():
     if d["match_id"].duplicated().any():
         raise ValueError("an ODI sits in both runs")
     out = tests(d, np.arange(len(d)) < len(new))
+    out["by_members"] = by_members(d)
     e = early.iloc[0]
     out["elo"] = {k: float(e[k]) for k in ("K", "H", "decay", "assoc", "tune_ll", "tune_n")} | {"tuned_to": str(e["tuned_to"])}
     out["folds"] = [{k: m.get(k) for k in ("fold", "cut", "iters", "secs", "warm_from", "message")} for m in

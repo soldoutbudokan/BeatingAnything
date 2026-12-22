@@ -9,7 +9,7 @@ Tests: the overs available come from the weather at the ground (models/intl/weat
 from models.intl.weather.live when the first day is within 16 days, the ground's climatology otherwise; each
 fixture records what was used under "weather". INTL_TEST_WEATHER=0 turns this off (host country curve).
 INTL_TEST_ELO_BLEND=w blends each Test's two-way price with results-only Elo at weight w (models/intl/elo_blend.py);
-unset, the projections are the simulator's alone.
+INTL_ODI_ELO_BLEND=w does the same for ODIs with an associate side. Unset, the projections are the simulator's alone.
 
 Usage: python -m models.intl.schedule [odi] [test] [--days 300] [--no-sim] [--no-squads] [--out DIR]
 """
@@ -567,10 +567,10 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
     if sim and jobs:
         from models.intl.simrun import run_jobs
         res = run_jobs(ex / "sim_params.json", jobs)
-        blend_w = elo_blend.weight() if key == "test" else 0.0
+        blend_w = elo_blend.weight(key)
         elo = elo_blend.load(key) if blend_w else None
         if blend_w and elo is None:
-            print(f"{key}: {elo_blend.ENV} is set but {ex / 'elo.json'} is missing; projections are the simulator's")
+            print(f"{key}: {elo_blend.ENV[key]} is set but {ex / 'elo.json'} is missing; projections are the simulator's")
         names = json.loads((ex / "ids.json").read_text())["names"]
         for r in rows:
             if r.get("modelled") and r["id"] in res:
@@ -587,7 +587,7 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
                 if key == "test":
                     proj.update({"lead1_mean": s["lead1_mean"], "overs_mean": s["overs_mean"], "day": s["day"]})
                 mix_variants(r, proj, res)
-                if elo:
+                if elo and elo_blend.applies(key, r["A"], r["B"]):
                     elo_blend.apply(proj, r["A"], r["B"], r["home"], elo, blend_w)
                 r["proj"] = proj
     out = {"generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "ESPN cricket scoreboard API", "fmt": key,

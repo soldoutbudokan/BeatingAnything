@@ -1,13 +1,13 @@
 {
- "build_utc": "2026-12-12T03:38:12Z",
+ "build_utc": "2026-12-22T01:24:35Z",
  "format": "Test cricket",
  "data_source": "cricsheet.org tests_male_json.zip (men's Test matches, ball by ball) + register/people.csv; fixtures from ESPN",
- "data_cutoff": "2026-11-27",
- "n_players": 374,
+ "data_cutoff": "2026-12-09",
+ "n_players": 376,
  "counts": {
-  "matches": 906,
+  "matches": 907,
   "matches_excluded_shortened": 0,
-  "deliveries_modelled": 1743527,
+  "deliveries_modelled": 1746045,
   "first_match": "2001-12-19",
   "teams": [
    "Australia",
@@ -23,8 +23,8 @@
    "West Indies",
    "Zimbabwe"
   ],
-  "fixtures": 24,
-  "fixtures_modelled": 23
+  "fixtures": 21,
+  "fixtures_modelled": 20
  },
  "model": {
   "half_life_years": 14.0,
@@ -47,25 +47,26 @@
    "sit": 3.0,
    "xf": 2.0
   },
-  "lbfgs_iterations": 771,
-  "n_coefficients": 187950,
-  "ref_date": "2026-11-27"
+  "lbfgs_iterations": 800,
+  "n_coefficients": 188260,
+  "ref_date": "2026-12-09"
  },
  "sim": {
   "engine": "docs/models/cricket/sim.js (one engine: browser and build)",
-  "node_sec_per_1000_matches": 0.81
+  "node_sec_per_1000_matches": 1.12
  },
- "schedule_generated_utc": "2026-12-12T03:35:22Z",
+ "schedule_generated_utc": "2026-12-22T01:16:25Z",
  "files_bytes": {
-  "diagnostics.json": 18865,
-  "ids.json": 16675,
-  "method.md": 28377,
-  "players.json": 1356774,
-  "schedule.json": 91655,
-  "schema.md": 4350,
-  "sim_params.json": 462388,
-  "teams.json": 66434,
-  "venues.json": 79850
+  "diagnostics.json": 18869,
+  "elo.json": 522,
+  "ids.json": 16769,
+  "method.md": 33381,
+  "players.json": 1363181,
+  "schedule.json": 101105,
+  "schema.md": 4768,
+  "sim_params.json": 463787,
+  "teams.json": 65152,
+  "venues.json": 79866
  },
- "total_bytes": 2125368
+ "total_bytes": 2147400
 }

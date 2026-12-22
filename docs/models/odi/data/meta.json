@@ -1,13 +1,13 @@
 {
- "build_utc": "2026-11-20T13:17:58Z",
+ "build_utc": "2026-12-22T01:24:32Z",
  "format": "One-day internationals",
  "data_source": "cricsheet.org odis_male_json.zip (men's ODI matches, ball by ball) + register/people.csv; fixtures from ESPN",
- "data_cutoff": "2026-11-02",
- "n_players": 765,
+ "data_cutoff": "2026-12-19",
+ "n_players": 824,
  "counts": {
-  "matches": 2617,
-  "matches_excluded_shortened": 395,
-  "deliveries_modelled": 1230608,
+  "matches": 2656,
+  "matches_excluded_shortened": 399,
+  "deliveries_modelled": 1249095,
   "first_match": "2002-06-27",
   "teams": [
    "Africa XI",
@@ -21,8 +21,10 @@
    "ICC World XI",
    "India",
    "Ireland",
+   "Italy",
    "Jersey",
    "Kenya",
+   "Kuwait",
    "Namibia",
    "Nepal",
    "Netherlands",
@@ -33,13 +35,14 @@
    "Scotland",
    "South Africa",
    "Sri Lanka",
+   "Uganda",
    "United Arab Emirates",
    "United States of America",
    "West Indies",
    "Zimbabwe"
   ],
-  "fixtures": 44,
-  "fixtures_modelled": 23
+  "fixtures": 45,
+  "fixtures_modelled": 31
  },
  "model": {
   "half_life_years": 9.0,
@@ -61,25 +64,26 @@
    "team": 30,
    "sit": 3.0
   },
-  "lbfgs_iterations": 691,
-  "n_coefficients": 330020,
-  "ref_date": "2026-11-02"
+  "lbfgs_iterations": 738,
+  "n_coefficients": 339320,
+  "ref_date": "2026-12-19"
  },
  "sim": {
   "engine": "docs/models/cricket/sim.js (one engine: browser and build)",
-  "node_sec_per_1000_matches": 0.17
+  "node_sec_per_1000_matches": 0.19
  },
- "schedule_generated_utc": "2026-11-20T13:12:03Z",
+ "schedule_generated_utc": "2026-12-22T01:23:57Z",
  "files_bytes": {
-  "diagnostics.json": 7887,
-  "ids.json": 34687,
-  "method.md": 15218,
-  "players.json": 2868116,
-  "schedule.json": 94466,
+  "diagnostics.json": 7892,
+  "elo.json": 946,
+  "ids.json": 37446,
+  "method.md": 18404,
+  "players.json": 3097224,
+  "schedule.json": 111857,
   "schema.md": 4098,
-  "sim_params.json": 843681,
-  "teams.json": 131311,
-  "venues.json": 140763
+  "sim_params.json": 902172,
+  "teams.json": 150224,
+  "venues.json": 141735
  },
- "total_bytes": 4140227
+ "total_bytes": 4471998
 }

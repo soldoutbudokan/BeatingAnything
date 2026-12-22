@@ -10,8 +10,8 @@ let WB = null;
 async function schedule(panel, sheet) {
   await CK.load();
   const fx = D.fixtures, gen = D.SCH.generated_utc;
-  const eb = (fx.find(r => r.proj && r.proj.elo_blend) || {}).proj;   // Tests: win chances blended with Elo (models/intl/elo_blend.py)
-  const blendNote = eb ? ` Win chances average the simulator's with a results-only Elo rating (results to ${S.esc(eb.elo_blend.as_of)}), half each on the log-odds; the draw is the simulator's, and the Match sheet shows the simulator alone.` : '';
+  const eb = (fx.find(r => r.proj && r.proj.elo_blend) || {}).proj;   // win chances blended with Elo (models/intl/elo_blend.py): Tests, and ODIs with an associate side
+  const blendNote = !eb ? '' : ` ${isTest ? 'Win chances' : 'When an associate side plays, win chances'} average the simulator's with a results-only Elo rating (results to ${S.esc(eb.elo_blend.as_of)}), half each on the log-odds; ${isTest ? "the draw is the simulator's, and " : ''}the Match sheet shows the simulator alone.`;
   panel.append(h('p', { class: 'ck-intro', html: `Upcoming men's ${NAME}s${gen ? `, fetched ${S.esc(gen.replace('T', ' ').replace(/:\d\dZ$/, ' UTC'))}` : ''}. Each fixture is simulated ${F.int(D.SCH.sims_per_fixture || 0)} times before the match with the announced XI when there is one, otherwise each side's most recent XI in comparable conditions.${blendNote} <b>Click a row</b> to open it in the Match sheet, where the XI, batting order, bowling plan, toss, pitch${isTest ? ' and time available' : ' and dew'} can all be changed and the match re-simulated.` }));
   if (!fx.length) { panel.append(h('div', { class: 'sh-note', text: 'No fixtures published yet. The Match sheet works without one: pick any two sides and a ground.' })); return; }
   const prob = k => r => r.proj ? r.proj[k] : null;

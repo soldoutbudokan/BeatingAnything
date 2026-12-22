@@ -52,3 +52,8 @@ Every vector has 11 entries in the order of `classes`.
 ## diagnostics.json, meta.json, ids.json, method.md
 Diagnostics: `holdout`, `tuning[]`, `adopted`, `replay`, `shock`. Meta: build stamp, counts, adopted settings,
 file sizes, simulator speed. `ids.json`: `cricinfo` (ESPN / Cricinfo id to cricsheet id) and `names`.
+
+## elo.json
+Results-only Elo after every ODI to `as_of` (the build's data cut-off): `K`, `H` (home points), `decay`, `ratings`
+(side to rating), `other` (a side with no ODI yet). Read by `models/intl/elo_blend.py` only when `INTL_ODI_ELO_BLEND` is set,
+for matches with an associate side.

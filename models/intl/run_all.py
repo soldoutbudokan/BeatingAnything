@@ -71,8 +71,8 @@ def main(argv):
         static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
         step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda k=k: ratings.main(k), force,
              [pr / "model.pkl", pr / "holdout_eta.npz"] + static_in)
-        if k == "test":   # ratings for the optional Elo blend (models/intl/elo_blend.py), off unless switched on
-            step("test: Elo ratings", [ex / "elo.json"], lambda: elo_blend.write("test"), force, [pr / "matches.parquet"])
+        # ratings for the optional Elo blend (models/intl/elo_blend.py), off unless switched on
+        step(f"{k}: Elo ratings", [ex / "elo.json"], lambda k=k: elo_blend.write(k), force or not elo_blend.is_current(k))
         step(f"{k}: players, teams, grounds", [ex / "players.json", ex / "teams.json", ex / "venues.json", ex / "ids.json"],
              lambda k=k: export.main(k), force, [pr / "ratings.pkl"])
         step(f"{k}: diagnostics", [ex / "diagnostics.json"], lambda k=k: diagnostics.main(k), force,

@@ -194,6 +194,25 @@ class Pieces(unittest.TestCase):
         by_fold, by_match = oe.fold_ci(drift, np.repeat(np.arange(8), 40), 95), oe.mean_ci(drift, None, 500)
         self.assertGreater(by_fold["hi"] - by_fold["lo"], 1.3 * (by_match["hi"] - by_match["lo"]))
 
+    def test_the_slope_finds_the_scale(self):
+        rng = np.random.default_rng(1)
+        z = rng.normal(0, 1, 20000)
+        y = (rng.random(20000) < sig(z)).astype(float)
+        self.assertAlmostEqual(oe.slope(sig(z), y)["slope"], 1.0, delta=0.05)
+        self.assertAlmostEqual(oe.slope(sig(2 * z), y)["slope"], 0.5, delta=0.03)                 # twice too sure
+        self.assertAlmostEqual(oe.slope(sig(rng.normal(0, 1, 20000)), y)["slope"], 0.0, delta=0.05)
+
+    def test_by_members(self):
+        d = pd.DataFrame(dict(A=["India", "India", "Oman", "Oman", "England", "India"], B=["England", "Oman", "India", "Nepal", "India", "England"],
+                              y=[1.0, 0.0, 0.0, 1.0, 1.0, 0.5], f_pre=[0.6, 0.7, 0.2, 0.4, 0.3, 0.9], elo_A=0.5))
+        r = {x["sides"]: x for x in oe.by_members(d)}
+        self.assertEqual([r[k]["n"] for k in ("two full members", "one of each", "two associates")], [2, 2, 1])
+        self.assertAlmostEqual(r["one of each"]["said"], 0.75)          # the full member's chance: 0.7 and 1 - 0.2
+        self.assertAlmostEqual(r["one of each"]["won"], 0.5)
+        self.assertAlmostEqual(r["two full members"]["said"], 0.65)     # the favourite's: 0.6 and 1 - 0.3
+        self.assertAlmostEqual(r["two full members"]["won"], 0.5)
+        self.assertAlmostEqual(r["two associates"]["loss_model"], -np.log(0.4))
+
     def test_the_base_shocks_read_four_years_or_since_2019(self):
         """An early fold's published recipe has no innings since 2019 to read; every later build is unchanged."""
         from types import SimpleNamespace

@@ -1,16 +1,21 @@
-"""Optional step for the published Test projections: blend the simulator's two-way price with results-only Elo.
+"""Optional step for the published projections: blend the simulator's two-way price with results-only Elo.
 
-Declared in reports/cricket-test-books-declaration-2026-12-20.md and scored in
-reports/cricket-test-books-2026-12-20.md. Two-way log-odds = (1 - w) x the simulator's + w x Elo's; the draw (and
-tie) chance stays the simulator's and the two sides share the rest in the blended proportion. Elo's ratings are
-frozen at the published model's data cut-off, so both use the same results; w = 0.5 is what was tested.
+Two-way log-odds = (1 - w) x the simulator's + w x Elo's; the draw (and tie) chance stays the simulator's and the two
+sides share the rest in the blended proportion. Elo's ratings are frozen at the published model's data cut-off, so both
+use the same results; w = 0.5 is what was tested.
 
-Off unless INTL_TEST_ELO_BLEND is set to the weight on Elo; the scheduled refresh
-(.github/workflows/cricket-schedule.yml) sets 0.5. The ratings are read from docs/models/test/data/elo.json, which
-the Test build writes:
+Tests: every match. Declared in reports/cricket-test-books-declaration-2026-12-20.md, scored in
+reports/cricket-test-books-2026-12-20.md.
+ODIs: only those with an associate side, where the ball-by-ball model is weak. Declared in
+reports/cricket-odi-walkforward-2019-2022-declaration-2026-12-21.md (R3), scored in
+reports/cricket-odi-walkforward-2019-2022-2026-12-22.md.
 
-    python -m models.intl.elo_blend [--through YYYY-MM-DD]   (elo.json from the processed Test matches; --through
-                                                             stops at the published model's data cut-off)
+Off unless INTL_TEST_ELO_BLEND / INTL_ODI_ELO_BLEND is set to the weight on Elo; the scheduled refresh
+(.github/workflows/cricket-schedule.yml) sets 0.5. The ratings are read from docs/models/<format>/data/elo.json, which
+the build writes:
+
+    python -m models.intl.elo_blend [test] [odi] [--through YYYY-MM-DD]   (elo.json from the processed matches;
+                                                                          --through stops at an earlier cut-off)
 """
 # %% imports
 import json
@@ -18,30 +23,39 @@ import math
 import os
 import sys
 
-from models.intl.config import FORMATS
+import pandas as pd
 
-ENV = "INTL_TEST_ELO_BLEND"
-# the walk-forward benchmark's settings: tuned on decided Tests from 2008 to July 2022 (models/intl/backtest/elo.py)
-K, H, DECAY = 28.0, 120.0, 0.0
+from models.intl.config import FORMATS, FULL_MEMBERS
+
+ENV = {"test": "INTL_TEST_ELO_BLEND", "odi": "INTL_ODI_ELO_BLEND"}
 START = {"Bangladesh": 1250.0, "Zimbabwe": 1250.0, "Ireland": 1250.0, "Afghanistan": 1250.0}
+# the walk-forward benchmarks' settings. A side's first rating: START's, 1500 for another full member, `other` for the rest.
+# Tests: tuned on decided Tests from 2008 to July 2022 (models/intl/backtest/elo.py). ODIs: on decided ODIs from 2008 to
+# 2018, and again to 2022 with the same answer (models/intl/backtest/odi.py).
+SETTINGS = {"test": dict(K=28.0, H=120.0, decay=0.0, other=1500.0), "odi": dict(K=20.0, H=80.0, decay=0.0, other=750.0)}
 
 
-def weight():
-    """The weight on Elo: INTL_TEST_ELO_BLEND, 0 (off) when unset or empty."""
-    w = float(os.environ.get(ENV) or 0)
+def weight(key="test"):
+    """The weight on Elo from the format's environment variable; 0 (off) when unset or empty."""
+    w = float(os.environ.get(ENV[key]) or 0)
     if not 0 <= w <= 1:
-        raise ValueError(f"{ENV} must be between 0 and 1, not {w}")
+        raise ValueError(f"{ENV[key]} must be between 0 and 1, not {w}")
     return w
 
 
+def applies(key, a, b):
+    """The matches the blend was tested on: every Test; ODIs with an associate side."""
+    return key == "test" or not (a in FULL_MEMBERS and b in FULL_MEMBERS)
+
+
 # %% ratings
-def ratings(m, K=K, H=H, decay=DECAY):
+def ratings(m, K, H, decay=0.0, other=1500.0):
     """Ratings once every result in m is known, applied in the order they became known (by last day, as
     models.intl.backtest.elo.run applies them). m: the rows of elo.matches (A, B, home, sA, date, last_date)."""
     R, year = {}, None
 
     def rating(t):
-        return R.setdefault(t, START.get(t, 1500.0))
+        return R.setdefault(t, START.get(t, 1500.0 if t in FULL_MEMBERS else other))
 
     for r in m.sort_values(["last_date", "date", "match_id"]).itertuples():
         if decay and year is not None and r.date.year != year:
@@ -55,20 +69,22 @@ def ratings(m, K=K, H=H, decay=DECAY):
 
 
 def write(key="test", out=None, through=None):
-    """elo.json in the export: ratings after every Test in the processed data (which ends at the build's cut-off),
-    or after every Test starting on or before `through`."""
+    """elo.json in the export: ratings after every match in the processed data (which ends at the build's cut-off),
+    or after every match starting on or before `through`."""
     from models.intl.backtest import elo
-    fmt = FORMATS[key]
+    fmt, t = FORMATS[key], SETTINGS[key]
     m = elo.matches(fmt.proc / "matches.parquet")
     if through:
         m = m[m["date"] <= through]
-    doc = {"as_of": str(m["date"].max().date()), "K": K, "H": H, "decay": DECAY,
-           "note": "Results-only Elo after every Test to as_of; the home side gets H points. Read by "
-                   "models/intl/elo_blend.py when INTL_TEST_ELO_BLEND is set.",
-           "ratings": {t: round(v, 2) for t, v in sorted(ratings(m).items())}}
+    doc = {"as_of": str(m["date"].max().date()), "K": t["K"], "H": t["H"], "decay": t["decay"],
+           "note": f"Results-only Elo after every {'Test' if key == 'test' else 'ODI'} to as_of; the home side gets H points. Read by "
+                   f"models/intl/elo_blend.py when {ENV[key]} is set.",
+           "ratings": {k: round(v, 2) for k, v in sorted(ratings(m, **t).items())}}
+    if key == "odi":
+        doc["other"] = t["other"]          # the rating of an associate with no ODI yet
     p = out or fmt.export / "elo.json"
     p.write_text(json.dumps(doc, indent=1))
-    print(f"{p.name}: {len(doc['ratings'])} sides, results to {doc['as_of']}")
+    print(f"{key}: {p.name}, {len(doc['ratings'])} sides, results to {doc['as_of']}")
     return doc
 
 
@@ -77,14 +93,22 @@ def load(key="test"):
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def is_current(key="test"):
+    """True if elo.json holds the ratings after the last match in the processed data, with this module's settings. File
+    times cannot tell: the export is tracked, so a checkout makes it newer than the data."""
+    doc = load(key)
+    last = pd.read_parquet(FORMATS[key].proc / "matches.parquet", columns=["date"])["date"].max()
+    return bool(doc) and doc.get("as_of") == str(last.date()) and all(doc[k] == SETTINGS[key][k] for k in ("K", "H", "decay"))
+
+
 # %% the blend
 def elo_p(elo, a, b, home):
     """Elo's chance that a beats b given a result, or None if either side has no rating. home: "A", "B" or None."""
-    R = elo["ratings"]
-    if a not in R or b not in R:
+    ra, rb = (elo["ratings"].get(t, elo.get("other")) for t in (a, b))
+    if ra is None or rb is None:
         return None
     h = elo["H"] if home == "A" else (-elo["H"] if home == "B" else 0.0)
-    return 1.0 / (1.0 + 10 ** (-(R[a] + h - R[b]) / 400.0))
+    return 1.0 / (1.0 + 10 ** (-(ra + h - rb) / 400.0))
 
 
 def apply(proj, a, b, home, elo, w):
@@ -105,4 +129,5 @@ def apply(proj, a, b, home, elo, w):
 # %% run
 if __name__ == "__main__":
     a = sys.argv[1:]
-    write(through=a[a.index("--through") + 1] if "--through" in a else None)
+    for k in [x for x in a if x in SETTINGS] or list(SETTINGS):
+        write(k, through=a[a.index("--through") + 1] if "--through" in a else None)
