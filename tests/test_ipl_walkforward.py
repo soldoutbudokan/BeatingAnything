@@ -194,8 +194,8 @@ class NothingFromTheSeason(unittest.TestCase):
         H = types.SimpleNamespace(m=m.assign(reduced=False, venue="v"), bat_first={"2": "B"}, t1={"2": 170.0}, cov="full data")
         read, calls = [], []
 
-        def forecast(P, H, r, state, n, seed, fill):
-            calls.append((P.name, H.cov, r.match_id, state, fill, n))
+        def forecast(P, H, r, state, n, seed):
+            calls.append((P.name, H.cov, r.match_id, state, n))
             return {"p_team1": 0.5}
         with mock.patch.object(process, "History", return_value=H), mock.patch.object(process, "forecast", side_effect=forecast), \
                 mock.patch("models.ipl.sim.Params.load", side_effect=lambda path: types.SimpleNamespace(name=Path(path).name, shock_sd=0.1, shock_inn_sd=0.2)), \
@@ -203,7 +203,7 @@ class NothingFromTheSeason(unittest.TestCase):
                 mock.patch.object(pd, "read_parquet", side_effect=lambda path: read.append(Path(path).name) or "fold's"):
             out = wf.forecast_season(2023, verbose=False)
         self.assertEqual(read, ["covariates_wf_2023.parquet"])
-        self.assertEqual(calls, [("sim_params_roll_2023.json", "fold's", "2", st, True, process.N_SIMS) for st in ("pre_news", "post_toss")])
+        self.assertEqual(calls, [("sim_params_roll_2023.json", "fold's", "2", st, process.N_SIMS) for st in ("pre_news", "post_toss")])
         self.assertEqual(out["team1_won"].tolist(), [0.0, 0.0])
 
     def test_the_table_tunes_elo_before_the_first_scored_season(self):
@@ -288,7 +288,7 @@ class NothingFromTheSeason(unittest.TestCase):
         H = lambda: types.SimpleNamespace(m=m.assign(reduced=False, venue="v"), bat_first={}, t1={}, cov=None)
         ran = []
 
-        def forecast(P, H, r, state, n, seed, fill):
+        def forecast(P, H, r, state, n, seed):
             ran.append((r.year, n, P.shock_sd, P.shock_inn_sd))
             return {"p_team1": 0.5 + P.shock_sd + (state == "pre_news") / 100}
         store = self.store = getattr(self, "store", {})
@@ -337,6 +337,44 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertNotIn("loss", self.said)
 
 
+class UsualOvers(unittest.TestCase):
+    def work(self, *rows):
+        d, ipl, ov = zip(*rows)
+        return {"p": (np.array(d, "datetime64[D]"), np.array(ipl), np.array(ov, float))}
+
+    def test_a_man_who_played_and_did_not_bowl_gets_no_overs(self):
+        w = self.work(("2023-12-01", False, (4, 0, 0)), ("2024-04-01", True, (0, 0, 0)), ("2024-04-05", True, (0, 0, 0)))
+        self.assertEqual(process.usual_overs(w, "p", pd.Timestamp("2024-04-09"), 2024), [0.0, 0.0, 0.0])
+
+    def test_a_newcomer_gets_his_overs_per_match_played(self):
+        w = self.work(("2020-01-01", False, (4, 0, 0)), ("2023-10-01", False, (2, 0, 0)), ("2023-10-03", False, (0, 0, 0)), ("2024-04-09", False, (4, 0, 0)))
+        self.assertEqual(process.usual_overs(w, "p", pd.Timestamp("2024-04-09"), 2024), [1.0, 0.0, 0.0])     # neither 2020 nor today
+        self.assertIsNone(process.usual_overs(w, "p", pd.Timestamp("2019-04-09"), 2019))
+        self.assertIsNone(process.usual_overs(w, "nobody", pd.Timestamp("2024-04-09"), 2024))
+
+    def test_recent_ipl_matches_count_more(self):
+        w = self.work(("2022-05-01", True, (4, 0, 0)), ("2023-05-01", True, (4, 0, 0)), ("2024-04-01", True, (0, 0, 0)))
+        half = 0.5 ** (1 / process.WORK_HALF_LIFE) * process.WORK_PREV                  # one match back, last season; 2022 is out
+        self.assertAlmostEqual(process.usual_overs(w, "p", pd.Timestamp("2024-04-09"), 2024)[0], 4 * half / (1 + half))
+
+    def test_men_with_no_record_take_the_overs_left(self):
+        four = {f"b{i}": [1.0, 2.0, 1.0] for i in range(4)}
+        q = process.newcomers_overs({**four, "bat": [0.0] * 3, "new": None})
+        self.assertAlmostEqual(sum(q["new"]), 3.5)
+        q = process.newcomers_overs({**four, "b4": [1.0, 2.0, 0.0], "new": None})
+        self.assertEqual(q["new"], [0.0] * 3)                                            # the others have all but one over covered
+        q = process.newcomers_overs({**four, "new": None, "new2": None})
+        self.assertAlmostEqual(sum(q["new"]), 2.0)
+
+    def test_workload_counts_matches_without_an_over(self):
+        m = pd.DataFrame(dict(match_id=["1", "2"], date=pd.to_datetime(["2024-01-02", "2024-01-01"]), comp=["IPL", "SMA"],
+                              players=[json.dumps({"A": ["p", "q"]}), json.dumps({"A": ["p"]})]))
+        f = pd.DataFrame(dict(match_id=["1"] * 7, bowler=["q"] * 7, phase=[0] * 6 + [2], legal=[True] * 6 + [False]))
+        w = process.workload(m, f)
+        self.assertEqual((w["p"][1].tolist(), w["p"][2].tolist()), ([False, True], [[0.0] * 3, [0.0] * 3]))
+        self.assertEqual(w["q"][2].tolist(), [[1.0, 0.0, 0.0]])
+
+
 class TwelfthMan(unittest.TestCase):
     """A side that used no Impact Player is listed with eleven names, and it is usually the side that won."""
 
@@ -344,10 +382,11 @@ class TwelfthMan(unittest.TestCase):
         d = pd.to_datetime([f"{year}-03-25", f"{year}-03-29", f"{year}-04-02"])
         apps = [(k, d[k], year, "A", f"p{i}") for k in range(3) for i in range(14) if i < 12 or i - 12 < k]   # p12 played twice, p13 once
         cov = pd.DataFrame({"overs_per_match": 0.0, "bat_pos_med": 8.0}, index=[f"p{i}" for i in range(20)])
+        work = {p: (np.array([a[1] for a in apps if a[4] == p], "datetime64[D]"), np.ones(sum(a[4] == p for a in apps), bool),
+                    np.array([[1.0, 2.0, 1.0] if 6 <= int(p[1:]) < 12 else [0.0] * 3 for a in apps if a[4] == p])) for p in {a[4] for a in apps}}
         return types.SimpleNamespace(
-            apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov,
+            apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov, work=work,
             pos=pd.DataFrame([(a[0], a[4], int(a[4][1:]) + 1) for a in apps], columns=["match_id", "batter", "bat_pos"]),
-            overs=pd.DataFrame([(a[0], a[4], 1.0, 2.0, 1.0) for a in apps if 6 <= int(a[4][1:]) < 12], columns=["match_id", "bowler", 0, 1, 2]),
             overseas=lambda pid: pid in {"p0", "p1", "p2", "p3", "p11"})
 
     def project(self, fixed, **k):
@@ -374,24 +413,28 @@ class TwelfthMan(unittest.TestCase):
     def test_a_lineup_reads_earlier_matches_only(self):
         H, day = self.history(), pd.Timestamp("2024-04-02")                  # the day of the third match
         want = process.project(H, "A", day, 2024)
-        early = types.SimpleNamespace(**{**vars(H), "apps": H.apps[H.apps["date"] < day], "pos": H.pos[H.pos["match_id"] < 2], "overs": H.overs[H.overs["match_id"] < 2]})
+        cut = lambda w: tuple(x[w[0] < np.datetime64("2024-04-02")] for x in w)
+        early = types.SimpleNamespace(**{**vars(H), "apps": H.apps[H.apps["date"] < day], "pos": H.pos[H.pos["match_id"] < 2], "work": {p: cut(w) for p, w in H.work.items()}})
         self.assertEqual(process.project(early, "A", day, 2024), want)
         # that match is turned upside down: other players, the order reversed, others bowling
         apps = H.apps.copy()
         apps.loc[apps["match_id"] == 2, "id"] = [f"q{i}" for i in range(int((apps["match_id"] == 2).sum()))]
-        pos, overs = H.pos.copy(), H.overs.copy()
+        pos = H.pos.copy()
         pos.loc[pos["match_id"] == 2, "bat_pos"] = 20 - pos["bat_pos"]
-        overs.loc[overs["match_id"] == 2, [0, 1, 2]] = [0.0, 0.0, 0.1]        # one man is said to have bowled nearly all of it
-        overs.loc[(overs["match_id"] == 2) & (overs["bowler"] == "p9"), [0, 1, 2]] = [30.0, 0.0, 0.0]
-        self.assertEqual(process.project(types.SimpleNamespace(**{**vars(H), "apps": apps, "pos": pos, "overs": overs}), "A", day, 2024), want)
+        # one man is said to have bowled nearly all of it
+        last = {p: np.where((w[0] == np.datetime64("2024-04-02"))[:, None], [30.0, 0.0, 0.0] if p == "p9" else [0.0, 0.0, 0.1], w[2]) for p, w in H.work.items()}
+        work = {p: (w[0], w[1], last[p]) for p, w in H.work.items()}
+        self.assertEqual(process.project(types.SimpleNamespace(**{**vars(H), "apps": apps, "pos": pos, "work": work}), "A", day, 2024), want)
 
     def test_each_state_is_given_only_what_was_known(self):
-        r = types.SimpleNamespace(match_id="9", date="d", year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1", "a2"], "B": ["b1", "b2"]}))
-        H = types.SimpleNamespace(bat_first={"9": "B"}, unavailable=lambda team, date: {"hurt"})
+        r = types.SimpleNamespace(match_id="9", date="d", year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1", "a2", "sub"], "B": ["b1", "b2"]}))
+        # the man who came on as A's Impact Player is not known at the toss
+        H = types.SimpleNamespace(bat_first={"9": "B"}, unavailable=lambda team, date: {"hurt"}, subs={("9", "A"): {"sub"}, ("8", "B"): {"b1"}})
         asked, toss = [], []
 
         def project(H, team, date, year, fixed, unavailable, fill):
             asked.append((team, fixed, unavailable))
+            self.assertTrue(fill)
             return dict(order=[], plan=[], xii=["a1", "b1"], n_prior=3)
 
         def sim(P, A, B, venue, n, seed, bat_first):

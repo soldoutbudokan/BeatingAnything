@@ -112,3 +112,48 @@ before 2023 had been forecast. The text above is as first written; where the two
 
 * The forecast step used to print each season's log loss against a coin. It now prints counts only, so nothing about
   results is seen before the shock sizes are fixed.
+
+## Second amendment, December 22, 02:45 UTC
+
+A fresh reviewer who saw only the 2023 to 2026 matches found faults in how a forecast is made. The forecasts of 2015 to
+2022 had been built by then. **Nobody has scored them**, so these seasons are still a clean test, and it will be used once,
+on the repaired process.
+
+**What was wrong**
+
+* **Bowling plans.** A bowler's usual overs left out the matches in which he did not bowl, and a man without an IPL match
+  got no overs at all. On 2023 to 2026, 3.2 of each side's 20 overs went to the wrong man.
+* **The toss-known forecast knew the Impact Player** who came on later (2023 onwards only).
+* **The ratings stood still all season**, and marked down men with a thin record, or one made in India's domestic T20s,
+  too hard.
+
+**The repaired process**
+
+* *Plans*: overs a match over the man's IPL matches of this season and last, those without an over included; a match ten
+  back counts half and last season half again. A man with none gets his overs per match in the T20s of two years. Men with
+  no record share the overs left, up to 3.5 each.
+* *After the toss* a side is its eleven, and the projection names the Impact Player.
+* *Corrections before each match* (`models/ipl/form.py`), from deliveries bowled before it: (a) what the ratings missed for
+  five groups in the held-out seasons before (from 2015), prior spread 15 runs per 120 deliveries; (b) a batter's own miss
+  since the season began, shrunk with 240 deliveries; (c) the season's scoring level, shrunk with 2,000. The first two
+  sizes are the reviewer's, and none was changed after a forecast was scored with it.
+
+On 2023 to 2026, which is not evidence because the faults were found there, 279 matches: before the team news 0.708 as
+first built, 0.700 with the plans repaired, 0.687 with the corrections too. Toss known: 0.701, 0.707 and 0.699.
+
+**Tests on 2015 to 2022**, 4,000 simulations a match, the same 463 matches:
+
+| # | Quantity | Rule |
+|---|---|---|
+| N1 (primary) | slope of the actual misses on the sum of the corrections, over deliveries, intervals by match | the corrections stay if the 95% interval lies wholly above 0.5: past that point they bring the forecast of a delivery closer |
+| N2 | corrected minus plans-only, log loss, before the team news | a veto: the corrections go if the 95% interval lies wholly above zero |
+| N3 | corrected minus closing odds, toss known (377 matches); before the news beside it | as X1: behind the market if wholly above zero |
+| N4 | calibration slope of the corrected chances, each state | as X2 |
+| N5 | corrected log odds times 0.5, minus corrected, toss known | the shrink is adopted if the 97.5% interval lies wholly below zero. 0.5 is the slope on 2023 to 2026, both states stacked |
+| N6 | corrected minus first build; corrected minus Elo; each state | context |
+
+The plan and Impact Player repairs stay whatever the scores say: they correct faults. X1 to X3 are still reported on the
+first build, as declared. X4 is dropped: its sizes were built on the faulty plans.
+
+**Also seen since**: 2015 to 2022 matches were counted and their lineups checked. The home side's record was looked up for
+2008 to 2014 (55.6% of 329) and 2023 to 2026 (46.5% of 275) only; together they give no reason for a home term.

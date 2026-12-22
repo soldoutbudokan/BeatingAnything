@@ -307,6 +307,18 @@ def build_design(f, cov, players_bat, players_bowl, venues, comps, comp_seasons,
 # %% fitter
 
 
+def scaled_lbfgs(fitr, W0, p, maxiter, tol, maxcor=20):
+    """Minimise a fitter's loss over W / s, s the inverse root of its Hessian's diagonal at W0. Returns (W, scipy's result)."""
+    fitr.W = np.zeros((p, KM)) if W0 is None else np.asarray(W0, float).reshape(p, KM)
+    s = 1.0 / np.sqrt(fitr.hessian_diag())
+
+    def fg(z):
+        loss, g = fitr.fg((z.reshape(p, KM) * s).ravel())
+        return loss, (g.reshape(p, KM) * s).ravel()
+    res = minimize(fg, (fitr.W / s).ravel(), jac=True, method="L-BFGS-B", options=dict(maxiter=maxiter, maxcor=maxcor, ftol=tol, gtol=1e-6))
+    return res.x.reshape(p, KM) * s, res
+
+
 class Fitter:
     def __init__(self, X, y, w, D, lam):
         self.X = X.tocsr()
@@ -358,7 +370,12 @@ class Fitter:
         self.nit += 1
         return loss, g.ravel()
 
-    def fit(self, W0=None, maxiter=400, tol=1e-7, checkpoint=None, every=50):
+    def fit(self, W0=None, maxiter=400, tol=1e-7, checkpoint=None, every=50, scaled=False):
+        """scaled: search in units of each coefficient's own curvature at W0. Same minimum, a quarter of the steps from cold."""
+        if scaled:
+            self.W, z = scaled_lbfgs(self, W0, self.p, maxiter, tol)
+            self.res = z
+            return self.W
         th0 = np.zeros(self.p * KM) if W0 is None else W0.ravel()
         it = [0]
         def cb(xk):

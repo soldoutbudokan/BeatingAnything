@@ -5,9 +5,9 @@ and bowling plan fed to the simulator are projected from that alone:
 
   pre_news   team sheets unknown. The 12 are projected from each side's earlier matches (this season and
              last), minus anyone listed in the availability file as out by then. Toss unknown.
-  post_toss  toss and the players who took part are known (cricsheet). Order and bowling plan are still
-             projected from earlier matches. (The used Impact Player is a small look-ahead: at the toss only the
-             five options are named.)
+  post_toss  toss and both elevens are known (cricsheet). Order and bowling plan are still projected from earlier
+             matches, and so is the Impact Player: at the toss a side only names five options, so the man who came
+             on is taken out of the list and the projection fills his place.
   hindsight  real order of appearance and real overs per phase (models/ipl/replay.py). Not available before
              the match; kept as the ceiling for what better lineup information could buy.
 
@@ -31,6 +31,9 @@ AVAIL = STATIC / "availability.csv"   # match_date, team, player_id, status (out
 PREV_SEASON_WEIGHT = 0.3              # last season's appearances count this much (squads turn over)
 HALF_LIFE_MATCHES = 5.0
 N_SIMS = 4000
+WORK_HALF_LIFE, WORK_PREV = 10.0, 0.5  # usual overs: an IPL match counts half as much every ten back, last season's half again
+WORK_DAYS = 730                       # the other T20s behind the usual overs of a man without an IPL match in the window
+NEWCOMER_SPLIT = (0.30, 0.45, 0.25)   # powerplay, middle, death shares of a man with no T20 record
 IMPACT_FROM = 2023                    # the Impact Player rule: twelve a side can take part from this season
 
 
@@ -55,13 +58,17 @@ class History:
             for team, ids in json.loads(r.players).items():
                 rows += [(r.match_id, r.date, r.year, canon_team(team), i) for i in ids]
         self.apps = pd.DataFrame(rows, columns=["match_id", "date", "year", "team", "id"])
+        # the side's Impact Player where one came on: nobody outside the dressing room knows him at the toss
+        s = pd.read_parquet(PROC / "impact_subs.parquet")
+        self.subs = {}
+        for mid, team, pid in zip(s["match_id"], s["team"], s["player_in"]):
+            self.subs.setdefault((str(mid), canon_team(team)), set()).add(pid)
         f = pd.read_parquet(PROC / "frame.parquet",
                             columns=["match_id", "comp", "date", "innings", "phase", "batter", "bowler", "bat_pos",
                                      "bat_team", "legal", "runs_total"])
+        self.work = workload(pd.read_parquet(PROC / "matches.parquet", columns=["match_id", "date", "comp", "players"]), f)
         f = f[f["comp"] == "IPL"]
         self.pos = f.drop_duplicates(["match_id", "batter"])[["match_id", "date", "batter", "bat_pos"]]
-        ov = f[f["legal"]].groupby(["match_id", "bowler", "phase"], observed=True).size().unstack(fill_value=0)
-        self.overs = (ov.reindex(columns=[0, 1, 2], fill_value=0) / 6).reset_index()
         i1 = f[f["innings"] == 1]
         self.bat_first = i1.drop_duplicates("match_id").set_index("match_id")["bat_team"].astype(str).map(canon_team)
         self.t1 = i1.groupby("match_id")["runs_total"].sum()
@@ -80,7 +87,43 @@ class History:
         return set(a["player_id"])
 
 
+def workload(m, f):
+    """{player: (dates, whether the match was in the IPL, overs bowled in the powerplay, middle overs and death)} over every
+    T20 he took part in, by date. m: matches with their player lists; f: their deliveries."""
+    a = pd.DataFrame([(r.match_id, r.date, r.comp == "IPL", i) for r in m.itertuples() if isinstance(r.players, str)
+                      for ids in json.loads(r.players).values() for i in ids], columns=["match_id", "date", "ipl", "id"])
+    ov = f[f["legal"]].groupby(["match_id", "bowler", "phase"], observed=True).size().unstack(fill_value=0)
+    ov = ov.reindex(columns=[0, 1, 2], fill_value=0) / 6
+    a = a.join(ov, on=["match_id", "id"]).fillna({0: 0.0, 1: 0.0, 2: 0.0}).sort_values(["date", "match_id"], kind="stable")
+    return {i: (g["date"].to_numpy("datetime64[D]"), g["ipl"].to_numpy(bool), g[[0, 1, 2]].to_numpy(float)) for i, g in a.groupby("id")}
+
+
 # %% lineup projection from earlier matches only
+
+
+def usual_overs(work, pid, date, year):
+    """[powerplay, middle, death] overs a match for one man: the mean over his IPL matches of this season and last, those in
+    which he did not bowl included, recent ones counting more. A man without one gets his overs per appearance in the T20s of
+    the two years before; None if he has no such match either."""
+    day = np.datetime64(pd.Timestamp(date), "D")
+    d, ipl, ov = work.get(pid, (np.array([], "datetime64[D]"), np.array([], bool), np.zeros((0, 3))))
+    y = d.astype("datetime64[Y]").astype(int) + 1970
+    k = ipl & (d < day) & (y >= year - 1)
+    if k.any():
+        n = int(k.sum())
+        w = 0.5 ** ((n - 1 - np.arange(n)) / WORK_HALF_LIFE) * np.where(y[k] == year, 1.0, WORK_PREV)
+        return ((w[:, None] * ov[k]).sum(0) / w.sum()).tolist()
+    k = (d < day) & (d >= day - WORK_DAYS)
+    return ov[k].mean(0).tolist() if k.any() else None
+
+
+def newcomers_overs(q):
+    """Fill in the men with no T20 record (None in q): they share, up to three and a half overs each, what the others leave of
+    the twenty. A side does not go in short of bowling, so a gap in the known men's overs is a sign that the newcomer bowls."""
+    blank = [p for p, v in q.items() if v is None]
+    short = 20.0 - sum(min(4.0, sum(v)) for v in q.values() if v is not None)
+    each = min(3.5, short / len(blank)) if blank and short > 1.5 else 0.0
+    return {p: [each * s for s in NEWCOMER_SPLIT] if v is None else v for p, v in q.items()}
 
 
 def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False):
@@ -112,16 +155,8 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
     n_prior = int((mids["year"] == year).sum())
     # batting position and overs per phase: each player's own IPL matches this season and last, any side
     win = a[a["id"].isin(chosen)]
-    played = win.groupby("id")["match_id"].nunique()
     pos = H.pos[H.pos["match_id"].isin(win["match_id"]) & H.pos["batter"].isin(chosen)].groupby("batter")["bat_pos"].mean()
-    ov = H.overs[H.overs["match_id"].isin(win["match_id"]) & H.overs["bowler"].isin(chosen)].groupby("bowler")[[0, 1, 2]].sum()
-    q = {}
-    for pid in chosen:
-        if pid in ov.index and played.get(pid, 0) > 0:
-            q[pid] = (ov.loc[pid] / played[pid]).tolist()
-        else:  # no IPL in the window: career workload (all T20s), usual phase split
-            opm = H.cov["overs_per_match"].get(pid, 0.0)
-            q[pid] = [0.3 * opm, 0.45 * opm, 0.25 * opm] if pd.notna(opm) else [0.0, 0.0, 0.0]
+    q = newcomers_overs({pid: usual_overs(H.work, pid, date, year) for pid in chosen})
     tot = {p: sum(v) for p, v in q.items()}
     sortpos = {p: pos.get(p, H.cov["bat_pos_med"].get(p, np.nan)) for p in chosen}
     sortpos = {p: (v if pd.notna(v) else 12 + (4 - tot[p])) for p, v in sortpos.items()}
@@ -146,14 +181,14 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
 # %% forecasts
 
 
-def forecast(P, H, r, state, n=N_SIMS, seed=0, fill=False):
-    """fill: complete a post_toss list of fewer than twelve (a side that used no Impact Player) from the projection. A
-    short list is a sign of the result: a side that is winning has less need of the substitute."""
+def forecast(P, H, r, state, n=N_SIMS, seed=0):
+    """One match in one information state. After the toss each side is its eleven, and the projection names the Impact Player."""
     actual = {canon_team(t): ids for t, ids in json.loads(r.players).items()}
     sides, over = {}, {}
     for t in (r.team1, r.team2):
-        fixed = actual.get(t) if state == "post_toss" else None
-        s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date), fill=fill)
+        came_on = H.subs.get((str(r.match_id), t), set())
+        fixed = [i for i in actual.get(t, []) if i not in came_on] or None if state == "post_toss" else None
+        s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date), fill=True)
         if s is None:
             return None
         sides[t] = s

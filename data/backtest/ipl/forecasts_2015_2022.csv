@@ -1,0 +1,464 @@
+match_id,date,year,team1,team2,venue,team1_won,team1_bat_first,xii_overlap1,xii_overlap2,p_post_toss,p_pre_news,p_elo
+829705,2015-04-08,2015,Kolkata Knight Riders,Mumbai Indians,eden gardens,1.0,0.0,0.9091,0.7273,0.6322,0.6456,0.5172
+829707,2015-04-09,2015,Chennai Super Kings,Delhi Capitals,ma chidambaram stadium,1.0,1.0,0.8182,0.3636,0.5846,0.5558,0.7737
+829709,2015-04-10,2015,Punjab Kings,Rajasthan Royals,maharashtra cricket association stadium,0.0,0.0,0.7273,0.7273,0.5374,0.5282,0.5745
+829711,2015-04-11,2015,Chennai Super Kings,Sunrisers Hyderabad,ma chidambaram stadium,1.0,1.0,0.9091,0.6364,0.5334,0.5134,0.6253
+829713,2015-04-11,2015,Kolkata Knight Riders,Royal Challengers Bengaluru,eden gardens,0.0,1.0,0.8182,0.5455,0.5836,0.6266,0.6368
+829715,2015-04-12,2015,Delhi Capitals,Rajasthan Royals,arun jaitley stadium,0.0,1.0,0.7273,0.8182,0.5064,0.468,0.3013
+829717,2015-04-12,2015,Mumbai Indians,Punjab Kings,wankhede stadium,0.0,0.0,0.7273,0.8182,0.604,0.4812,0.5136
+829719,2015-04-13,2015,Royal Challengers Bengaluru,Sunrisers Hyderabad,m chinnaswamy stadium,0.0,1.0,0.7273,0.6364,0.4718,0.498,0.5074
+829721,2015-04-14,2015,Rajasthan Royals,Mumbai Indians,narendra modi stadium,1.0,0.0,1.0,0.5455,0.6647,0.3737,0.4679
+829725,2015-04-15,2015,Punjab Kings,Delhi Capitals,maharashtra cricket association stadium,0.0,1.0,1.0,0.8182,0.614,0.528,0.7509
+829727,2015-04-16,2015,Sunrisers Hyderabad,Rajasthan Royals,aca-vdca stadium,0.0,1.0,0.7273,1.0,0.5741,0.5654,0.4619
+829729,2015-04-17,2015,Mumbai Indians,Chennai Super Kings,wankhede stadium,0.0,1.0,0.7273,1.0,0.2579,0.4915,0.4059
+829731,2015-04-18,2015,Sunrisers Hyderabad,Delhi Capitals,aca-vdca stadium,0.0,0.0,0.8182,1.0,0.7362,0.6574,0.6637
+829733,2015-04-18,2015,Punjab Kings,Kolkata Knight Riders,maharashtra cricket association stadium,0.0,1.0,0.8182,0.9091,0.3432,0.3556,0.453
+829735,2015-04-19,2015,Rajasthan Royals,Chennai Super Kings,narendra modi stadium,1.0,0.0,0.8182,1.0,0.3692,0.4006,0.4059
+829737,2015-04-19,2015,Royal Challengers Bengaluru,Mumbai Indians,m chinnaswamy stadium,0.0,0.0,0.6364,0.4545,0.5695,0.6022,0.4503
+829739,2015-04-20,2015,Delhi Capitals,Kolkata Knight Riders,arun jaitley stadium,0.0,1.0,1.0,0.9091,0.2562,0.2544,0.2508
+829745,2015-04-22,2015,Royal Challengers Bengaluru,Chennai Super Kings,m chinnaswamy stadium,0.0,0.0,0.4545,1.0,0.4834,0.453,0.3413
+829747,2015-04-23,2015,Delhi Capitals,Mumbai Indians,arun jaitley stadium,1.0,1.0,0.9091,0.7273,0.5027,0.341,0.2996
+829749,2015-04-24,2015,Rajasthan Royals,Royal Challengers Bengaluru,narendra modi stadium,0.0,1.0,1.0,0.6364,0.3932,0.3713,0.6113
+829751,2015-04-25,2015,Mumbai Indians,Sunrisers Hyderabad,wankhede stadium,1.0,1.0,0.8182,0.9091,0.3422,0.4649,0.5346
+829753,2015-04-25,2015,Chennai Super Kings,Punjab Kings,ma chidambaram stadium,1.0,1.0,1.0,0.8182,0.542,0.5607,0.6016
+829757,2015-04-26,2015,Delhi Capitals,Royal Challengers Bengaluru,arun jaitley stadium,0.0,1.0,0.9091,0.8182,0.3247,0.3814,0.3783
+829759,2015-04-27,2015,Punjab Kings,Sunrisers Hyderabad,punjab cricket association stadium,0.0,0.0,0.7273,0.8182,0.5028,0.462,0.5519
+829765,2015-04-28,2015,Chennai Super Kings,Kolkata Knight Riders,ma chidambaram stadium,1.0,1.0,1.0,0.8182,0.464,0.454,0.5525
+829723,2015-04-30,2015,Kolkata Knight Riders,Chennai Super Kings,eden gardens,1.0,0.0,0.8182,0.8182,0.5808,0.5573,0.4222
+829767,2015-05-01,2015,Delhi Capitals,Punjab Kings,arun jaitley stadium,1.0,0.0,0.8182,0.6364,0.6675,0.4173,0.3353
+829769,2015-05-01,2015,Mumbai Indians,Rajasthan Royals,wankhede stadium,1.0,1.0,0.9091,0.7273,0.369,0.3452,0.4833
+829773,2015-05-02,2015,Sunrisers Hyderabad,Chennai Super Kings,rajiv gandhi international stadium,1.0,1.0,0.7273,0.8182,0.4828,0.4827,0.3466
+829775,2015-05-03,2015,Punjab Kings,Mumbai Indians,punjab cricket association stadium,0.0,0.0,0.8182,1.0,0.7074,0.5189,0.441
+829777,2015-05-03,2015,Rajasthan Royals,Delhi Capitals,brabourne stadium,1.0,1.0,0.8182,0.7273,0.3908,0.5522,0.6717
+829779,2015-05-04,2015,Chennai Super Kings,Royal Challengers Bengaluru,ma chidambaram stadium,1.0,1.0,0.9091,0.8182,0.5002,0.5775,0.6241
+829781,2015-05-04,2015,Kolkata Knight Riders,Sunrisers Hyderabad,eden gardens,1.0,1.0,0.8182,0.6364,0.5746,0.572,0.5761
+829783,2015-05-05,2015,Mumbai Indians,Delhi Capitals,wankhede stadium,1.0,0.0,0.9091,0.8182,0.3794,0.4442,0.702
+829785,2015-05-06,2015,Royal Challengers Bengaluru,Punjab Kings,m chinnaswamy stadium,1.0,1.0,0.9091,0.9091,0.4594,0.4978,0.5136
+829761,2015-05-07,2015,Kolkata Knight Riders,Delhi Capitals,eden gardens,1.0,1.0,0.9091,0.7273,0.6278,0.6955,0.7368
+829787,2015-05-07,2015,Rajasthan Royals,Sunrisers Hyderabad,brabourne stadium,0.0,0.0,0.9091,0.8182,0.4678,0.4652,0.5501
+829789,2015-05-08,2015,Chennai Super Kings,Mumbai Indians,ma chidambaram stadium,0.0,1.0,0.9091,0.8182,0.7125,0.7054,0.5683
+829791,2015-05-09,2015,Kolkata Knight Riders,Punjab Kings,eden gardens,1.0,0.0,0.9091,0.7273,0.774,0.6291,0.6372
+829793,2015-05-09,2015,Delhi Capitals,Sunrisers Hyderabad,sns stadium raipur,0.0,0.0,0.7273,0.8182,0.501,0.5517,0.3277
+829795,2015-05-10,2015,Mumbai Indians,Royal Challengers Bengaluru,wankhede stadium,0.0,0.0,0.8182,0.9091,0.4092,0.3731,0.5812
+829797,2015-05-10,2015,Chennai Super Kings,Rajasthan Royals,ma chidambaram stadium,1.0,1.0,0.9091,0.8182,0.5406,0.5772,0.592
+829799,2015-05-11,2015,Sunrisers Hyderabad,Punjab Kings,rajiv gandhi international stadium,1.0,1.0,0.7273,0.8182,0.6076,0.4816,0.5674
+829801,2015-05-12,2015,Delhi Capitals,Chennai Super Kings,sns stadium raipur,1.0,0.0,0.5455,0.9091,0.4536,0.486,0.2227
+829805,2015-05-14,2015,Mumbai Indians,Kolkata Knight Riders,wankhede stadium,1.0,1.0,1.0,0.8182,0.1575,0.2304,0.4557
+829809,2015-05-16,2015,Punjab Kings,Chennai Super Kings,punjab cricket association stadium,0.0,1.0,0.7273,0.8182,0.2884,0.3808,0.3496
+829811,2015-05-16,2015,Rajasthan Royals,Kolkata Knight Riders,brabourne stadium,1.0,1.0,0.9091,0.7273,0.2545,0.3622,0.4199
+829815,2015-05-17,2015,Sunrisers Hyderabad,Mumbai Indians,rajiv gandhi international stadium,0.0,1.0,0.8182,1.0,0.473,0.593,0.4325
+829817,2015-05-19,2015,Chennai Super Kings,Mumbai Indians,wankhede stadium,0.0,0.0,0.9091,1.0,0.7952,0.7226,0.5241
+829819,2015-05-20,2015,Royal Challengers Bengaluru,Rajasthan Royals,maharashtra cricket association stadium,1.0,1.0,0.9091,0.9091,0.5456,0.5092,0.4853
+829821,2015-05-22,2015,Chennai Super Kings,Royal Challengers Bengaluru,jsca international stadium,1.0,0.0,0.9091,1.0,0.6208,0.5604,0.5718
+829823,2015-05-24,2015,Mumbai Indians,Chennai Super Kings,eden gardens,1.0,1.0,1.0,0.9091,0.2098,0.2706,0.4938
+980903,2016-04-10,2016,Kolkata Knight Riders,Delhi Capitals,eden gardens,1.0,0.0,0.8182,0.4545,0.6397,0.6173,0.7212
+980907,2016-04-12,2016,Royal Challengers Bengaluru,Sunrisers Hyderabad,m chinnaswamy stadium,1.0,1.0,0.5455,0.7273,0.594,0.6168,0.5172
+980909,2016-04-13,2016,Kolkata Knight Riders,Mumbai Indians,eden gardens,0.0,1.0,0.9091,0.7273,0.4558,0.4828,0.4808
+980911,2016-04-14,2016,Gujarat Lions,Rising Pune Supergiant,saurashtra cricket association stadium,1.0,0.0,0.7273,1.0,0.5924,0.5164,0.4949
+980913,2016-04-15,2016,Delhi Capitals,Punjab Kings,arun jaitley stadium,1.0,0.0,0.5455,0.8182,0.6268,0.5171,0.404
+980915,2016-04-16,2016,Sunrisers Hyderabad,Kolkata Knight Riders,rajiv gandhi international stadium,0.0,1.0,0.9091,0.7273,0.271,0.3486,0.416
+980917,2016-04-16,2016,Mumbai Indians,Gujarat Lions,wankhede stadium,0.0,1.0,0.7273,0.9091,0.414,0.4498,0.6106
+980919,2016-04-17,2016,Punjab Kings,Rising Pune Supergiant,punjab cricket association stadium,1.0,0.0,0.8182,0.7273,0.3812,0.2794,0.4302
+980921,2016-04-17,2016,Royal Challengers Bengaluru,Delhi Capitals,m chinnaswamy stadium,0.0,1.0,0.7273,0.9091,0.584,0.615,0.6751
+980923,2016-04-18,2016,Sunrisers Hyderabad,Mumbai Indians,rajiv gandhi international stadium,1.0,0.0,0.9091,0.7273,0.5634,0.4425,0.3765
+980925,2016-04-19,2016,Punjab Kings,Kolkata Knight Riders,punjab cricket association stadium,0.0,1.0,0.9091,0.8182,0.1742,0.215,0.3494
+980927,2016-04-20,2016,Mumbai Indians,Royal Challengers Bengaluru,wankhede stadium,1.0,0.0,1.0,0.4545,0.502,0.3164,0.5702
+980929,2016-04-21,2016,Gujarat Lions,Sunrisers Hyderabad,saurashtra cricket association stadium,0.0,1.0,0.8182,0.8182,0.5468,0.5399,0.5308
+980931,2016-04-22,2016,Rising Pune Supergiant,Royal Challengers Bengaluru,maharashtra cricket association stadium,0.0,0.0,0.8182,0.5455,0.5854,0.4266,0.4658
+980933,2016-04-23,2016,Delhi Capitals,Mumbai Indians,arun jaitley stadium,1.0,1.0,0.8182,1.0,0.5326,0.4754,0.2874
+980935,2016-04-23,2016,Sunrisers Hyderabad,Punjab Kings,rajiv gandhi international stadium,1.0,0.0,0.8182,0.7273,0.5407,0.6323,0.589
+980937,2016-04-24,2016,Gujarat Lions,Royal Challengers Bengaluru,saurashtra cricket association stadium,1.0,0.0,0.8182,0.6364,0.581,0.4486,0.495
+980939,2016-04-24,2016,Rising Pune Supergiant,Kolkata Knight Riders,maharashtra cricket association stadium,0.0,1.0,0.8182,0.9091,0.4218,0.4516,0.3623
+980941,2016-04-25,2016,Punjab Kings,Mumbai Indians,punjab cricket association stadium,0.0,0.0,0.8182,1.0,0.4868,0.3936,0.3375
+980945,2016-04-27,2016,Delhi Capitals,Gujarat Lions,arun jaitley stadium,0.0,0.0,0.7273,0.7273,0.4756,0.4686,0.3691
+980947,2016-04-28,2016,Mumbai Indians,Kolkata Knight Riders,wankhede stadium,1.0,0.0,1.0,0.7273,0.4196,0.3126,0.4805
+980949,2016-04-29,2016,Rising Pune Supergiant,Gujarat Lions,maharashtra cricket association stadium,0.0,1.0,0.6364,0.7273,0.4737,0.493,0.4255
+980951,2016-04-30,2016,Delhi Capitals,Kolkata Knight Riders,arun jaitley stadium,1.0,1.0,0.7273,0.7273,0.1852,0.4236,0.3008
+980953,2016-04-30,2016,Sunrisers Hyderabad,Royal Challengers Bengaluru,rajiv gandhi international stadium,1.0,1.0,0.7273,0.6364,0.454,0.4012,0.5044
+980955,2016-05-01,2016,Gujarat Lions,Punjab Kings,saurashtra cricket association stadium,0.0,0.0,0.8182,0.7273,0.5048,0.68,0.6449
+980957,2016-05-01,2016,Rising Pune Supergiant,Mumbai Indians,maharashtra cricket association stadium,0.0,1.0,0.7273,1.0,0.5053,0.633,0.3513
+980959,2016-05-02,2016,Royal Challengers Bengaluru,Kolkata Knight Riders,m chinnaswamy stadium,0.0,1.0,0.6364,0.8182,0.484,0.4756,0.4164
+980961,2016-05-03,2016,Gujarat Lions,Delhi Capitals,saurashtra cricket association stadium,0.0,1.0,0.8182,0.7273,0.3542,0.5514,0.6261
+980963,2016-05-04,2016,Kolkata Knight Riders,Punjab Kings,eden gardens,1.0,1.0,0.9091,0.7273,0.666,0.7551,0.66
+980965,2016-05-05,2016,Delhi Capitals,Rising Pune Supergiant,arun jaitley stadium,0.0,1.0,0.6364,0.7273,0.3374,0.3852,0.4803
+980967,2016-05-06,2016,Sunrisers Hyderabad,Gujarat Lions,rajiv gandhi international stadium,1.0,0.0,0.7273,0.8182,0.7074,0.5436,0.5084
+980969,2016-05-07,2016,Royal Challengers Bengaluru,Rising Pune Supergiant,m chinnaswamy stadium,1.0,0.0,0.6364,0.6364,0.5019,0.4996,0.5227
+980971,2016-05-07,2016,Punjab Kings,Delhi Capitals,punjab cricket association stadium,1.0,1.0,0.7273,0.7273,0.493,0.362,0.5028
+980973,2016-05-08,2016,Mumbai Indians,Sunrisers Hyderabad,aca-vdca stadium,0.0,0.0,1.0,0.8182,0.492,0.4634,0.5773
+980975,2016-05-08,2016,Kolkata Knight Riders,Gujarat Lions,eden gardens,0.0,1.0,0.9091,0.8182,0.7068,0.7364,0.5946
+980977,2016-05-09,2016,Punjab Kings,Royal Challengers Bengaluru,punjab cricket association stadium,0.0,0.0,0.6364,0.7273,0.4522,0.4404,0.4337
+980979,2016-05-10,2016,Rising Pune Supergiant,Sunrisers Hyderabad,aca-vdca stadium,0.0,0.0,0.7273,0.8182,0.5608,0.5294,0.3897
+980981,2016-05-11,2016,Royal Challengers Bengaluru,Mumbai Indians,m chinnaswamy stadium,0.0,1.0,0.7273,0.9091,0.5675,0.5841,0.4069
+980983,2016-05-12,2016,Sunrisers Hyderabad,Delhi Capitals,rajiv gandhi international stadium,0.0,1.0,1.0,0.7273,0.5917,0.5692,0.6649
+980985,2016-05-13,2016,Mumbai Indians,Punjab Kings,aca-vdca stadium,0.0,1.0,0.8182,0.8182,0.3792,0.4916,0.6879
+980987,2016-05-14,2016,Royal Challengers Bengaluru,Gujarat Lions,m chinnaswamy stadium,1.0,1.0,0.9091,0.9091,0.6669,0.6909,0.475
+980991,2016-05-15,2016,Punjab Kings,Sunrisers Hyderabad,punjab cricket association stadium,0.0,1.0,0.8182,0.8182,0.3305,0.4062,0.3885
+980993,2016-05-15,2016,Mumbai Indians,Delhi Capitals,aca-vdca stadium,1.0,1.0,0.7273,0.7273,0.4412,0.5182,0.6705
+980995,2016-05-16,2016,Kolkata Knight Riders,Royal Challengers Bengaluru,eden gardens,0.0,1.0,0.9091,0.9091,0.424,0.5178,0.5809
+981001,2016-05-19,2016,Gujarat Lions,Kolkata Knight Riders,green park,1.0,0.0,0.8182,0.8182,0.4652,0.2794,0.4303
+981003,2016-05-20,2016,Delhi Capitals,Sunrisers Hyderabad,sns stadium raipur,1.0,0.0,0.6364,0.8182,0.4809,0.408,0.3384
+981005,2016-05-21,2016,Rising Pune Supergiant,Punjab Kings,aca-vdca stadium,1.0,0.0,0.8182,0.7273,0.5306,0.58,0.5243
+981007,2016-05-21,2016,Gujarat Lions,Mumbai Indians,green park,1.0,0.0,0.8182,0.7273,0.673,0.4786,0.4197
+981009,2016-05-22,2016,Kolkata Knight Riders,Sunrisers Hyderabad,eden gardens,1.0,1.0,0.6364,0.9091,0.4568,0.6111,0.5182
+981011,2016-05-22,2016,Delhi Capitals,Royal Challengers Bengaluru,sns stadium raipur,0.0,1.0,0.8182,0.9091,0.273,0.3696,0.3753
+981013,2016-05-24,2016,Gujarat Lions,Royal Challengers Bengaluru,m chinnaswamy stadium,0.0,1.0,0.8182,0.9091,0.3306,0.3202,0.4889
+981015,2016-05-25,2016,Sunrisers Hyderabad,Kolkata Knight Riders,arun jaitley stadium,1.0,1.0,0.8182,0.6364,0.3775,0.3772,0.4542
+981017,2016-05-27,2016,Gujarat Lions,Sunrisers Hyderabad,arun jaitley stadium,0.0,1.0,0.9091,0.7273,0.3331,0.3829,0.4817
+981019,2016-05-29,2016,Royal Challengers Bengaluru,Sunrisers Hyderabad,m chinnaswamy stadium,0.0,0.0,1.0,0.9091,0.6756,0.5816,0.507
+1082591,2017-04-05,2017,Sunrisers Hyderabad,Royal Challengers Bengaluru,rajiv gandhi international stadium,1.0,1.0,0.8182,0.5455,0.4012,0.458,0.5221
+1082592,2017-04-06,2017,Rising Pune Supergiant,Mumbai Indians,maharashtra cricket association stadium,1.0,0.0,0.4545,0.9091,0.5594,0.4624,0.3678
+1082593,2017-04-07,2017,Gujarat Lions,Kolkata Knight Riders,saurashtra cricket association stadium,0.0,1.0,0.7273,0.6364,0.3442,0.4162,0.4534
+1082594,2017-04-08,2017,Punjab Kings,Rising Pune Supergiant,holkar stadium,1.0,0.0,0.7273,0.4545,0.5166,0.3741,0.4306
+1082595,2017-04-08,2017,Royal Challengers Bengaluru,Delhi Capitals,m chinnaswamy stadium,1.0,1.0,0.4545,0.6364,0.5502,0.6907,0.6315
+1082596,2017-04-09,2017,Sunrisers Hyderabad,Gujarat Lions,rajiv gandhi international stadium,1.0,0.0,0.9091,0.7273,0.6819,0.5069,0.5866
+1082597,2017-04-09,2017,Mumbai Indians,Kolkata Knight Riders,wankhede stadium,1.0,0.0,0.8182,0.7273,0.6466,0.4452,0.4976
+1082598,2017-04-10,2017,Punjab Kings,Royal Challengers Bengaluru,holkar stadium,1.0,0.0,0.8182,0.6364,0.498,0.3518,0.3724
+1082599,2017-04-11,2017,Rising Pune Supergiant,Delhi Capitals,maharashtra cricket association stadium,0.0,0.0,0.7273,0.8182,0.4952,0.606,0.5622
+1082600,2017-04-12,2017,Mumbai Indians,Sunrisers Hyderabad,wankhede stadium,1.0,0.0,0.9091,0.8182,0.6879,0.5618,0.4855
+1082601,2017-04-13,2017,Kolkata Knight Riders,Punjab Kings,eden gardens,1.0,0.0,0.8182,0.8182,0.5913,0.6162,0.62
+1082602,2017-04-14,2017,Royal Challengers Bengaluru,Mumbai Indians,m chinnaswamy stadium,0.0,1.0,0.7273,0.9091,0.5161,0.4787,0.4311
+1082603,2017-04-14,2017,Gujarat Lions,Rising Pune Supergiant,saurashtra cricket association stadium,1.0,0.0,0.7273,0.5455,0.5596,0.4363,0.5491
+1082604,2017-04-15,2017,Kolkata Knight Riders,Sunrisers Hyderabad,eden gardens,1.0,1.0,0.8182,1.0,0.5257,0.5848,0.4848
+1082605,2017-04-15,2017,Delhi Capitals,Punjab Kings,arun jaitley stadium,1.0,1.0,0.8182,0.8182,0.3357,0.485,0.4837
+1082606,2017-04-16,2017,Mumbai Indians,Gujarat Lions,wankhede stadium,1.0,0.0,0.9091,0.6364,0.7766,0.6192,0.6092
+1082607,2017-04-16,2017,Royal Challengers Bengaluru,Rising Pune Supergiant,m chinnaswamy stadium,0.0,0.0,0.7273,0.6364,0.7353,0.6254,0.5911
+1082608,2017-04-17,2017,Delhi Capitals,Kolkata Knight Riders,arun jaitley stadium,0.0,1.0,0.7273,0.8182,0.373,0.4252,0.3447
+1082609,2017-04-17,2017,Sunrisers Hyderabad,Punjab Kings,rajiv gandhi international stadium,1.0,1.0,0.7273,0.8182,0.4351,0.5628,0.6543
+1082610,2017-04-18,2017,Gujarat Lions,Royal Challengers Bengaluru,saurashtra cricket association stadium,0.0,0.0,0.8182,0.8182,0.4288,0.2791,0.4889
+1082611,2017-04-19,2017,Sunrisers Hyderabad,Delhi Capitals,rajiv gandhi international stadium,1.0,1.0,0.7273,0.8182,0.4174,0.5929,0.6602
+1082612,2017-04-20,2017,Punjab Kings,Mumbai Indians,holkar stadium,0.0,1.0,0.6364,1.0,0.2995,0.3866,0.2906
+1082613,2017-04-21,2017,Kolkata Knight Riders,Gujarat Lions,eden gardens,0.0,1.0,0.8182,0.9091,0.5686,0.5697,0.6161
+1082614,2017-04-22,2017,Mumbai Indians,Delhi Capitals,wankhede stadium,1.0,1.0,0.9091,0.7273,0.572,0.6354,0.7133
+1082615,2017-04-22,2017,Rising Pune Supergiant,Sunrisers Hyderabad,maharashtra cricket association stadium,1.0,0.0,0.6364,0.7273,0.5238,0.3595,0.3575
+1082616,2017-04-23,2017,Gujarat Lions,Punjab Kings,saurashtra cricket association stadium,0.0,0.0,0.6364,0.8182,0.451,0.452,0.6003
+1082617,2017-04-23,2017,Kolkata Knight Riders,Royal Challengers Bengaluru,eden gardens,1.0,1.0,0.9091,0.9091,0.3402,0.3992,0.561
+1082618,2017-04-24,2017,Mumbai Indians,Rising Pune Supergiant,wankhede stadium,0.0,0.0,0.8182,0.8182,0.7113,0.6884,0.6714
+1082620,2017-04-26,2017,Rising Pune Supergiant,Kolkata Knight Riders,maharashtra cricket association stadium,0.0,1.0,0.8182,0.8182,0.3636,0.4336,0.3934
+1082621,2017-04-27,2017,Royal Challengers Bengaluru,Gujarat Lions,m chinnaswamy stadium,0.0,1.0,0.7273,0.7273,0.5814,0.6537,0.5261
+1082622,2017-04-28,2017,Kolkata Knight Riders,Delhi Capitals,eden gardens,1.0,0.0,0.8182,0.8182,0.6002,0.6058,0.694
+1082623,2017-04-28,2017,Punjab Kings,Sunrisers Hyderabad,punjab cricket association stadium,0.0,0.0,0.6364,0.8182,0.509,0.4764,0.3436
+1082624,2017-04-29,2017,Rising Pune Supergiant,Royal Challengers Bengaluru,maharashtra cricket association stadium,1.0,1.0,0.8182,0.7273,0.3056,0.2894,0.4821
+1082626,2017-04-30,2017,Punjab Kings,Delhi Capitals,punjab cricket association stadium,1.0,0.0,0.6364,0.7273,0.5612,0.6317,0.5125
+1082627,2017-04-30,2017,Sunrisers Hyderabad,Kolkata Knight Riders,rajiv gandhi international stadium,1.0,1.0,0.8182,0.9091,0.3996,0.4884,0.4718
+1082628,2017-05-01,2017,Mumbai Indians,Royal Challengers Bengaluru,wankhede stadium,1.0,0.0,0.9091,0.7273,0.6432,0.5068,0.6441
+1082629,2017-05-01,2017,Rising Pune Supergiant,Gujarat Lions,maharashtra cricket association stadium,1.0,0.0,1.0,0.7273,0.542,0.458,0.4929
+1082630,2017-05-02,2017,Delhi Capitals,Sunrisers Hyderabad,arun jaitley stadium,1.0,0.0,0.6364,0.9091,0.4988,0.4548,0.2905
+1082631,2017-05-03,2017,Kolkata Knight Riders,Rising Pune Supergiant,eden gardens,0.0,1.0,0.9091,1.0,0.455,0.573,0.5939
+1082632,2017-05-04,2017,Delhi Capitals,Gujarat Lions,arun jaitley stadium,1.0,0.0,0.7273,0.8182,0.5296,0.4764,0.4172
+1082633,2017-05-05,2017,Royal Challengers Bengaluru,Punjab Kings,m chinnaswamy stadium,0.0,0.0,0.8182,0.7273,0.6674,0.5565,0.5486
+1082634,2017-05-06,2017,Sunrisers Hyderabad,Rising Pune Supergiant,rajiv gandhi international stadium,0.0,0.0,0.8182,1.0,0.6458,0.5128,0.5594
+1082635,2017-05-06,2017,Delhi Capitals,Mumbai Indians,arun jaitley stadium,0.0,0.0,0.9091,0.8182,0.3967,0.3162,0.2924
+1082636,2017-05-07,2017,Royal Challengers Bengaluru,Kolkata Knight Riders,m chinnaswamy stadium,0.0,1.0,0.8182,0.6364,0.5138,0.6224,0.3724
+1082637,2017-05-07,2017,Punjab Kings,Gujarat Lions,punjab cricket association stadium,0.0,1.0,0.9091,0.8182,0.4513,0.542,0.4691
+1082638,2017-05-08,2017,Sunrisers Hyderabad,Mumbai Indians,rajiv gandhi international stadium,1.0,0.0,0.7273,0.8182,0.4118,0.297,0.4209
+1082639,2017-05-09,2017,Punjab Kings,Kolkata Knight Riders,punjab cricket association stadium,1.0,1.0,0.7273,0.8182,0.4218,0.4892,0.3345
+1082640,2017-05-10,2017,Gujarat Lions,Delhi Capitals,green park,0.0,1.0,0.9091,0.8182,0.5183,0.4961,0.5715
+1082641,2017-05-11,2017,Mumbai Indians,Punjab Kings,wankhede stadium,0.0,0.0,0.8182,0.7273,0.6252,0.6456,0.6795
+1082642,2017-05-12,2017,Delhi Capitals,Rising Pune Supergiant,arun jaitley stadium,1.0,1.0,0.8182,0.9091,0.3878,0.4554,0.3879
+1082643,2017-05-13,2017,Gujarat Lions,Sunrisers Hyderabad,green park,0.0,1.0,0.8182,0.8182,0.5292,0.4888,0.3831
+1082644,2017-05-13,2017,Kolkata Knight Riders,Mumbai Indians,eden gardens,0.0,0.0,0.7273,0.3636,0.5873,0.3866,0.4654
+1082645,2017-05-14,2017,Rising Pune Supergiant,Punjab Kings,maharashtra cricket association stadium,1.0,0.0,0.9091,0.6364,0.4756,0.4764,0.5599
+1082646,2017-05-14,2017,Delhi Capitals,Royal Challengers Bengaluru,arun jaitley stadium,0.0,0.0,0.8182,0.5455,0.3838,0.4192,0.5
+1082647,2017-05-16,2017,Mumbai Indians,Rising Pune Supergiant,wankhede stadium,0.0,0.0,0.8182,0.8182,0.67,0.6376,0.5884
+1082649,2017-05-19,2017,Mumbai Indians,Kolkata Knight Riders,m chinnaswamy stadium,1.0,0.0,0.7273,0.6364,0.6122,0.6162,0.5292
+1082650,2017-05-21,2017,Mumbai Indians,Rising Pune Supergiant,rajiv gandhi international stadium,1.0,1.0,0.8182,0.8182,0.547,0.5986,0.5686
+1136562,2018-04-08,2018,Delhi Capitals,Punjab Kings,punjab cricket association stadium,0.0,1.0,0.3636,0.1818,0.4101,0.4822,0.4796
+1136563,2018-04-08,2018,Royal Challengers Bengaluru,Kolkata Knight Riders,eden gardens,0.0,1.0,0.3636,0.3636,0.2862,0.574,0.3948
+1136565,2018-04-10,2018,Kolkata Knight Riders,Chennai Super Kings,ma chidambaram stadium,0.0,1.0,0.8182,0.8182,0.5116,0.5241,0.4424
+1136567,2018-04-12,2018,Mumbai Indians,Sunrisers Hyderabad,rajiv gandhi international stadium,0.0,1.0,0.4545,0.6364,0.5163,0.6106,0.5257
+1136568,2018-04-13,2018,Punjab Kings,Royal Challengers Bengaluru,m chinnaswamy stadium,0.0,1.0,0.6364,0.6364,0.5292,0.2595,0.5168
+1136569,2018-04-14,2018,Mumbai Indians,Delhi Capitals,wankhede stadium,0.0,1.0,0.9091,0.7273,0.5639,0.5538,0.6896
+1136570,2018-04-14,2018,Kolkata Knight Riders,Sunrisers Hyderabad,eden gardens,0.0,1.0,0.7273,1.0,0.5638,0.5649,0.4554
+1136571,2018-04-15,2018,Rajasthan Royals,Royal Challengers Bengaluru,m chinnaswamy stadium,1.0,1.0,1.0,0.9091,0.3628,0.4293,0.5705
+1136572,2018-04-15,2018,Punjab Kings,Chennai Super Kings,punjab cricket association stadium,1.0,1.0,0.7273,0.9091,0.4682,0.49,0.3116
+1136573,2018-04-16,2018,Kolkata Knight Riders,Delhi Capitals,eden gardens,1.0,1.0,0.7273,0.9091,0.5611,0.607,0.6238
+1136574,2018-04-17,2018,Mumbai Indians,Royal Challengers Bengaluru,wankhede stadium,1.0,1.0,1.0,0.7273,0.5209,0.539,0.6314
+1136575,2018-04-18,2018,Rajasthan Royals,Kolkata Knight Riders,sawai mansingh stadium,0.0,1.0,1.0,1.0,0.3746,0.4456,0.4837
+1136576,2018-04-19,2018,Punjab Kings,Sunrisers Hyderabad,punjab cricket association stadium,1.0,1.0,0.8182,0.9091,0.5289,0.4937,0.3517
+1136577,2018-04-20,2018,Chennai Super Kings,Rajasthan Royals,maharashtra cricket association stadium,1.0,1.0,0.9091,0.8182,0.6047,0.5812,0.5948
+1136579,2018-04-21,2018,Delhi Capitals,Royal Challengers Bengaluru,m chinnaswamy stadium,0.0,1.0,0.9091,0.7273,0.4242,0.494,0.4746
+1136580,2018-04-22,2018,Chennai Super Kings,Sunrisers Hyderabad,rajiv gandhi international stadium,1.0,1.0,0.8182,0.9091,0.491,0.5162,0.5359
+1136581,2018-04-22,2018,Mumbai Indians,Rajasthan Royals,sawai mansingh stadium,0.0,1.0,1.0,0.8182,0.5864,0.5897,0.5746
+1136582,2018-04-23,2018,Punjab Kings,Delhi Capitals,arun jaitley stadium,1.0,1.0,0.8182,0.5455,0.4933,0.5954,0.603
+1136583,2018-04-24,2018,Sunrisers Hyderabad,Mumbai Indians,wankhede stadium,1.0,1.0,0.7273,1.0,0.4005,0.4589,0.5114
+1136584,2018-04-25,2018,Royal Challengers Bengaluru,Chennai Super Kings,m chinnaswamy stadium,0.0,1.0,0.6364,1.0,0.449,0.4308,0.3103
+1136585,2018-04-26,2018,Sunrisers Hyderabad,Punjab Kings,rajiv gandhi international stadium,1.0,1.0,0.7273,0.8182,0.4123,0.4698,0.587
+1136586,2018-04-27,2018,Delhi Capitals,Kolkata Knight Riders,arun jaitley stadium,1.0,1.0,0.6364,0.9091,0.3554,0.4768,0.3361
+1136587,2018-04-28,2018,Chennai Super Kings,Mumbai Indians,maharashtra cricket association stadium,0.0,1.0,1.0,0.8182,0.5004,0.482,0.5959
+1136588,2018-04-29,2018,Sunrisers Hyderabad,Rajasthan Royals,sawai mansingh stadium,1.0,1.0,0.8182,0.7273,0.532,0.57,0.5787
+1136589,2018-04-29,2018,Royal Challengers Bengaluru,Kolkata Knight Riders,m chinnaswamy stadium,0.0,1.0,0.5455,0.9091,0.3494,0.5316,0.4054
+1136590,2018-04-30,2018,Chennai Super Kings,Delhi Capitals,maharashtra cricket association stadium,1.0,1.0,0.6364,0.6364,0.505,0.5483,0.7204
+1136591,2018-05-01,2018,Royal Challengers Bengaluru,Mumbai Indians,m chinnaswamy stadium,1.0,1.0,0.7273,0.8182,0.418,0.4555,0.355
+1136593,2018-05-03,2018,Chennai Super Kings,Kolkata Knight Riders,eden gardens,0.0,1.0,0.6364,0.9091,0.4542,0.5165,0.5997
+1136594,2018-05-04,2018,Punjab Kings,Mumbai Indians,holkar stadium,0.0,1.0,0.7273,0.8182,0.4616,0.5269,0.4414
+1136595,2018-05-05,2018,Royal Challengers Bengaluru,Chennai Super Kings,maharashtra cricket association stadium,0.0,1.0,0.7273,0.7273,0.4946,0.4249,0.3236
+1136596,2018-05-05,2018,Delhi Capitals,Sunrisers Hyderabad,rajiv gandhi international stadium,0.0,1.0,0.8182,0.9091,0.3514,0.4468,0.3012
+1136597,2018-05-06,2018,Mumbai Indians,Kolkata Knight Riders,wankhede stadium,1.0,1.0,0.9091,0.9091,0.36,0.5268,0.5071
+1136598,2018-05-06,2018,Rajasthan Royals,Punjab Kings,holkar stadium,0.0,1.0,0.9091,0.7273,0.3598,0.444,0.515
+1136599,2018-05-07,2018,Sunrisers Hyderabad,Royal Challengers Bengaluru,rajiv gandhi international stadium,1.0,1.0,0.9091,0.7273,0.559,0.5758,0.6858
+1136600,2018-05-08,2018,Rajasthan Royals,Punjab Kings,sawai mansingh stadium,1.0,1.0,0.6364,0.6364,0.3247,0.4309,0.4853
+1136601,2018-05-09,2018,Mumbai Indians,Kolkata Knight Riders,eden gardens,1.0,1.0,0.9091,0.7273,0.3909,0.5327,0.5354
+1136602,2018-05-10,2018,Delhi Capitals,Sunrisers Hyderabad,arun jaitley stadium,0.0,1.0,0.7273,0.9091,0.3095,0.4194,0.2795
+1136603,2018-05-11,2018,Chennai Super Kings,Rajasthan Royals,sawai mansingh stadium,0.0,1.0,0.8182,0.6364,0.5745,0.555,0.6346
+1136604,2018-05-12,2018,Kolkata Knight Riders,Punjab Kings,holkar stadium,1.0,1.0,0.8182,0.7273,0.3783,0.4585,0.5495
+1136605,2018-05-12,2018,Delhi Capitals,Royal Challengers Bengaluru,arun jaitley stadium,0.0,1.0,0.5455,0.7273,0.2579,0.4422,0.4685
+1136606,2018-05-13,2018,Sunrisers Hyderabad,Chennai Super Kings,maharashtra cricket association stadium,0.0,1.0,0.8182,0.9091,0.5122,0.5254,0.5275
+1136607,2018-05-13,2018,Mumbai Indians,Rajasthan Royals,wankhede stadium,0.0,1.0,1.0,0.9091,0.4532,0.5141,0.578
+1136608,2018-05-14,2018,Punjab Kings,Royal Challengers Bengaluru,holkar stadium,0.0,1.0,0.8182,0.8182,0.5135,0.5933,0.5325
+1136609,2018-05-15,2018,Rajasthan Royals,Kolkata Knight Riders,eden gardens,0.0,1.0,0.7273,0.8182,0.4521,0.47,0.4873
+1136610,2018-05-16,2018,Mumbai Indians,Punjab Kings,wankhede stadium,1.0,1.0,0.9091,0.7273,0.3974,0.4202,0.621
+1136611,2018-05-17,2018,Royal Challengers Bengaluru,Sunrisers Hyderabad,m chinnaswamy stadium,1.0,1.0,0.9091,0.7273,0.4605,0.3869,0.3298
+1136612,2018-05-18,2018,Delhi Capitals,Chennai Super Kings,arun jaitley stadium,1.0,1.0,0.7273,0.9091,0.2834,0.4172,0.2658
+1136613,2018-05-19,2018,Rajasthan Royals,Royal Challengers Bengaluru,sawai mansingh stadium,1.0,1.0,0.7273,1.0,0.4064,0.4504,0.5466
+1136614,2018-05-19,2018,Sunrisers Hyderabad,Kolkata Knight Riders,rajiv gandhi international stadium,0.0,1.0,0.8182,0.9091,0.4668,0.576,0.551
+1136615,2018-05-20,2018,Delhi Capitals,Mumbai Indians,arun jaitley stadium,1.0,1.0,0.8182,0.8182,0.1942,0.4058,0.3195
+1136616,2018-05-20,2018,Punjab Kings,Chennai Super Kings,maharashtra cricket association stadium,0.0,1.0,0.8182,0.9091,0.5609,0.5684,0.3381
+1136617,2018-05-22,2018,Sunrisers Hyderabad,Chennai Super Kings,wankhede stadium,0.0,1.0,0.8182,0.9091,0.5129,0.5639,0.4735
+1136618,2018-05-23,2018,Kolkata Knight Riders,Rajasthan Royals,eden gardens,1.0,1.0,0.9091,0.8182,0.6162,0.536,0.5435
+1136619,2018-05-25,2018,Sunrisers Hyderabad,Kolkata Knight Riders,eden gardens,1.0,1.0,0.6364,0.9091,0.537,0.49,0.4927
+1136620,2018-05-27,2018,Sunrisers Hyderabad,Chennai Super Kings,wankhede stadium,0.0,1.0,0.8182,0.8182,0.5042,0.5352,0.4609
+1175356,2019-03-23,2019,Royal Challengers Bengaluru,Chennai Super Kings,ma chidambaram stadium,0.0,1.0,0.7273,0.8182,0.4398,0.527,0.3192
+1175357,2019-03-24,2019,Sunrisers Hyderabad,Kolkata Knight Riders,eden gardens,0.0,1.0,0.7273,0.9091,0.4061,0.4625,0.5086
+1175358,2019-03-24,2019,Delhi Capitals,Mumbai Indians,wankhede stadium,1.0,1.0,0.3636,0.7273,0.4019,0.3951,0.3545
+1175359,2019-03-25,2019,Punjab Kings,Rajasthan Royals,sawai mansingh stadium,1.0,1.0,0.5455,0.8182,0.4107,0.5095,0.4161
+1175360,2019-03-26,2019,Delhi Capitals,Chennai Super Kings,arun jaitley stadium,0.0,1.0,0.7273,0.9091,0.3849,0.4922,0.2937
+1175361,2019-03-27,2019,Kolkata Knight Riders,Punjab Kings,eden gardens,1.0,1.0,1.0,0.5455,0.6202,0.5454,0.6344
+1175362,2019-03-28,2019,Mumbai Indians,Royal Challengers Bengaluru,m chinnaswamy stadium,1.0,1.0,0.7273,0.9091,0.5428,0.5737,0.5997
+1175363,2019-03-29,2019,Rajasthan Royals,Sunrisers Hyderabad,rajiv gandhi international stadium,0.0,1.0,0.9091,0.7273,0.4568,0.4154,0.4343
+1175364,2019-03-30,2019,Mumbai Indians,Punjab Kings,punjab cricket association stadium,0.0,1.0,0.9091,0.8182,0.5596,0.4951,0.6197
+1175366,2019-03-31,2019,Sunrisers Hyderabad,Royal Challengers Bengaluru,rajiv gandhi international stadium,1.0,1.0,0.8182,0.9091,0.5076,0.5296,0.6385
+1175367,2019-03-31,2019,Chennai Super Kings,Rajasthan Royals,ma chidambaram stadium,1.0,1.0,0.9091,1.0,0.5426,0.5408,0.6696
+1175368,2019-04-01,2019,Punjab Kings,Delhi Capitals,punjab cricket association stadium,1.0,1.0,0.7273,0.6364,0.4225,0.5148,0.5284
+1175369,2019-04-02,2019,Royal Challengers Bengaluru,Rajasthan Royals,sawai mansingh stadium,0.0,1.0,0.8182,0.8182,0.4774,0.4976,0.4482
+1175370,2019-04-03,2019,Mumbai Indians,Chennai Super Kings,wankhede stadium,1.0,1.0,0.8182,0.9091,0.5186,0.5635,0.372
+1175371,2019-04-04,2019,Delhi Capitals,Sunrisers Hyderabad,arun jaitley stadium,0.0,1.0,0.7273,0.9091,0.4938,0.566,0.3321
+1175372,2019-04-05,2019,Royal Challengers Bengaluru,Kolkata Knight Riders,m chinnaswamy stadium,0.0,1.0,0.6364,1.0,0.329,0.3981,0.3238
+1178393,2019-04-06,2019,Chennai Super Kings,Punjab Kings,ma chidambaram stadium,1.0,1.0,0.8182,0.9091,0.4922,0.5774,0.6776
+1178394,2019-04-06,2019,Mumbai Indians,Sunrisers Hyderabad,rajiv gandhi international stadium,1.0,1.0,0.6364,0.9091,0.4758,0.604,0.4623
+1178395,2019-04-07,2019,Royal Challengers Bengaluru,Delhi Capitals,m chinnaswamy stadium,0.0,1.0,0.6364,0.9091,0.3544,0.4513,0.4991
+1178396,2019-04-07,2019,Rajasthan Royals,Kolkata Knight Riders,sawai mansingh stadium,0.0,1.0,0.8182,0.9091,0.3864,0.4226,0.3864
+1178397,2019-04-08,2019,Sunrisers Hyderabad,Punjab Kings,punjab cricket association stadium,0.0,1.0,1.0,0.8182,0.5135,0.5577,0.6201
+1178398,2019-04-09,2019,Kolkata Knight Riders,Chennai Super Kings,ma chidambaram stadium,0.0,1.0,0.9091,0.8182,0.567,0.5476,0.453
+1178399,2019-04-10,2019,Punjab Kings,Mumbai Indians,wankhede stadium,0.0,1.0,0.7273,0.5455,0.4212,0.4005,0.4034
+1178400,2019-04-11,2019,Rajasthan Royals,Chennai Super Kings,sawai mansingh stadium,0.0,1.0,0.9091,0.8182,0.3924,0.4454,0.3117
+1178401,2019-04-12,2019,Kolkata Knight Riders,Delhi Capitals,eden gardens,0.0,1.0,0.8182,0.9091,0.4088,0.5444,0.6775
+1178402,2019-04-13,2019,Mumbai Indians,Rajasthan Royals,wankhede stadium,0.0,1.0,0.9091,0.9091,0.5469,0.5692,0.6149
+1178403,2019-04-13,2019,Punjab Kings,Royal Challengers Bengaluru,punjab cricket association stadium,0.0,1.0,0.7273,0.9091,0.4358,0.4485,0.5767
+1178404,2019-04-14,2019,Kolkata Knight Riders,Chennai Super Kings,eden gardens,0.0,1.0,0.9091,0.9091,0.4974,0.5556,0.3997
+1178405,2019-04-14,2019,Delhi Capitals,Sunrisers Hyderabad,rajiv gandhi international stadium,1.0,1.0,0.7273,0.6364,0.5304,0.514,0.376
+1178406,2019-04-15,2019,Royal Challengers Bengaluru,Mumbai Indians,wankhede stadium,0.0,1.0,1.0,0.9091,0.3376,0.4172,0.3415
+1178407,2019-04-16,2019,Punjab Kings,Rajasthan Royals,punjab cricket association stadium,1.0,1.0,0.7273,0.7273,0.451,0.4608,0.4618
+1178408,2019-04-17,2019,Chennai Super Kings,Sunrisers Hyderabad,rajiv gandhi international stadium,0.0,1.0,0.8182,0.7273,0.448,0.4878,0.6466
+1178409,2019-04-18,2019,Mumbai Indians,Delhi Capitals,arun jaitley stadium,1.0,1.0,0.8182,0.7273,0.5436,0.5761,0.621
+1178410,2019-04-19,2019,Royal Challengers Bengaluru,Kolkata Knight Riders,eden gardens,1.0,1.0,0.8182,0.9091,0.3194,0.407,0.3297
+1178411,2019-04-20,2019,Mumbai Indians,Rajasthan Royals,sawai mansingh stadium,0.0,1.0,0.8182,0.7273,0.6216,0.5902,0.6157
+1178412,2019-04-20,2019,Punjab Kings,Delhi Capitals,arun jaitley stadium,0.0,1.0,0.8182,0.8182,0.3777,0.4795,0.52
+1178413,2019-04-21,2019,Kolkata Knight Riders,Sunrisers Hyderabad,rajiv gandhi international stadium,0.0,1.0,0.7273,0.8182,0.535,0.5726,0.4885
+1178414,2019-04-21,2019,Royal Challengers Bengaluru,Chennai Super Kings,m chinnaswamy stadium,1.0,1.0,0.9091,0.9091,0.4224,0.4638,0.2579
+1178415,2019-04-22,2019,Rajasthan Royals,Delhi Capitals,sawai mansingh stadium,0.0,1.0,0.7273,0.9091,0.3762,0.4482,0.5301
+1178416,2019-04-23,2019,Sunrisers Hyderabad,Chennai Super Kings,ma chidambaram stadium,0.0,1.0,0.8182,0.9091,0.4762,0.4808,0.4222
+1178417,2019-04-24,2019,Royal Challengers Bengaluru,Punjab Kings,m chinnaswamy stadium,1.0,1.0,0.8182,0.8182,0.499,0.5327,0.4861
+1178418,2019-04-25,2019,Kolkata Knight Riders,Rajasthan Royals,eden gardens,0.0,1.0,0.7273,0.7273,0.574,0.5732,0.5645
+1178419,2019-04-26,2019,Mumbai Indians,Chennai Super Kings,ma chidambaram stadium,1.0,1.0,0.8182,0.6364,0.6166,0.6068,0.4038
+1178420,2019-04-27,2019,Sunrisers Hyderabad,Rajasthan Royals,sawai mansingh stadium,0.0,1.0,0.7273,0.5455,0.6313,0.5279,0.5755
+1178421,2019-04-28,2019,Delhi Capitals,Royal Challengers Bengaluru,arun jaitley stadium,1.0,1.0,0.9091,0.6364,0.4956,0.5833,0.5242
+1178422,2019-04-28,2019,Kolkata Knight Riders,Mumbai Indians,eden gardens,1.0,1.0,0.8182,0.8182,0.3515,0.4406,0.4341
+1178423,2019-04-29,2019,Sunrisers Hyderabad,Punjab Kings,rajiv gandhi international stadium,1.0,1.0,0.7273,0.6364,0.6244,0.564,0.6133
+1178425,2019-05-01,2019,Chennai Super Kings,Delhi Capitals,ma chidambaram stadium,1.0,1.0,0.9091,0.7273,0.4589,0.4279,0.6582
+1178427,2019-05-03,2019,Punjab Kings,Kolkata Knight Riders,punjab cricket association stadium,0.0,1.0,0.8182,0.8182,0.2899,0.4098,0.3865
+1178428,2019-05-04,2019,Rajasthan Royals,Delhi Capitals,arun jaitley stadium,0.0,1.0,0.5455,0.8182,0.2634,0.3878,0.5285
+1178429,2019-05-04,2019,Sunrisers Hyderabad,Royal Challengers Bengaluru,m chinnaswamy stadium,0.0,1.0,0.6364,0.5455,0.4523,0.5148,0.6219
+1178430,2019-05-05,2019,Chennai Super Kings,Punjab Kings,punjab cricket association stadium,0.0,1.0,1.0,0.8182,0.5298,0.5599,0.7307
+1178431,2019-05-05,2019,Kolkata Knight Riders,Mumbai Indians,wankhede stadium,0.0,1.0,0.8182,0.9091,0.3463,0.4589,0.4774
+1181764,2019-05-07,2019,Chennai Super Kings,Mumbai Indians,ma chidambaram stadium,0.0,1.0,0.9091,0.9091,0.3405,0.3983,0.5542
+1181766,2019-05-08,2019,Sunrisers Hyderabad,Delhi Capitals,aca-vdca stadium,0.0,1.0,0.7273,0.7273,0.466,0.5314,0.5493
+1181767,2019-05-10,2019,Delhi Capitals,Chennai Super Kings,aca-vdca stadium,0.0,1.0,0.7273,0.9091,0.3885,0.528,0.3865
+1181768,2019-05-12,2019,Mumbai Indians,Chennai Super Kings,rajiv gandhi international stadium,1.0,1.0,0.9091,0.9091,0.5242,0.6016,0.4664
+1216492,2020-09-19,2020,Mumbai Indians,Chennai Super Kings,zayed cricket stadium,0.0,1.0,0.7273,0.6364,0.617,0.5066,0.4971
+1216534,2020-09-21,2020,Royal Challengers Bengaluru,Sunrisers Hyderabad,dubai international cricket stadium,1.0,1.0,0.4545,0.5455,0.5746,0.3816,0.4277
+1216496,2020-09-22,2020,Rajasthan Royals,Chennai Super Kings,sharjah cricket stadium,1.0,1.0,0.5455,0.5455,0.473,0.299,0.3606
+1216508,2020-09-23,2020,Mumbai Indians,Kolkata Knight Riders,zayed cricket stadium,1.0,1.0,0.9091,0.6364,0.5238,0.5278,0.5667
+1216510,2020-09-24,2020,Punjab Kings,Royal Challengers Bengaluru,dubai international cricket stadium,1.0,1.0,0.7273,0.8182,0.467,0.3751,0.4625
+1216539,2020-09-25,2020,Delhi Capitals,Chennai Super Kings,dubai international cricket stadium,1.0,1.0,0.6364,0.8182,0.5546,0.5877,0.3839
+1216545,2020-09-26,2020,Sunrisers Hyderabad,Kolkata Knight Riders,zayed cricket stadium,0.0,1.0,0.6364,0.5455,0.4952,0.4948,0.4869
+1216527,2020-09-27,2020,Punjab Kings,Rajasthan Royals,sharjah cricket stadium,0.0,1.0,0.9091,0.7273,0.4186,0.5654,0.439
+1216532,2020-09-29,2020,Sunrisers Hyderabad,Delhi Capitals,zayed cricket stadium,1.0,1.0,0.7273,1.0,0.379,0.4858,0.4808
+1216504,2020-09-30,2020,Kolkata Knight Riders,Rajasthan Royals,dubai international cricket stadium,1.0,1.0,0.8182,0.9091,0.5426,0.5218,0.5151
+1216503,2020-10-01,2020,Mumbai Indians,Punjab Kings,zayed cricket stadium,1.0,1.0,1.0,0.9091,0.5866,0.6102,0.6723
+1216516,2020-10-02,2020,Sunrisers Hyderabad,Chennai Super Kings,dubai international cricket stadium,1.0,1.0,0.9091,0.8182,0.519,0.5802,0.4138
+1216514,2020-10-03,2020,Rajasthan Royals,Royal Challengers Bengaluru,zayed cricket stadium,0.0,1.0,0.9091,0.7273,0.4246,0.4763,0.5531
+1216515,2020-10-03,2020,Delhi Capitals,Kolkata Knight Riders,sharjah cricket stadium,1.0,1.0,0.8182,0.9091,0.5298,0.4547,0.4494
+1216513,2020-10-04,2020,Punjab Kings,Chennai Super Kings,dubai international cricket stadium,0.0,1.0,0.7273,0.9091,0.5199,0.4852,0.3496
+1216538,2020-10-04,2020,Mumbai Indians,Sunrisers Hyderabad,sharjah cricket stadium,1.0,1.0,1.0,0.8182,0.6516,0.6438,0.5955
+1216519,2020-10-05,2020,Delhi Capitals,Royal Challengers Bengaluru,dubai international cricket stadium,1.0,1.0,0.8182,0.7273,0.479,0.5006,0.5454
+1216511,2020-10-06,2020,Mumbai Indians,Rajasthan Royals,zayed cricket stadium,1.0,1.0,1.0,0.7273,0.6662,0.5509,0.6402
+1216501,2020-10-07,2020,Kolkata Knight Riders,Chennai Super Kings,zayed cricket stadium,1.0,1.0,0.9091,0.9091,0.5062,0.5706,0.4442
+1216542,2020-10-08,2020,Sunrisers Hyderabad,Punjab Kings,dubai international cricket stadium,1.0,1.0,0.9091,0.6364,0.4554,0.4754,0.599
+1216500,2020-10-09,2020,Delhi Capitals,Rajasthan Royals,sharjah cricket stadium,1.0,1.0,0.9091,0.5455,0.7024,0.575,0.5473
+1216523,2020-10-10,2020,Kolkata Knight Riders,Punjab Kings,zayed cricket stadium,1.0,1.0,0.8182,0.6364,0.4845,0.622,0.6428
+1216525,2020-10-10,2020,Royal Challengers Bengaluru,Chennai Super Kings,dubai international cricket stadium,1.0,1.0,0.9091,0.8182,0.6113,0.543,0.3845
+1216507,2020-10-11,2020,Sunrisers Hyderabad,Rajasthan Royals,dubai international cricket stadium,0.0,1.0,0.8182,0.8182,0.558,0.461,0.5587
+1216529,2020-10-11,2020,Delhi Capitals,Mumbai Indians,zayed cricket stadium,0.0,1.0,0.7273,1.0,0.435,0.5312,0.3972
+1216540,2020-10-12,2020,Royal Challengers Bengaluru,Kolkata Knight Riders,sharjah cricket stadium,1.0,1.0,0.8182,0.8182,0.6022,0.5611,0.4146
+1216528,2020-10-13,2020,Chennai Super Kings,Sunrisers Hyderabad,dubai international cricket stadium,1.0,1.0,0.9091,0.8182,0.4762,0.4562,0.5457
+1216543,2020-10-14,2020,Delhi Capitals,Rajasthan Royals,dubai international cricket stadium,1.0,1.0,0.7273,0.9091,0.5484,0.6114,0.5459
+1216531,2020-10-15,2020,Royal Challengers Bengaluru,Punjab Kings,sharjah cricket stadium,0.0,1.0,0.9091,0.6364,0.5258,0.5468,0.5968
+1216526,2020-10-16,2020,Kolkata Knight Riders,Mumbai Indians,zayed cricket stadium,0.0,1.0,0.8182,0.9091,0.3774,0.4012,0.3886
+1216509,2020-10-17,2020,Chennai Super Kings,Delhi Capitals,sharjah cricket stadium,0.0,1.0,0.9091,0.7273,0.4527,0.4039,0.5267
+1216522,2020-10-17,2020,Rajasthan Royals,Royal Challengers Bengaluru,dubai international cricket stadium,0.0,1.0,0.9091,0.8182,0.3827,0.4087,0.4968
+1216533,2020-10-19,2020,Chennai Super Kings,Rajasthan Royals,zayed cricket stadium,0.0,1.0,0.8182,0.9091,0.4962,0.5046,0.5968
+1216546,2020-10-20,2020,Delhi Capitals,Punjab Kings,dubai international cricket stadium,0.0,1.0,0.8182,0.7273,0.5741,0.5518,0.6436
+1216494,2020-10-21,2020,Kolkata Knight Riders,Royal Challengers Bengaluru,zayed cricket stadium,0.0,1.0,0.6364,0.9091,0.386,0.4005,0.5441
+1216518,2020-10-22,2020,Rajasthan Royals,Sunrisers Hyderabad,dubai international cricket stadium,0.0,1.0,0.9091,0.7273,0.4519,0.4447,0.476
+1216521,2020-10-23,2020,Chennai Super Kings,Mumbai Indians,sharjah cricket stadium,0.0,1.0,0.6364,0.8182,0.3186,0.3668,0.372
+1216497,2020-10-24,2020,Kolkata Knight Riders,Delhi Capitals,zayed cricket stadium,1.0,1.0,0.7273,0.9091,0.4818,0.4492,0.4773
+1216498,2020-10-24,2020,Punjab Kings,Sunrisers Hyderabad,dubai international cricket stadium,1.0,1.0,0.9091,0.9091,0.5061,0.5286,0.4183
+1216541,2020-10-25,2020,Mumbai Indians,Rajasthan Royals,zayed cricket stadium,0.0,1.0,0.9091,0.9091,0.6625,0.6489,0.706
+1216544,2020-10-25,2020,Royal Challengers Bengaluru,Chennai Super Kings,dubai international cricket stadium,0.0,1.0,0.8182,0.5455,0.5768,0.6026,0.4774
+1216520,2020-10-26,2020,Kolkata Knight Riders,Punjab Kings,sharjah cricket stadium,0.0,1.0,0.9091,0.9091,0.451,0.5144,0.5855
+1216524,2020-10-27,2020,Sunrisers Hyderabad,Delhi Capitals,dubai international cricket stadium,1.0,1.0,0.7273,0.9091,0.4468,0.4072,0.4701
+1216499,2020-10-28,2020,Royal Challengers Bengaluru,Mumbai Indians,zayed cricket stadium,0.0,1.0,0.7273,0.9091,0.4644,0.4846,0.3377
+1216536,2020-10-29,2020,Kolkata Knight Riders,Chennai Super Kings,dubai international cricket stadium,0.0,1.0,0.8182,0.5455,0.4755,0.5138,0.4747
+1216537,2020-10-30,2020,Punjab Kings,Rajasthan Royals,zayed cricket stadium,0.0,1.0,0.9091,0.9091,0.585,0.5585,0.4822
+1216502,2020-10-31,2020,Royal Challengers Bengaluru,Sunrisers Hyderabad,sharjah cricket stadium,0.0,1.0,0.8182,0.6364,0.5454,0.584,0.4707
+1216535,2020-10-31,2020,Delhi Capitals,Mumbai Indians,dubai international cricket stadium,0.0,1.0,0.8182,0.7273,0.4497,0.4462,0.3461
+1216506,2020-11-01,2020,Punjab Kings,Chennai Super Kings,zayed cricket stadium,0.0,1.0,0.8182,0.8182,0.4524,0.5736,0.3961
+1216530,2020-11-01,2020,Kolkata Knight Riders,Rajasthan Royals,dubai international cricket stadium,1.0,1.0,0.8182,0.9091,0.5556,0.5507,0.5072
+1216505,2020-11-02,2020,Royal Challengers Bengaluru,Delhi Capitals,zayed cricket stadium,0.0,1.0,0.7273,0.8182,0.5028,0.5622,0.4677
+1216495,2020-11-03,2020,Mumbai Indians,Sunrisers Hyderabad,sharjah cricket stadium,0.0,1.0,0.7273,0.7273,0.5629,0.699,0.6501
+1237177,2020-11-05,2020,Mumbai Indians,Delhi Capitals,dubai international cricket stadium,1.0,1.0,0.8182,0.9091,0.5372,0.5666,0.6427
+1237178,2020-11-06,2020,Royal Challengers Bengaluru,Sunrisers Hyderabad,zayed cricket stadium,0.0,1.0,0.7273,0.8182,0.6178,0.5665,0.4123
+1237180,2020-11-08,2020,Delhi Capitals,Sunrisers Hyderabad,zayed cricket stadium,1.0,1.0,0.9091,0.9091,0.5562,0.4772,0.4487
+1237181,2020-11-10,2020,Delhi Capitals,Mumbai Indians,dubai international cricket stadium,0.0,1.0,0.9091,0.9091,0.4142,0.4058,0.353
+1254058,2021-04-09,2021,Mumbai Indians,Royal Challengers Bengaluru,ma chidambaram stadium,0.0,1.0,0.8182,0.4545,0.5838,0.5618,0.7218
+1254059,2021-04-10,2021,Chennai Super Kings,Delhi Capitals,wankhede stadium,0.0,1.0,0.7273,0.6364,0.4096,0.4932,0.5569
+1254060,2021-04-11,2021,Kolkata Knight Riders,Sunrisers Hyderabad,ma chidambaram stadium,1.0,1.0,0.8182,0.6364,0.4493,0.4812,0.4775
+1254061,2021-04-12,2021,Punjab Kings,Rajasthan Royals,wankhede stadium,1.0,1.0,0.7273,0.5455,0.3978,0.4714,0.4573
+1254062,2021-04-13,2021,Mumbai Indians,Kolkata Knight Riders,ma chidambaram stadium,1.0,1.0,0.9091,0.8182,0.5188,0.551,0.6259
+1254063,2021-04-14,2021,Royal Challengers Bengaluru,Sunrisers Hyderabad,ma chidambaram stadium,1.0,1.0,0.6364,0.7273,0.4282,0.5034,0.4396
+1254064,2021-04-15,2021,Delhi Capitals,Rajasthan Royals,wankhede stadium,0.0,1.0,0.6364,0.4545,0.4142,0.4303,0.5596
+1254065,2021-04-16,2021,Punjab Kings,Chennai Super Kings,wankhede stadium,0.0,1.0,0.7273,0.9091,0.4266,0.529,0.4046
+1254066,2021-04-17,2021,Mumbai Indians,Sunrisers Hyderabad,ma chidambaram stadium,1.0,1.0,0.9091,0.5455,0.5584,0.5074,0.6575
+1254067,2021-04-18,2021,Royal Challengers Bengaluru,Kolkata Knight Riders,ma chidambaram stadium,1.0,1.0,0.9091,1.0,0.4362,0.4938,0.4588
+1254068,2021-04-18,2021,Punjab Kings,Delhi Capitals,wankhede stadium,0.0,1.0,0.9091,0.7273,0.3355,0.548,0.4334
+1254069,2021-04-19,2021,Chennai Super Kings,Rajasthan Royals,wankhede stadium,1.0,1.0,1.0,0.8182,0.3879,0.4548,0.5799
+1254070,2021-04-20,2021,Mumbai Indians,Delhi Capitals,ma chidambaram stadium,0.0,1.0,0.9091,0.8182,0.5899,0.646,0.6541
+1254071,2021-04-21,2021,Punjab Kings,Sunrisers Hyderabad,ma chidambaram stadium,0.0,1.0,0.8182,0.4545,0.4234,0.3451,0.432
+1254072,2021-04-21,2021,Chennai Super Kings,Kolkata Knight Riders,wankhede stadium,1.0,1.0,0.9091,0.8182,0.3481,0.4518,0.5684
+1254073,2021-04-22,2021,Rajasthan Royals,Royal Challengers Bengaluru,wankhede stadium,0.0,1.0,0.9091,0.9091,0.4426,0.5057,0.4743
+1254074,2021-04-23,2021,Mumbai Indians,Punjab Kings,ma chidambaram stadium,0.0,1.0,0.9091,0.7273,0.5848,0.6074,0.727
+1254075,2021-04-24,2021,Kolkata Knight Riders,Rajasthan Royals,wankhede stadium,0.0,1.0,0.8182,0.8182,0.5432,0.5115,0.5371
+1254076,2021-04-25,2021,Chennai Super Kings,Royal Challengers Bengaluru,wankhede stadium,1.0,1.0,0.9091,0.8182,0.406,0.473,0.5772
+1254078,2021-04-26,2021,Punjab Kings,Kolkata Knight Riders,narendra modi stadium,0.0,1.0,0.8182,0.9091,0.3707,0.4168,0.4608
+1254079,2021-04-27,2021,Royal Challengers Bengaluru,Delhi Capitals,narendra modi stadium,1.0,1.0,0.8182,0.8182,0.417,0.4825,0.4563
+1254080,2021-04-28,2021,Sunrisers Hyderabad,Chennai Super Kings,arun jaitley stadium,0.0,1.0,0.6364,0.9091,0.5198,0.5025,0.4127
+1254081,2021-04-29,2021,Rajasthan Royals,Mumbai Indians,arun jaitley stadium,0.0,1.0,0.9091,0.9091,0.2932,0.3952,0.3363
+1254082,2021-04-29,2021,Kolkata Knight Riders,Delhi Capitals,narendra modi stadium,0.0,1.0,1.0,0.8182,0.4772,0.492,0.4659
+1254083,2021-04-30,2021,Punjab Kings,Royal Challengers Bengaluru,narendra modi stadium,1.0,1.0,0.6364,0.9091,0.4048,0.4744,0.4135
+1254084,2021-05-01,2021,Chennai Super Kings,Mumbai Indians,arun jaitley stadium,0.0,1.0,0.9091,0.8182,0.3487,0.3558,0.4599
+1254085,2021-05-02,2021,Rajasthan Royals,Sunrisers Hyderabad,arun jaitley stadium,1.0,1.0,0.7273,0.7273,0.302,0.4756,0.4629
+1254086,2021-05-02,2021,Punjab Kings,Delhi Capitals,narendra modi stadium,0.0,1.0,0.7273,0.8182,0.3542,0.4081,0.4048
+1254104,2021-09-19,2021,Chennai Super Kings,Mumbai Indians,dubai international cricket stadium,1.0,1.0,0.8182,0.7273,0.397,0.3769,0.4337
+1254087,2021-09-20,2021,Royal Challengers Bengaluru,Kolkata Knight Riders,zayed cricket stadium,0.0,1.0,0.7273,0.8182,0.4894,0.4754,0.5181
+1254111,2021-09-21,2021,Rajasthan Royals,Punjab Kings,dubai international cricket stadium,1.0,1.0,0.6364,0.5455,0.4966,0.4955,0.5467
+1254105,2021-09-22,2021,Sunrisers Hyderabad,Delhi Capitals,dubai international cricket stadium,0.0,1.0,0.8182,0.8182,0.5232,0.484,0.4337
+1254096,2021-09-23,2021,Mumbai Indians,Kolkata Knight Riders,zayed cricket stadium,0.0,1.0,0.8182,0.8182,0.5815,0.5794,0.6507
+1254113,2021-09-24,2021,Royal Challengers Bengaluru,Chennai Super Kings,sharjah cricket stadium,0.0,1.0,0.6364,0.9091,0.4374,0.491,0.3699
+1254097,2021-09-25,2021,Delhi Capitals,Rajasthan Royals,zayed cricket stadium,1.0,1.0,0.8182,0.6364,0.5893,0.6156,0.5718
+1254107,2021-09-25,2021,Punjab Kings,Sunrisers Hyderabad,sharjah cricket stadium,1.0,1.0,0.7273,0.8182,0.347,0.408,0.4466
+1254098,2021-09-26,2021,Kolkata Knight Riders,Chennai Super Kings,zayed cricket stadium,0.0,1.0,0.8182,0.9091,0.4631,0.588,0.3885
+1254108,2021-09-26,2021,Royal Challengers Bengaluru,Mumbai Indians,dubai international cricket stadium,1.0,1.0,0.8182,1.0,0.3492,0.3877,0.346
+1254100,2021-09-27,2021,Rajasthan Royals,Sunrisers Hyderabad,dubai international cricket stadium,0.0,1.0,0.6364,0.4545,0.3995,0.3937,0.5229
+1254092,2021-09-28,2021,Delhi Capitals,Kolkata Knight Riders,sharjah cricket stadium,0.0,1.0,0.8182,0.7273,0.4434,0.4948,0.5744
+1254099,2021-09-28,2021,Punjab Kings,Mumbai Indians,zayed cricket stadium,0.0,1.0,0.7273,0.8182,0.345,0.364,0.3299
+1254103,2021-09-29,2021,Rajasthan Royals,Royal Challengers Bengaluru,dubai international cricket stadium,0.0,1.0,0.7273,0.8182,0.4236,0.4844,0.474
+1254091,2021-09-30,2021,Sunrisers Hyderabad,Chennai Super Kings,sharjah cricket stadium,0.0,1.0,0.5455,0.9091,0.5061,0.5656,0.3401
+1254102,2021-10-01,2021,Kolkata Knight Riders,Punjab Kings,dubai international cricket stadium,0.0,1.0,0.7273,0.8182,0.5084,0.5601,0.5917
+1254089,2021-10-02,2021,Chennai Super Kings,Rajasthan Royals,zayed cricket stadium,0.0,1.0,0.8182,0.5455,0.4571,0.5572,0.6868
+1254112,2021-10-02,2021,Mumbai Indians,Delhi Capitals,sharjah cricket stadium,0.0,1.0,0.8182,0.8182,0.5047,0.5174,0.5612
+1254090,2021-10-03,2021,Royal Challengers Bengaluru,Punjab Kings,sharjah cricket stadium,1.0,1.0,0.9091,0.8182,0.4812,0.5031,0.5614
+1254109,2021-10-03,2021,Sunrisers Hyderabad,Kolkata Knight Riders,dubai international cricket stadium,0.0,1.0,0.5455,0.7273,0.4354,0.586,0.4609
+1254110,2021-10-04,2021,Chennai Super Kings,Delhi Capitals,dubai international cricket stadium,0.0,1.0,0.8182,0.8182,0.3966,0.4158,0.551
+1254093,2021-10-05,2021,Rajasthan Royals,Mumbai Indians,sharjah cricket stadium,0.0,1.0,0.6364,0.7273,0.214,0.38,0.3684
+1254095,2021-10-06,2021,Sunrisers Hyderabad,Royal Challengers Bengaluru,zayed cricket stadium,1.0,1.0,0.7273,0.9091,0.4398,0.5803,0.4323
+1254094,2021-10-07,2021,Chennai Super Kings,Punjab Kings,dubai international cricket stadium,0.0,1.0,0.8182,0.7273,0.5723,0.5181,0.6741
+1254106,2021-10-07,2021,Kolkata Knight Riders,Rajasthan Royals,sharjah cricket stadium,1.0,1.0,0.8182,0.6364,0.5614,0.5542,0.5541
+1254088,2021-10-08,2021,Mumbai Indians,Sunrisers Hyderabad,zayed cricket stadium,1.0,1.0,0.7273,0.7273,0.6076,0.5427,0.6466
+1254101,2021-10-08,2021,Delhi Capitals,Royal Challengers Bengaluru,dubai international cricket stadium,0.0,1.0,0.9091,0.9091,0.5344,0.5708,0.5906
+1254114,2021-10-10,2021,Delhi Capitals,Chennai Super Kings,dubai international cricket stadium,0.0,1.0,0.9091,0.9091,0.5766,0.5743,0.4829
+1254115,2021-10-11,2021,Royal Challengers Bengaluru,Kolkata Knight Riders,sharjah cricket stadium,0.0,1.0,1.0,0.8182,0.4019,0.507,0.4902
+1254116,2021-10-13,2021,Delhi Capitals,Kolkata Knight Riders,sharjah cricket stadium,0.0,1.0,0.9091,1.0,0.4568,0.5226,0.5198
+1254117,2021-10-15,2021,Chennai Super Kings,Kolkata Knight Riders,dubai international cricket stadium,1.0,1.0,0.9091,1.0,0.392,0.4636,0.5496
+1304047,2022-03-26,2022,Chennai Super Kings,Kolkata Knight Riders,wankhede stadium,0.0,1.0,0.4545,0.4545,0.3782,0.4234,0.5751
+1304048,2022-03-27,2022,Mumbai Indians,Delhi Capitals,brabourne stadium,0.0,1.0,0.3636,0.3636,0.4071,0.5519,0.5793
+1304049,2022-03-27,2022,Royal Challengers Bengaluru,Punjab Kings,dy patil stadium,0.0,1.0,0.3636,0.3636,0.506,0.5223,0.5539
+1304051,2022-03-29,2022,Rajasthan Royals,Sunrisers Hyderabad,maharashtra cricket association stadium,1.0,1.0,0.3636,0.4545,0.5736,0.6399,0.4924
+1304052,2022-03-30,2022,Kolkata Knight Riders,Royal Challengers Bengaluru,dy patil stadium,0.0,1.0,0.7273,0.6364,0.6026,0.6193,0.572
+1304053,2022-03-31,2022,Chennai Super Kings,Lucknow Super Giants,brabourne stadium,0.0,1.0,0.7273,0.9091,0.3664,0.5382,0.6268
+1304054,2022-04-01,2022,Punjab Kings,Kolkata Knight Riders,wankhede stadium,0.0,1.0,0.9091,0.9091,0.2605,0.2732,0.4224
+1304055,2022-04-02,2022,Rajasthan Royals,Mumbai Indians,dy patil stadium,1.0,1.0,0.7273,0.9091,0.5448,0.717,0.3565
+1304056,2022-04-02,2022,Gujarat Titans,Delhi Capitals,maharashtra cricket association stadium,1.0,1.0,1.0,0.8182,0.5143,0.5748,0.439
+1304057,2022-04-03,2022,Punjab Kings,Chennai Super Kings,brabourne stadium,1.0,1.0,0.8182,0.7273,0.4174,0.3402,0.3715
+1304058,2022-04-04,2022,Lucknow Super Giants,Sunrisers Hyderabad,dy patil stadium,1.0,1.0,0.9091,0.5455,0.575,0.6294,0.5504
+1304059,2022-04-05,2022,Rajasthan Royals,Royal Challengers Bengaluru,wankhede stadium,0.0,1.0,0.9091,1.0,0.5639,0.6542,0.4765
+1304060,2022-04-06,2022,Mumbai Indians,Kolkata Knight Riders,maharashtra cricket association stadium,0.0,1.0,0.8182,0.8182,0.3462,0.3556,0.5354
+1304061,2022-04-07,2022,Delhi Capitals,Lucknow Super Giants,dy patil stadium,0.0,1.0,0.7273,0.8182,0.5327,0.477,0.5428
+1304062,2022-04-08,2022,Punjab Kings,Gujarat Titans,brabourne stadium,0.0,1.0,0.7273,0.8182,0.3474,0.3001,0.4535
+1304063,2022-04-09,2022,Chennai Super Kings,Sunrisers Hyderabad,dy patil stadium,0.0,1.0,0.8182,0.8182,0.5494,0.4646,0.6356
+1304064,2022-04-09,2022,Mumbai Indians,Royal Challengers Bengaluru,maharashtra cricket association stadium,0.0,1.0,0.7273,0.9091,0.383,0.4808,0.5578
+1304065,2022-04-10,2022,Delhi Capitals,Kolkata Knight Riders,brabourne stadium,1.0,1.0,0.8182,0.8182,0.4384,0.3951,0.4602
+1304066,2022-04-10,2022,Rajasthan Royals,Lucknow Super Giants,wankhede stadium,1.0,1.0,0.8182,0.7273,0.5149,0.5303,0.4474
+1304067,2022-04-11,2022,Gujarat Titans,Sunrisers Hyderabad,dy patil stadium,0.0,1.0,0.8182,0.8182,0.6208,0.602,0.5844
+1304068,2022-04-12,2022,Chennai Super Kings,Royal Challengers Bengaluru,dy patil stadium,1.0,1.0,0.9091,0.7273,0.5362,0.4675,0.5144
+1304069,2022-04-13,2022,Punjab Kings,Mumbai Indians,maharashtra cricket association stadium,1.0,1.0,0.8182,0.9091,0.48,0.5152,0.3999
+1304070,2022-04-14,2022,Gujarat Titans,Rajasthan Royals,dy patil stadium,1.0,1.0,0.8182,0.7273,0.4952,0.4772,0.5314
+1304071,2022-04-15,2022,Kolkata Knight Riders,Sunrisers Hyderabad,brabourne stadium,0.0,1.0,0.7273,0.8182,0.6488,0.7056,0.592
+1304072,2022-04-16,2022,Lucknow Super Giants,Mumbai Indians,brabourne stadium,1.0,1.0,0.8182,0.8182,0.4553,0.6252,0.4613
+1304073,2022-04-16,2022,Royal Challengers Bengaluru,Delhi Capitals,wankhede stadium,1.0,1.0,0.8182,0.9091,0.3246,0.4226,0.4731
+1304074,2022-04-17,2022,Punjab Kings,Sunrisers Hyderabad,dy patil stadium,0.0,1.0,0.8182,0.9091,0.488,0.4832,0.4959
+1304075,2022-04-17,2022,Chennai Super Kings,Gujarat Titans,maharashtra cricket association stadium,0.0,1.0,1.0,0.7273,0.4771,0.4566,0.5345
+1304076,2022-04-18,2022,Rajasthan Royals,Kolkata Knight Riders,brabourne stadium,1.0,1.0,0.8182,0.8182,0.4082,0.4898,0.4311
+1304077,2022-04-19,2022,Royal Challengers Bengaluru,Lucknow Super Giants,dy patil stadium,1.0,1.0,0.8182,0.9091,0.4272,0.4585,0.5158
+1304078,2022-04-20,2022,Punjab Kings,Delhi Capitals,brabourne stadium,0.0,1.0,0.9091,1.0,0.3502,0.3312,0.4301
+1304079,2022-04-21,2022,Mumbai Indians,Chennai Super Kings,dy patil stadium,0.0,1.0,0.7273,0.8182,0.412,0.434,0.4802
+1304080,2022-04-22,2022,Rajasthan Royals,Delhi Capitals,wankhede stadium,1.0,1.0,0.8182,1.0,0.5168,0.5224,0.4419
+1304081,2022-04-23,2022,Gujarat Titans,Kolkata Knight Riders,dy patil stadium,1.0,1.0,0.8182,0.7273,0.406,0.4814,0.5208
+1304082,2022-04-23,2022,Royal Challengers Bengaluru,Sunrisers Hyderabad,brabourne stadium,0.0,1.0,0.9091,0.9091,0.5074,0.5069,0.5548
+1304083,2022-04-24,2022,Lucknow Super Giants,Mumbai Indians,wankhede stadium,1.0,1.0,0.9091,0.7273,0.528,0.5826,0.4921
+1304084,2022-04-25,2022,Punjab Kings,Chennai Super Kings,wankhede stadium,1.0,1.0,0.7273,0.8182,0.299,0.3988,0.3901
+1304085,2022-04-26,2022,Rajasthan Royals,Royal Challengers Bengaluru,maharashtra cricket association stadium,1.0,1.0,0.8182,0.9091,0.5548,0.5504,0.4687
+1304086,2022-04-27,2022,Sunrisers Hyderabad,Gujarat Titans,wankhede stadium,0.0,1.0,0.9091,0.8182,0.3601,0.3542,0.4532
+1304087,2022-04-28,2022,Kolkata Knight Riders,Delhi Capitals,wankhede stadium,0.0,1.0,0.5455,0.8182,0.3027,0.5732,0.4805
+1304088,2022-04-29,2022,Lucknow Super Giants,Punjab Kings,maharashtra cricket association stadium,1.0,1.0,0.9091,0.7273,0.5232,0.6386,0.5533
+1304089,2022-04-30,2022,Royal Challengers Bengaluru,Gujarat Titans,brabourne stadium,0.0,1.0,0.8182,0.8182,0.4843,0.4516,0.448
+1304090,2022-04-30,2022,Rajasthan Royals,Mumbai Indians,dy patil stadium,0.0,1.0,0.9091,0.6364,0.5906,0.54,0.5185
+1304091,2022-05-01,2022,Lucknow Super Giants,Delhi Capitals,wankhede stadium,1.0,1.0,0.8182,0.8182,0.337,0.458,0.4909
+1304092,2022-05-01,2022,Chennai Super Kings,Sunrisers Hyderabad,maharashtra cricket association stadium,1.0,1.0,0.7273,1.0,0.4871,0.5436,0.5461
+1304093,2022-05-02,2022,Rajasthan Royals,Kolkata Knight Riders,wankhede stadium,0.0,1.0,0.9091,0.6364,0.4962,0.4521,0.5075
+1304094,2022-05-03,2022,Gujarat Titans,Punjab Kings,dy patil stadium,0.0,1.0,0.8182,0.8182,0.595,0.6978,0.6264
+1304095,2022-05-04,2022,Royal Challengers Bengaluru,Chennai Super Kings,maharashtra cricket association stadium,1.0,1.0,0.8182,0.8182,0.5025,0.4598,0.4488
+1304096,2022-05-05,2022,Delhi Capitals,Sunrisers Hyderabad,brabourne stadium,1.0,1.0,0.7273,0.7273,0.5776,0.6463,0.5433
+1304097,2022-05-06,2022,Mumbai Indians,Gujarat Titans,brabourne stadium,1.0,1.0,0.7273,0.9091,0.496,0.4045,0.4489
+1304098,2022-05-07,2022,Punjab Kings,Rajasthan Royals,wankhede stadium,0.0,1.0,0.9091,0.9091,0.2942,0.2972,0.4841
+1304099,2022-05-07,2022,Lucknow Super Giants,Kolkata Knight Riders,maharashtra cricket association stadium,1.0,1.0,0.9091,0.7273,0.5315,0.4168,0.5381
+1304100,2022-05-08,2022,Royal Challengers Bengaluru,Sunrisers Hyderabad,wankhede stadium,1.0,1.0,0.8182,0.7273,0.5542,0.54,0.5499
+1304101,2022-05-08,2022,Chennai Super Kings,Delhi Capitals,dy patil stadium,1.0,1.0,0.8182,0.7273,0.4048,0.412,0.5
+1304102,2022-05-09,2022,Kolkata Knight Riders,Mumbai Indians,dy patil stadium,1.0,1.0,0.7273,0.7273,0.5848,0.6031,0.4667
+1304103,2022-05-10,2022,Gujarat Titans,Lucknow Super Giants,maharashtra cricket association stadium,1.0,1.0,0.7273,0.9091,0.5732,0.5319,0.4882
+1304104,2022-05-11,2022,Rajasthan Royals,Delhi Capitals,dy patil stadium,0.0,1.0,0.9091,0.7273,0.4768,0.4802,0.4755
+1304105,2022-05-12,2022,Chennai Super Kings,Mumbai Indians,wankhede stadium,0.0,1.0,0.8182,0.7273,0.6008,0.4546,0.5406
+1304106,2022-05-13,2022,Punjab Kings,Royal Challengers Bengaluru,brabourne stadium,1.0,1.0,0.9091,0.9091,0.311,0.403,0.4246
+1304107,2022-05-14,2022,Kolkata Knight Riders,Sunrisers Hyderabad,maharashtra cricket association stadium,1.0,1.0,0.8182,1.0,0.613,0.6826,0.5534
+1304108,2022-05-15,2022,Chennai Super Kings,Gujarat Titans,wankhede stadium,0.0,1.0,0.5455,0.7273,0.3577,0.5195,0.4755
+1304109,2022-05-15,2022,Rajasthan Royals,Lucknow Super Giants,brabourne stadium,1.0,1.0,0.8182,1.0,0.5838,0.592,0.442
+1304110,2022-05-16,2022,Delhi Capitals,Punjab Kings,dy patil stadium,1.0,1.0,0.8182,0.9091,0.6922,0.6932,0.565
+1304111,2022-05-17,2022,Sunrisers Hyderabad,Mumbai Indians,wankhede stadium,1.0,1.0,0.8182,0.6364,0.4782,0.394,0.4161
+1304112,2022-05-18,2022,Lucknow Super Giants,Kolkata Knight Riders,dy patil stadium,1.0,1.0,0.7273,0.8182,0.4633,0.3777,0.5058
+1304113,2022-05-19,2022,Gujarat Titans,Royal Challengers Bengaluru,wankhede stadium,0.0,1.0,0.8182,0.9091,0.5134,0.4968,0.5599
+1304114,2022-05-20,2022,Chennai Super Kings,Rajasthan Royals,brabourne stadium,0.0,1.0,0.5455,0.9091,0.2441,0.467,0.5216
+1304115,2022-05-21,2022,Delhi Capitals,Mumbai Indians,wankhede stadium,0.0,1.0,0.9091,0.7273,0.7098,0.5962,0.5393
+1304116,2022-05-22,2022,Sunrisers Hyderabad,Punjab Kings,wankhede stadium,0.0,1.0,0.6364,0.6364,0.4261,0.5255,0.4999
+1312197,2022-05-24,2022,Rajasthan Royals,Gujarat Titans,eden gardens,0.0,1.0,0.9091,0.9091,0.5698,0.5452,0.4577
+1312198,2022-05-25,2022,Royal Challengers Bengaluru,Lucknow Super Giants,eden gardens,1.0,1.0,1.0,0.8182,0.4412,0.5668,0.4891
+1312199,2022-05-27,2022,Royal Challengers Bengaluru,Rajasthan Royals,narendra modi stadium,0.0,1.0,1.0,1.0,0.377,0.4032,0.5422
+1312200,2022-05-29,2022,Rajasthan Royals,Gujarat Titans,narendra modi stadium,0.0,1.0,1.0,0.9091,0.5236,0.5693,0.4471

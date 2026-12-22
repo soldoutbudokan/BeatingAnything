@@ -227,13 +227,13 @@ def held_out_shock(year, spreads):
 
 
 # %% forecasts
-def forecast_season(year, n=None, verbose=True, shock=None, suffix=""):
-    """Both information states for every full-length IPL match of `year` with a result, from the fold's
-    parameters. Same loop and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates, and a
-    side that used no Impact Player gets its twelfth man from the projection. n: simulations a match (default: 4,000
-    from 2023, as declared for the first block, and SIMS_LONG before). shock: {sd, innings_sd} to play with in place of
-    the fold's own (the direction stays). Saved as process_<year><suffix>.parquet with n and the sizes in each row."""
-    from models.ipl import process
+def forecast_season(year, n=None, verbose=True, shock=None, suffix="", corrected=False):
+    """Both information states for every full-length IPL match of `year` with a result, from the fold's parameters. Same loop
+    and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates. n: simulations a match (default:
+    4,000 from 2023, as declared for the first block, and SIMS_LONG before). shock: {sd, innings_sd} to play with in place
+    of the fold's own (the direction stays). corrected: put back, before each match, what the ratings have missed so far
+    (models/ipl/form.py). Saved as process_<year><suffix>.parquet with n and the sizes in each row."""
+    from models.ipl import form, process
     from models.ipl.sim import Params
     H = process.History()
     H.cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
@@ -241,11 +241,13 @@ def forecast_season(year, n=None, verbose=True, shock=None, suffix=""):
     P = Params.load(params_path(year))
     if shock is not None:
         P.shock_sd, P.shock_inn_sd = float(shock["sd"]), float(shock["innings_sd"])
+    F, unit = (form.load(year), form.unit_of(year)) if corrected else (None, None)
     ms = H.m[(H.m["year"] == year) & (H.m["result"].isin(["win", "tie"])) & (~H.m["reduced"])]
     rows = []
     for k, r in enumerate(ms.itertuples()):
+        Q = P if F is None else form.Adjusted(P, *F.before(r.date), unit)
         for state in STATES:
-            fc = process.forecast(P, H, r, state, n=n, seed=10 * k + (state == "post_toss"), fill=True)
+            fc = process.forecast(Q, H, r, state, n=n, seed=10 * k + (state == "post_toss"))
             if fc is None:
                 continue
             rows.append(dict(match_id=r.match_id, date=r.date, year=year, team1=r.team1, team2=r.team2, venue=r.venue,
