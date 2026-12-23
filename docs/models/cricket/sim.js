@@ -285,7 +285,7 @@
     var role = (team.roles && team.roles[id] && team.roles[id].bat) || 'middle';
     var pri = P.raw.batter_priors, v = (pri[role] || pri[OLDER[role]] || pri.middle).slice();
     ownTerms(P, v, team, id, 'bat', role);
-    add(v, (P.raw.team_prior[team.name] || {}).bat);
+    add(v, (P.raw.team_prior[team.name] || P.raw.team_prior.other || {}).bat);
     return { b: v, pp: ZERO, de: ZERO, sp: ZERO, ea: ZERO, aw: ZERO, hand: (team.roles && team.roles[id] && team.roles[id].hand) || 'R', tl: ROLE_ROW[role] >= 3 ? 1 : 0, ro: ROLE_ROW[role] || 0 };
   }
   function bowlerOf(P, id, team) {
@@ -294,7 +294,7 @@
     var role = (team.roles && team.roles[id] && team.roles[id].bowl) || 'pace_part';
     var v = (P.raw.bowler_priors[role] || P.raw.bowler_priors.pace_part).slice();
     ownTerms(P, v, team, id, 'bowl', role);
-    add(v, (P.raw.team_prior[team.name] || {}).bowl);
+    add(v, (P.raw.team_prior[team.name] || P.raw.team_prior.other || {}).bowl);
     var spin = role.indexOf('spin') === 0 ? 1 : 0;
     // bowling subtype: the role's own if given and known, else sim_params.sub_unrated (optional), else the unknown type
     var sub = spin ? 'spin_U' : 'pace_U', su = P.raw.sub_unrated, rs = team.roles && team.roles[id] && team.roles[id].sub;

@@ -424,6 +424,18 @@ def build_elo(fold_list, path=None, out=None, params=None):
     return m
 
 
+def load_elo():
+    """The Elo of both halves of the walk-forward: each file froze its ratings at the cut-offs of its own folds (2019-22, 2023-26)."""
+    e = pd.read_parquet(folds.BASE / "elo_odi.parquet")
+    p = folds.BASE / "elo_odi_2019_2022.parquet"
+    if p.exists():
+        a = pd.read_parquet(p)
+        if list(a["match_id"]) != list(e["match_id"]) or not np.allclose(a["elo_A"], e["elo_A"], equal_nan=True):
+            raise RuntimeError("the two halves of the ODI walk-forward rest on different Elo ratings: build both again")
+        e["elo_cut_A"] = e["elo_cut_A"].fillna(a["elo_cut_A"])
+    return e
+
+
 # %% scoring
 def outcome(res):
     """1 if side A won, 0 if side B won, 0.5 for a tie."""
@@ -500,11 +512,11 @@ def frame(fold_list, variant=VARIANT, name="base", base=None, elo=None, prices=N
         x = load_sims(fold_list, v, nm, base)
         x[f"f_pre_{label}"], x[f"f_toss_{label}"] = half_tie(x["p_A"], x["p_tie"]), half_tie(x["q_A"], x["q_tie"])
         d = d.merge(x[["match_id", f"f_pre_{label}", f"f_toss_{label}"]], on="match_id", how="left")
-    e = elo if elo is not None else pd.read_parquet(folds.BASE / "elo_odi.parquet")
+    e = elo if elo is not None else load_elo()
     e = e.assign(match_id=e["match_id"].astype(str)).rename(columns={"A": "elo_side_A"})
     d = d.merge(e[["match_id", "elo_side_A", "elo_A", "elo_cut_A"] + [c for c in ("elo0_A",) if c in e]], on="match_id", how="left")
-    if d["elo_A"].isna().any() or (d["elo_side_A"] != d["A"]).any():
-        raise RuntimeError("a held-out ODI has no Elo forecast, or its sides are the other way round")
+    if d["elo_A"].isna().any() or d["elo_cut_A"].isna().any() or (d["elo_side_A"] != d["A"]).any():
+        raise RuntimeError("a held-out ODI has no Elo forecast, live or frozen, or its sides are the other way round")
     d = d.drop(columns="elo_side_A")
     if prices is not None:
         c = consensus(prices.assign(match_id=prices["match_id"].astype(str)))

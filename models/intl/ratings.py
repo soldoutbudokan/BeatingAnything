@@ -15,7 +15,7 @@ import pandas as pd
 from models.intl import prep, records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
-                                RRR_LABELS, SCORE1_EDGES, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
+                                RRR_LABELS, SCORE1_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.intl.fit import (LOW_ORDER, MARKS, RW_BLOCKS, SINCE_EDGES, SINCE_END, SPELL_GAP, XF_LEVELS, build_design, known_at, load,
                              own_edge, pair_group, pair_rows, step_defs)
 from models.intl.subtypes import SUB_GROUPS, SUB_YEARS, add_sub_unrated, sub_shares  # noqa: F401  (re-exported)
@@ -31,8 +31,8 @@ BOWL_BLOCKS = ["bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bowl_away", "bowl_r
 ENV_BLOCKS = ["comp", "comp_spin", "comp_ph", "cs", "cs_spin", "venue", "venue_late", "venue_spin", "dn"]
 # optional blocks (models/intl/fit.py): player recent shifts and team x year walks go with the player; named
 # steps go with the batting or bowling team, or with the host's environment
-BAT_BLOCKS += ["bat_recent", "ts_bat"]
-BOWL_BLOCKS += ["bowl_recent", "ts_bowl"]
+BAT_BLOCKS += ["bat_recent", "ts_bat", "bat_tier"]
+BOWL_BLOCKS += ["bowl_recent", "ts_bowl", "bowl_tier"]
 REF_ROWS = 40000
 # Unrated-player priors from the age and other-format mix of real debutants (see debut_priors). The format record
 # decides (Fmt.debut_prior: "both" for Tests, batters since 12 December 2026 and bowlers since 22 December; off for ODIs
@@ -78,9 +78,10 @@ class Model:
         return self.blk("ha")
 
     def team_terms(self, side):
-        """Team-level logit shifts at the forecast date for side 'bat' or 'bowl': named team steps (open-ended,
+        """Team-level logit shifts at the forecast date for side 'bat' or 'bowl' besides its own: its tier, named team steps (open-ended,
         so on at any date after the fit) plus the team x year walk at its last fitted year. {team: 11-vector}."""
-        out = {t: np.zeros(K) for t in self.idx["teams"]}
+        tier = self.blk(side + "_tier")
+        out = {t: np.zeros(K) if tier is None or t in SENIOR else tier[0].copy() for t in self.idx["teams"]}
         for b, s in self.steps.items():
             if s["kind"] == side and s["who"] in out:
                 out[s["who"]] = out[s["who"]] + self.blk(b)[0]
@@ -738,14 +739,15 @@ def main(key, debut_prior=None):
                 for s, m in strata_bowl.items()}
     venues = venue_table(M, R, exs)
     shock = estimate_shock(M, f, exs)
-    shock = held_out_shock(fmt, shock)
+    shock, sw = held_out_shock(fmt, shock), swing_vectors(M)
+    if sw:
+        shock["easy"] = easy_day(sw["match"], P_act.mean(0), exs)
     out = dict(bat=bat_df, bowl=bowl_df, avg_bat=avg_bat, avg_bowl=avg_bowl, venues=venues, shock=shock, ex=ex, exs=exs,
                pool=pool, names=names, ER=ER, rpw=rpw, mix_bat=mix_bat, mix_bowl=mix_bowl, proj_date=str(proj_date),
                BAT_cov=BAT["cov"], BOWL_cov=BOWL["cov"], bat_inact=pd.Series(BAT["inact"], index=M.idx["bat"]),
                bowl_inact=pd.Series(BOWL["inact"], index=M.idx["bowl"]))
     with open(fmt.proc / "ratings.pkl", "wb") as fh:
         pickle.dump(out, fh)
-    sw = swing_vectors(M)
     if sw:      # the simulator draws the swings the fit had, so it needs the rates given those; the tables above rest on the average ones
         M = Model(key, given=True)
         BAT, BOWL, pri_b, pri_w = folded_players(M, f, styles, proj_date, dp)
@@ -868,6 +870,15 @@ def swing_vectors(M, least=1e-4):
     return out
 
 
+def easy_day(match, rates, exs):
+    """The day whose pitch is one standard deviation easier to bat on than usual, in runs a wicket, as log-odds by outcome: what the match's
+    swings are on average on such a day. match: swing_vectors' draws for a match; rates: how often each outcome comes."""
+    V, runs, out = np.asarray(match, float), total_row(np.eye(K), exs), np.isin(np.arange(K), [C["wicket"], C["runout"]])
+    c = rates * (runs / (rates @ runs) - out / rates[out].sum())     # how the log of runs a wicket moves with each outcome's log-odds
+    along = V @ c
+    return along @ V / np.sqrt(along @ along)
+
+
 def shock_axes():
     dir_r = np.zeros(K)
     dir_r[[C["r1"], C["r2"], C["r3"], C["r4"], C["r6"]]] = 1.0
@@ -983,8 +994,8 @@ def held_out_shock(fmt, shock, sf=None):
 
 
 def build_conditions(M, venues, shock):
-    """User dials as logit shifts sized from the data: pitch options move along the shock axes by one match
-    standard deviation, or by the gap between the most pace- / spin-friendly fifth of grounds and the average."""
+    """User dials as logit shifts sized from the data: pitch options move by one standard deviation of a match (its swing in the fit, or the
+    old model's two shock axes), or by the gap between the most pace- / spin-friendly fifth of grounds and the average."""
     fmt = M.fmt
     v = venues[venues["matches_since_2019"] >= 4].copy()
     v["i"] = v["venue"].map(M.pos["venues"])
@@ -994,18 +1005,21 @@ def build_conditions(M, venues, shock):
         sel = v[v[col] >= v[col].quantile(0.8)]
         return block[sel["i"].to_numpy()].mean(0) - block[v["i"].to_numpy()].mean(0)
 
-    sr, sw = float(np.sqrt(shock["S_match"][0, 0])), float(np.sqrt(shock["S_match"][1, 1]))
-    dr, dw = shock["dir_r"], shock["dir_w"]
+    if "easy" in shock:
+        falls = np.arange(K) == C["wicket"]
+        score, wkts = np.where(falls, 0.0, shock["easy"]), np.where(falls, -shock["easy"], 0.0)
+    else:
+        score, wkts = (float(np.sqrt(shock["S_match"][i, i])) * shock[d] for i, d in enumerate(("dir_r", "dir_w")))
     cond = {"pitch": {
         "normal": {},
-        "flat": {"all": r3(sr * dr - sw * dw)},
-        "green": {"all": r3(-0.5 * sr * dr), "pace": r3(gap(VB, "pace_wpo_mult") + 0.5 * sw * dw)},
-        "turning": {"all": r3(-0.5 * sr * dr), "spin": r3(gap(VS, "spin_wpo_mult") + sw * dw)},
-        "tough": {"all": r3(-sr * dr + sw * dw)},
+        "flat": {"all": r3(score - wkts)},
+        "green": {"all": r3(-0.5 * score), "pace": r3(gap(VB, "pace_wpo_mult") + 0.5 * wkts)},
+        "turning": {"all": r3(-0.5 * score), "spin": r3(gap(VS, "spin_wpo_mult") + wkts)},
+        "tough": {"all": r3(wkts - score)},
     }}
     if fmt.key == "odi":
         cs = 1.2816 * shock["chase_sd"]
-        cond["dew"] = {"normal": {}, "heavy": {"i2": r3(cs * dr)}, "none": {"i2": r3(-cs * dr)}}
+        cond["dew"] = {"normal": {}, "heavy": {"i2": r3(cs * shock["dir_r"])}, "none": {"i2": r3(-cs * shock["dir_r"])}}
     return {g: {o: {k: [x if np.isfinite(x) else 0.0 for x in v] for k, v in t.items()} for o, t in opts.items()}
             for g, opts in cond.items()}   # a dial the data cannot size does nothing (NaN is not valid JSON)
 
@@ -1094,6 +1108,8 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
         params["shock"].update({k: [[0.0, 0.0], [0.0, 0.0]] for k in params["shock"] if k.startswith("L_")})
     if "dn" in M.blocks:    # day-night matches: every delivery, and spin on top
         params["night"] = {"all": r3(M.blk("dn")[0]), "spin": r3(M.blk("dn")[1])}
+    if "bat_tier" in M.blocks:   # a side the fit has not seen is outside the ten
+        params["team_prior"]["other"] = {side: r3(M.blk(side + "_tier")[0]) for side in ("bat", "bowl")}
     # after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over, the end and start of a day;
     # the third innings' lead by the time left; spin by five overs
     for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "spin_ov"):

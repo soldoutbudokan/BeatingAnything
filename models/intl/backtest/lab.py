@@ -102,6 +102,8 @@ PASS = dict(rsh=70.0, rsp=25.0, short_overs=5)
 VARIANTS["size4"] = on_top("size3mark", rl=15.0, rst=30.0, rls=15.0, stage_overs=20, setup=50.0, **PASS)
 VARIANTS["osize3"] = on_top("osize2mark", spin_ov=50.0, gs_ov=100.0, **PASS)
 VARIANTS["size4cov"], VARIANTS["osize3cov"] = on_top("size4", priors="size4_y2015"), on_top("osize3", priors="osize3_y2015")
+# sides outside the ten that have always played Tests: against the ten the fit had them too strong, on its own training balls as well
+VARIANTS["osize3tier"] = on_top("osize3cov", tier=10.0)
 
 
 # %% data

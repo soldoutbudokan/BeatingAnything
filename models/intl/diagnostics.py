@@ -13,12 +13,13 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl.config import CLASSES, FORMATS, FULL_MEMBERS, REF, STATIC
+from models.intl.config import CLASSES, FORMATS, FULL_MEMBERS, STATIC
 from models.intl.final_fit import hyper
 from models.intl.fit import load, probs_from_eta
 from models.intl.ratings import C, total_row
 from models.intl.simrun import run_jobs
 from models.intl.team import odi_plan, share_plan
+from models.intl.terms import swing_rows
 
 REPLAY_SINCE = {"test": "2022-01-01", "odi": "2023-07-01"}
 REPLAY_SIMS = 300
@@ -258,28 +259,16 @@ def home_edge(fmt):
             "win": {k: m(k, 0) for k in acc}, "draw": {k: m(k, 1) for k in acc}, "bat_first_total": {k: m(k, 2) for k in acc}}
 
 
-# %% main
-
-
-def main(key):
-    fmt = FORMATS[key]
-    f = load(key)
-    with open(fmt.proc / "ratings.pkl", "rb") as fh:
-        R = pickle.load(fh)
-    H, lam = hyper(fmt)
-    with open(fmt.proc / "model.pkl", "rb") as fh:
-        used = {b[2] for b in pickle.load(fh)["blocks"].values()} | {"rw", "rw_gs"}   # penalties this format's design uses
-    sh = R["shock"]
-    out = {"holdout": holdout(fmt, f, R["exs"]), "tuning": tuning(fmt),
-           "adopted": f"half-life {H:g} years; penalties " + ", ".join(f"{k} {v:g}" for k, v in sorted(lam.items()) if k in used),
-           "replay": replay(fmt, f)}
+# %% what the model cannot see
+def shock_card(key, sh):
+    """The first models' two shocks, on a scoring axis and a wicket axis."""
     G = np.asarray(sh["G"])
     Sm, Si = np.asarray(sh["S_match"]), np.asarray(sh["S_inn"])
     per = 6 if key == "test" else 300   # runs per over (Test) or per 50 overs (ODI) for one SD
     unit = "runs per over" if key == "test" else "runs per 50 overs"
     if "S_side" in sh:   # held-out sizes from the walk-forward folds (static shock file)
         Ss, ins = np.asarray(sh["S_side"]), sh["insample"]["summary"]
-        out["shock"] = {
+        return {
             "note": (f"Sized on {sh['source']}. Both sides of a match share a pitch and weather (match shock); each side's "
                      "innings share what the ratings miss about that side (batting-side shock); each innings has its own (innings "
                      "shock). Each is drawn on a scoring axis and a wicket axis in every simulated match. Held-out residuals also "
@@ -294,21 +283,48 @@ def main(key):
                       " / ".join(f"{ins[k]:.3f}" for k in ("match_sd_r", "match_sd_w", "inn_sd_r", "inn_sd_w"))
                       + f" from {sh['insample']['n_innings']} innings since 2019 (not used)"]],
             "file": sh.get("file")}
-    else:
-        out["shock"] = {
-            "note": (f"Estimated on {sh['source']}: {sh['n_innings']} innings, {sh['n_pairs']} cross-team innings pairs. Both sides of a "
-                     "match share a pitch and weather; the covariance of their residual runs and wickets sizes a match-level "
-                     "shock on a scoring axis and a wicket axis, and what is left of an innings' residual variance after sampling "
-                     "noise sizes an innings-level shock. Both are drawn in every simulated match. The fitted ground and season "
-                     "terms absorb part of a match's conditions in-sample, so the match-level spread is if anything understated."),
-            "rows": [["Match shock, scoring axis (SD, log-odds)", f"{np.sqrt(Sm[0, 0]):.3f} (about {np.sqrt(Sm[0, 0]) * G[0, 0] * per:+.2f} {unit})"],
-                     ["Match shock, wicket axis (SD, log-odds)", f"{np.sqrt(Sm[1, 1]):.3f} (wicket rate x {np.exp(np.sqrt(Sm[1, 1])):.2f} at +1 SD)"],
-                     ["Innings shock, scoring axis (SD)", f"{np.sqrt(Si[0, 0]):.3f}"], ["Innings shock, wicket axis (SD)", f"{np.sqrt(Si[1, 1]):.3f}"],
-                     ["Share of the unexplained scoring variance that both sides share", f"{sh['C_match'][0][0] / max(sh['C_total'][0][0], 1e-12):.2f}"]]
-            + ([["Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD)",
-                 " / ".join(f"{sh['holdout']['summary'][k]:.3f}" for k in ("match_sd_r", "match_sd_w", "inn_sd_r", "inn_sd_w"))
-                 + f" from {sh['holdout']['n_innings']} innings; noisier, and it includes the error of ratings projected forward"]]
-               if sh.get("holdout") else [])}
+    return {
+        "note": (f"Estimated on {sh['source']}: {sh['n_innings']} innings, {sh['n_pairs']} cross-team innings pairs. Both sides of a "
+                 "match share a pitch and weather; the covariance of their residual runs and wickets sizes a match-level "
+                 "shock on a scoring axis and a wicket axis, and what is left of an innings' residual variance after sampling "
+                 "noise sizes an innings-level shock. Both are drawn in every simulated match. The fitted ground and season "
+                 "terms absorb part of a match's conditions in-sample, so the match-level spread is if anything understated."),
+        "rows": [["Match shock, scoring axis (SD, log-odds)", f"{np.sqrt(Sm[0, 0]):.3f} (about {np.sqrt(Sm[0, 0]) * G[0, 0] * per:+.2f} {unit})"],
+                 ["Match shock, wicket axis (SD, log-odds)", f"{np.sqrt(Sm[1, 1]):.3f} (wicket rate x {np.exp(np.sqrt(Sm[1, 1])):.2f} at +1 SD)"],
+                 ["Innings shock, scoring axis (SD)", f"{np.sqrt(Si[0, 0]):.3f}"], ["Innings shock, wicket axis (SD)", f"{np.sqrt(Si[1, 1]):.3f}"],
+                 ["Share of the unexplained scoring variance that both sides share", f"{sh['C_match'][0][0] / max(sh['C_total'][0][0], 1e-12):.2f}"]]
+        + ([["Same calculation on the walk-forward holdout (match scoring / match wicket / innings scoring / innings wicket SD)",
+             " / ".join(f"{sh['holdout']['summary'][k]:.3f}" for k in ("match_sd_r", "match_sd_w", "inn_sd_r", "inn_sd_w"))
+             + f" from {sh['holdout']['n_innings']} innings; noisier, and it includes the error of ratings projected forward"]]
+           if sh.get("holdout") else [])}
+
+
+def swing_card(MD, lam):
+    """The swings a sized fit holds, which the simulator draws in every match."""
+    return {"note": ("The model cannot see a pitch, the weather or a man's form on the day. The simulator draws a swing for each, in every match and on "
+                     "every outcome at once. Sizes: the likelihood of whole matches played before 2019 (models/intl/swings.py), as standard "
+                     "deviations of the log-odds of a wicket, a four and a six. What the fit does not know of a match's setting, a side and a man is "
+                     "drawn on top."),
+            "rows": [[f"{who[0].upper()}{who[1:]} ({how})", f"wicket {w}, four {b4}, six {b6}"] for who, how, w, b4, b6 in swing_rows(MD["priors"], lam)]}
+
+
+# %% main
+
+
+def main(key):
+    fmt = FORMATS[key]
+    f = load(key)
+    with open(fmt.proc / "ratings.pkl", "rb") as fh:
+        R = pickle.load(fh)
+    H, lam = hyper(fmt)
+    with open(fmt.proc / "model.pkl", "rb") as fh:
+        MD = pickle.load(fh)
+    used = {b[2] for b in MD["blocks"].values()} | {"rw", "rw_gs"}   # penalties this format's design uses
+    sized = "priors" in lam     # every prior sized by marginal likelihood: no penalties to list, no rounds of tuning
+    out = {"holdout": holdout(fmt, f, R["exs"]), "tuning": [] if sized else tuning(fmt),
+           "adopted": f"half-life {H:g} years; " + (f"every prior sized by marginal likelihood (static/priors_{key}.json)" if sized else
+                                                   "penalties " + ", ".join(f"{k} {v:g}" for k, v in sorted(lam.items()) if k in used)),
+           "replay": replay(fmt, f), "shock": swing_card(MD, lam) if MD.get("swings") else shock_card(key, R["shock"])}
     he = home_edge(fmt)
     out["home"] = {
         "note": (f"{', '.join(he['teams'])} against each other in average conditions, {he['sims']:,} simulated matches a pairing "
@@ -326,7 +342,7 @@ def main(key):
             out["market"] = wf["market"]
     if key == "test":
         fl = json.loads((fmt.export / "sim_params.json").read_text())["flow"]
-        out["flow"] = {"rows": [[f"Innings {k}: declared / all innings since 2010", f"{v['declared']} / {v['innings']} (model expects {v['expected']})"]
+        out["flow"] = {"rows": [[f"Innings {k}: declared / all innings", f"{v['declared']} / {v['innings']} (model expects {v['expected']})"]
                                 for k, v in fl["decl_rate"].items()]
                        + [["Follow-on enforced when available (since 2010)", f"{fl['follow_on']['enforced']} of {fl['follow_on']['n']}"],
                           ["Mean spell, pace / spin (overs)", " / ".join(f"{np.sum(np.cumprod(np.r_[1, 1 - np.array(h)])[:-1]):.1f}" for h in (fl["spell_hazard"]["pace"], fl["spell_hazard"]["spin"]))]]}

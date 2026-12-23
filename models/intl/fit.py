@@ -16,7 +16,8 @@ import scipy.sparse as sp
 
 from models.intl import records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REGION, REM4_EDGES,
-                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
+                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES,
+                                TYPES6)
 from models.intl.records import PREFIX, SOURCES
 from models.ipl.fit import FREE, Design, Fitter, predict_eta, probs_from_eta, weights  # noqa: F401  (re-exported)
 
@@ -392,6 +393,10 @@ def build_design(f, idx, fmt, lam):
     put("bat_team", cat("bat_team", idx["teams"]))
     D.add("bowl_team", idx["teams"], "team")
     put("bowl_team", cat("bowl_team", idx["teams"]))
+    if "tier" in lam:   # sides outside the ten that have always played Tests: without it their men are pulled toward the ten's average
+        for side in ("bat", "bowl"):
+            D.add(side + "_tier", ["other"], "tier")
+            put(side + "_tier", np.zeros(n, np.int64), mask=~f[side + "_team"].astype(str).isin(SENIOR).to_numpy())
     if "xf" in lam:
         for pre, name in (("xb", "bat_xf"), ("xw", "bowl_xf")):
             D.add(name, [f"x{k}" for k in range(1, XF_LEVELS)] + ["rate_a", "rate_o"], "xf")

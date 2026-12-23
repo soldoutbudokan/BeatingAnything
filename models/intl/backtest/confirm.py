@@ -3,10 +3,12 @@
 
     python -m models.intl.backtest.confirm balls test       every held-out delivery: log loss, new minus old, by match (C-a, D-a)
     python -m models.intl.backtest.confirm matches odi      every held-out match: two-way log loss, new minus old (C-b, D-b)
+    python -m models.intl.backtest.confirm context odi      what else was declared to be read, and decides nothing: totals, draws, weights beside
+                                                            Elo, kinds of match, the ODIs with a price
 
 The old model's fits are the lab's "base" on the data the new one reads, so both price the same deliveries. Written to
 data/backtest/<format>/: sized_balls.csv and sized_matches.csv (one row a match), sized_misses.csv (runs and wickets said and made, by
-kind of delivery) and sized.json (the declared results).
+kind of delivery) and sized.json (the declared results, and the context).
 """
 # %% imports
 import json
@@ -102,8 +104,7 @@ def matches(key, fl=ORDER):
                      old=scoring.two_way(d["adopted:pre16_A"], d["adopted:pre16_B"]))
         half = np.ones(len(d), bool)
     else:
-        elo = pd.concat([pd.read_parquet(folds.BASE / x) for x in ("elo_odi_2019_2022.parquet", "elo_odi.parquet")]).drop_duplicates("match_id")
-        d = odi.frame(fl, NEW[key], "base", elo=elo, also=[("old", odi.VARIANT, "proj")])
+        d = odi.frame(fl, NEW[key], "base", also=[("old", odi.VARIANT, "proj")])
         d = d.dropna(subset=["f_pre_old"]).rename(columns={"f_pre": "new", "f_pre_old": "old"})
         half = ~(d["A"].isin(FULL_MEMBERS) & d["B"].isin(FULL_MEMBERS)).to_numpy()
     y, r = d["y"].to_numpy(), {"matches": len(d)}
@@ -119,6 +120,75 @@ def matches(key, fl=ORDER):
     return keep(key, "matches", r)
 
 
+# %% context: read after the two rules, and part of neither
+def one(d, entry):
+    """A Test frame with one entry's totals under plain names."""
+    return d.rename(columns={c: c.split("|", 1)[1] for c in d.columns if c.startswith(f"{entry}|")})
+
+
+def beside(cols, y, fold):
+    """Weights on the log-odds of several forecasts of the same matches, with standard errors, and the loss with the weights of the other folds."""
+    s = scoring.stack(list(cols.values()), y, fold)
+    return {**{k: [float(b), float(e)] for k, b, e in zip(cols, s["coef"], s["se"])}, "log_loss_other_folds": float(s["lofo"].mean())}
+
+
+def context_test(fl=ORDER):
+    new, old = f"{NEW['test']}:base", "adopted:pre16"
+    d = report.frame([new, old], fl)
+    res, r = d["res"].to_numpy(), {"matches": len(d)}
+    k = np.isin(res, ["A", "B"])
+    y, home, L3 = (res[k] == "A").astype(float), (d["home"] == "A").to_numpy(), {}
+    for tag, e in (("new", new), ("old", old)):
+        a, b, x = (d[f"{e}_{s}"].to_numpy(float) for s in ("A", "B", "draw"))
+        p, L3[tag] = scoring.two_way(a, b)[k], scoring.ll3_each(a, b, x, res)
+        length = one(d, e)
+        r[tag] = {"three_way": float(L3[tag].mean()), "draws": {"said": float(x.mean()), "were": float((res == "draw").mean())},
+                  "home": {"said": float(a[home].mean()), "won": float((res[home] == "A").mean()), "matches": int(home.sum())},
+                  "favourites": scoring.calibration_table(p, y).to_dict(orient="records"), "slope": beside({"model": p}, y, d["fold"].to_numpy()[k])["model"],
+                  "beside_elo": beside({"model": p, "elo": d["elo_cut_A"].to_numpy(float)[k]}, y, d["fold"].to_numpy()[k]),
+                  "first_innings": scoring.totals_table(length), "overs": {"said": float(length["x_overs"].mean()), "were": float(d["overs"].mean())}}
+    r["three_way_new_minus_old"] = {k: v for k, v in scoring.paired_bootstrap(L3["new"], L3["old"]).items() if k != "p_a_better"}
+    return r
+
+
+def context_odi(fl=ORDER):
+    d = odi.frame(fl, NEW["odi"], "base", prices=pd.read_csv(odi.PRICES, dtype={"match_id": str}), also=[("old", odi.VARIANT, "proj")])
+    d = d.dropna(subset=["f_pre_old"]).reset_index(drop=True).rename(columns={"f_pre": "f_pre_new"})
+    y, full = d["y"].to_numpy(), d["A"].isin(FULL_MEMBERS).astype(int) + d["B"].isin(FULL_MEMBERS).astype(int)
+    loss = {t: odi.ll_each(d[f"f_pre_{t}"], y) for t in ("new", "old")}
+    loss["elo"] = odi.ll_each(d["elo_cut_A"], y)
+    r = {"matches": len(d), "kinds": []}
+    for name, q in (("two full members", full == 2), ("one full member", full == 1), ("two associates", full == 0)):
+        q = q.to_numpy()
+        r["kinds"].append({"matches of": name, "n": int(q.sum()), **{t: float(v[q].mean()) for t, v in loss.items()},
+                           "new_minus_old": {k: v for k, v in scoring.paired_bootstrap(loss["new"][q], loss["old"][q]).items() if k != "p_a_better"}})
+    dec = y != 0.5
+    for tag, v, nm in (("new", NEW["odi"], "base"), ("old", odi.VARIANT, "proj")):
+        sims = odi.load_sims(fl, v, nm)
+        sims = sims[sims["match_id"].isin(set(d["match_id"]))]
+        both = sims["A"].isin(FULL_MEMBERS) & sims["B"].isin(FULL_MEMBERS)
+        p, g = d[f"f_pre_{tag}"].to_numpy(float), d["fold"].to_numpy()
+        r[tag] = {"first_innings": odi.totals(sims), "first_innings_full_members": odi.totals(sims[both]),
+                  "favourites": scoring.calibration_table(p[dec], y[dec]).to_dict(orient="records"),
+                  "slope": beside({"model": p[dec]}, y[dec], g[dec])["model"],
+                  "beside_elo": beside({"model": p[dec], "elo": d["elo_cut_A"].to_numpy(float)[dec]}, y[dec], g[dec]),
+                  "home": {"said": float(p[d["home"].eq("A")].mean()), "won": float(y[d["home"].eq("A")].mean()), "matches": int(d["home"].eq("A").sum())}}
+    r["priced"] = []
+    for st in odi.STATES:
+        if f"mkt_{st}" not in d:
+            continue
+        q = d[f"mkt_{st}"].notna().to_numpy()
+        m = odi.ll_each(d[f"mkt_{st}"][q], y[q])
+        for tag in ("new", "old"):
+            r["priced"].append({"price": st, "forecast": tag, "n": int(q.sum()), "market": float(m.mean()), "loss": float(loss[tag][q].mean()),
+                                "minus_market": {k: v for k, v in scoring.paired_bootstrap(loss[tag][q], m).items() if k != "p_a_better"}})
+    return r
+
+
+def context(key):
+    return keep(key, "context", {"test": context_test, "odi": context_odi}[key]())
+
+
 def keep(key, part, r):
     p = OUT / key / "sized.json"
     s = json.loads(p.read_text()) if p.exists() else {}
@@ -128,4 +198,4 @@ def keep(key, part, r):
 
 
 if __name__ == "__main__":
-    {"balls": balls, "matches": matches}[sys.argv[1]](sys.argv[2])
+    {"balls": balls, "matches": matches, "context": context}[sys.argv[1]](sys.argv[2])
