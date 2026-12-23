@@ -35,7 +35,7 @@ from models.intl.plans import RULE
 
 NEW = {"test": "sized", "odi": "odi_sized"}
 OLD = {"test": ("adopted", "same"), "odi": (odi.VARIANT, "same")}      # the old model's matches: (variant, simulation)
-KIN = {"test": "size4", "odi": "osize3"}      # the lab's variant with the same terms: whose view of the held-out men is used
+KIN = {"test": "size4", "odi": "osize4"}      # the lab's variant with the same terms: whose view of the held-out men is used
 OUT = config.ROOT / "data" / "backtest"
 ORDER = sorted(folds.CUTS, key=folds.CUTS.get)
 

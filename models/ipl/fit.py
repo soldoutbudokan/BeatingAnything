@@ -51,6 +51,27 @@ def _xtg(indptr, indices, data, G, out):
 
 
 @nb.njit(parallel=True, fastmath=True)
+def _xtg_rows(indptr, indices, data, G, copies):
+    """copies[0] <- X' G for X by rows: every thread adds up a stretch of the deliveries in a copy of its own (as many as `copies` holds).
+    Reads the deliveries in order, and shares the work evenly where a few columns hold most of X (`_xtg` leaves those to one thread)."""
+    n, (parts, p, k) = indptr.shape[0] - 1, copies.shape
+    for t in nb.prange(parts):
+        o = copies[t]
+        o[:] = 0.0
+        for i in range(n * t // parts, n * (t + 1) // parts):
+            for jj in range(indptr[i], indptr[i + 1]):
+                j = indices[jj]
+                v = data[jj]
+                for c in range(k):
+                    o[j, c] += v * G[i, c]
+    if parts > 1:
+        for j in nb.prange(p):
+            for t in range(1, parts):
+                for c in range(k):
+                    copies[0, j, c] += copies[t, j, c]
+
+
+@nb.njit(parallel=True, fastmath=True)
 def _softmax_grad(eta, y, w, ref, G, H, want_h):
     """eta: n x (K-1) free logits. Writes G = w*(P-Y) (free classes), returns weighted NLL."""
     n, km = eta.shape
@@ -321,8 +342,7 @@ def scaled_lbfgs(fitr, W0, p, maxiter, tol, maxcor=20):
 
 class Fitter:
     def __init__(self, X, y, w, D, lam):
-        self.X = X.tocsr()
-        self.Xc = X.tocsc()
+        self.X, self._Xc = X.tocsr(), None
         self.y = y.astype(np.int64)
         self.w = w.astype(np.float64)
         self.D = D
@@ -351,6 +371,13 @@ class Fitter:
         self.Hb = np.zeros((1, 1))
         self.gW = np.zeros((self.p, KM))
         self.nit = 0
+
+    @property
+    def Xc(self):
+        """The design by columns, made when it is first asked for."""
+        if self._Xc is None:
+            self._Xc = self.X.tocsc()
+        return self._Xc
 
     def fg(self, theta):
         W = theta.reshape(self.p, KM)

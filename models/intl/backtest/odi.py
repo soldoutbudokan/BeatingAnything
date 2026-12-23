@@ -47,8 +47,8 @@ LAM = dict(l0=1.0, cov=2.0, cell=30.0, comp=5.0, cs=200.0, rw=3000, gs=20.0, ven
 # December 2026's second model (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part D): every prior sized by marginal likelihood
 # (static/priors_odi.json, on deliveries before 2019), the terms it has, and what its ratings do with men who have no record
 TERMS = ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split", "team",
-         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "spin_ov", "gs_ov", "rm", "ri", "rsh", "rbat", "rbowl",
-         "rsp")
+         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "spin_ov", "gs_ov", "tier", "new",
+         "rm", "ri", "rsh", "rbat", "rbowl", "rsp")
 SPECS = {VARIANT: dict(half_life=HALF_LIFE, lam=LAM, fmt={}),
          "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi", short_overs=5), fmt={"debut_prior": "both", "sub_unrated": True, "captain": True})}
 POOL_MONTHS, REF_MONTHS = 48, 46     # rated pool and reference deliveries behind the cut-off, as in the live ODI build

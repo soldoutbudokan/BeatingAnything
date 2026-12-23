@@ -397,11 +397,10 @@ def build_design(f, idx, fmt, lam):
         for side in ("bat", "bowl"):
             D.add(side + "_tier", ["other"], "tier")
             put(side + "_tier", np.zeros(n, np.int64), mask=~f[side + "_team"].astype(str).isin(SENIOR).to_numpy())
-    if "new" in lam:   # men in their first two spans of experience. The rows of bat_exp and bowl_exp have one size between them, so near
-        for side in ("bat", "bowl"):       # nothing that what new men share was left to each one's own rating, which a man without one goes without
-            D.add(side + "_new", ["first", "second"], "new")
-            e = f[f"exp_{side}_row"].to_numpy().astype(np.int64)
-            put(side + "_new", np.where(e < 2, e, -1))
+    if "new" in lam:   # bowlers in their first two spans of experience. The rows of bowl_exp have one size between them, so near nothing that
+        D.add("bowl_new", ["first", "second"], "new")      # what new men share was left to each one's own rating, which a man without one goes without
+        e = f["exp_bowl_row"].to_numpy().astype(np.int64)
+        put("bowl_new", np.where(e < 2, e, -1))
     if "xf" in lam:
         for pre, name in (("xb", "bat_xf"), ("xw", "bowl_xf")):
             D.add(name, [f"x{k}" for k in range(1, XF_LEVELS)] + ["rate_a", "rate_o"], "xf")
@@ -531,7 +530,7 @@ class RWFitter(Fitter):
 
     def __init__(self, X, y, w, D, lam):
         super().__init__(X, y, w, D, lam)
-        self.swing = np.ones(self.p)
+        self._copies, self.swing = None, np.ones(self.p)
         for name, (o, labels, k) in D.blocks.items():   # a block's own ridge, "ridge_<block>", in place of the one its key gives
             if "ridge_" + name in lam:
                 self.pen[o:o + len(labels)] *= lam["ridge_" + name] / lam[k]
@@ -553,15 +552,23 @@ class RWFitter(Fitter):
         hub = np.array([float(lam[HUBER[b]]) if b in HUBER and HUBER[b] in lam else np.inf for b in blk])[:, None]
         self.hub = hub if np.isfinite(hub).any() else None
 
+    def pull(self, G):
+        """X' G. The answer is overwritten by the next call."""
+        import numba
+        from models.ipl.fit import _xtg_rows
+        if self._copies is None or len(self._copies) != numba.get_num_threads():
+            self._copies = np.empty((numba.get_num_threads(), self.p, KM))
+        _xtg_rows(self.X.indptr, self.X.indices, self.X.data, G, self._copies)
+        return self._copies[0]
+
     def fg(self, theta):
-        from models.ipl.fit import _softmax_grad, _xtg, _xw
+        from models.ipl.fit import _softmax_grad, _xw
         W = theta.reshape(self.p, KM)
-        X, Xc = self.X, self.Xc
+        X = self.X
         _xw(X.indptr, X.indices, X.data, W, self.eta)
         loss = _softmax_grad(self.eta, self.y, self.w, REF, self.G, self.Hb, False)
-        _xtg(Xc.indptr, Xc.indices, Xc.data, self.G, self.gW)
         loss += 0.5 * np.sum(self.pen * W * W)
-        g = self.gW + self.pen * W
+        g = self.pull(self.G) + self.pen * W
         prev, cur = self.rw_idx
         d = W[cur] - W[prev]
         if self.hub is None:
@@ -596,10 +603,9 @@ def make_fitter(X, y, w, D, lam):
     models/intl/priors.py sized, one for every part of the design."""
     if not lam.get("priors"):
         return RWFitter(X, y, w, D, lam)
-    from models.intl.priors import PriorFitter, load_doubt, load_sizes
-    sizes = load_sizes(lam["priors"])
-    fitr = PriorFitter(X, y, w, D, lam, sizes)
-    fitr.known = load_doubt(lam["priors"])
+    from models.intl.priors import PriorFitter, load
+    d = load(lam["priors"])
+    sizes, fitr = d["cov"], PriorFitter(X, y, w, D, lam, d["cov"]).told(d)
     missing = [q.name for q in fitr.parts if q.name not in sizes]
     if missing:
         raise ValueError(f"static/priors_{lam['priors']}.json has no size for {missing}")

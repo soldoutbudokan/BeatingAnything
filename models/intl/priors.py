@@ -1,7 +1,7 @@
 """Priors of the ball model, sized from the training deliveries alone.
 
     python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 4] [--start FILE] [--hold]
-    python -m models.intl.priors test size3crease h2019a --doubt          (what a fit with that run's sizes does not know)
+    python -m models.intl.priors test size3crease h2019a --doubt          (what else goes with that run's sizes: see `write_doubt`)
     python -m models.intl.priors test size3crease h2019a --publish        (that run's sizes into static/priors_test.json, for the build)
 
 A coefficient row holds ten log-odds against a dot ball (wide ... six), one per outcome. Every block of rows (batters, grounds, a host's
@@ -20,13 +20,15 @@ of one ball knows no swing, so `marginal` then fits the match situation again wi
 (models/intl/swings.py); --hold leaves them as they stand in FILE.
 
 What a fit does not know (`doubt`) goes with its sizes: deliveries fade by a half-life, so every fit rests on about as many as the last, and
-from 2015 to 2018 it stayed the same within a few hundredths. It takes long to work out, so it is done once and kept beside the sizes.
+from 2015 to 2018 it stayed the same within a few hundredths. It takes long to work out, so it is done once and kept beside the sizes, as is
+the share of the swings' lift that holds (see PriorFitter.settle).
 
 Files: data/processed/intl/backtest/priors_<format>_<variant>_<fold>.json, {part: covariance} (every round's beside it, .r1.json and so on),
 a .csv with every round's table, and doubt_<format>_<variant>_<fold>.json.
 """
 # %% imports
 import argparse
+import copy
 import json
 import pickle
 import time
@@ -35,11 +37,12 @@ from pathlib import Path
 import numba as nb
 import numpy as np
 import pandas as pd
+from scipy.linalg import cho_factor, cho_solve, solve_triangular
 from scipy.optimize import minimize
 
 from models.intl.config import CLASSES, STATIC
 from models.intl.fit import DISMISSED, EXTRAS, RANDOM, RW_BLOCKS, RWFitter, predict_eta, rw_walk
-from models.ipl.fit import FREE, REF, _softmax_grad, _xtg, _xw
+from models.ipl.fit import FREE, REF, _softmax_grad, _xw
 
 # what a ball's rates owe to the state of the match and to the kind of men facing each other, not to who or where they are
 SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "ev", "spin_ov", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo",
@@ -50,6 +53,7 @@ GROUPS = [[k for k in range(KM) if k not in DISMISSED and k not in EXTRAS], DISM
 OWN = 8.0               # rows' worth of belief that a block's outcomes move apart from one another, and as far as others of their kind
 FEW = 5                 # a part of fewer rows keeps the size it is given
 SMALL, LARGE = 1e-3, 5.0   # bounds of a standard deviation, in log-odds
+SHARED, OFTEN = 2500, 1e-3   # rows that are solved together: at most so many, each in at least this share of the deliveries (Scales)
 
 
 # %% curvature of the multinomial likelihood
@@ -67,30 +71,56 @@ def _curve(P, w, V):
 
 
 @nb.njit(parallel=True, fastmath=True)
-def _column_curve(indptr, indices, data, P, w, out):
-    """out[j]: the k x k curvature of one row of coefficients, sum over its deliveries of w x^2 (diag(p) - p p')."""
-    k = P.shape[1]
-    for j in nb.prange(indptr.shape[0] - 1):
-        for a in range(k):
-            for b in range(k):
-                out[j, a, b] = 0.0
-        for ii in range(indptr[j], indptr[j + 1]):
-            i = indices[ii]
-            v = w[i] * data[ii] * data[ii]
+def _own_curve(indptr, indices, data, P, w, copies):
+    """copies[0, j] <- the k x k curvature of one row of coefficients, sum over its deliveries of w x^2 (diag(p) - p p'), for a design by
+    deliveries; every thread adds up a stretch of them in its own copy."""
+    n, (parts, p, k, _) = indptr.shape[0] - 1, copies.shape
+    for t in nb.prange(parts):
+        o, C = copies[t], np.empty((k, k))
+        o[:] = 0.0
+        for i in range(n * t // parts, n * (t + 1) // parts):
             for a in range(k):
-                q = v * P[i, a]
-                out[j, a, a] += q
-                for b in range(a + 1):
-                    out[j, a, b] -= q * P[i, b]
-        for a in range(k):
-            for b in range(a):
-                out[j, b, a] = out[j, a, b]
+                for b in range(k):
+                    C[a, b] = -w[i] * P[i, a] * P[i, b]
+                C[a, a] += w[i] * P[i, a]
+            for jj in range(indptr[i], indptr[i + 1]):
+                j, v = indices[jj], data[jj] * data[jj]
+                for a in range(k):
+                    for b in range(k):
+                        o[j, a, b] += v * C[a, b]
+    if parts > 1:
+        for j in nb.prange(p):
+            for t in range(1, parts):
+                copies[0, j] += copies[t, j]
 
 
 @nb.njit(parallel=True, fastmath=True)
-def _lift(P, indptr, indices, data, V, out):
+def _overlap(indptr, indices, data, w, at, copies, most):
+    """copies[0] <- the sum over the deliveries of w x x', over the rows with at >= 0 only. most: how many of them a delivery can have."""
+    n, parts = indptr.shape[0] - 1, copies.shape[0]
+    for t in nb.prange(parts):
+        o, ix, v = copies[t], np.empty(most, np.int64), np.empty(most)
+        o[:] = 0.0
+        for i in range(n * t // parts, n * (t + 1) // parts):
+            k = 0
+            for jj in range(indptr[i], indptr[i + 1]):
+                a = at[indices[jj]]
+                if a >= 0:
+                    ix[k], v[k] = a, data[jj]
+                    k += 1
+            for a in range(k):
+                q = w[i] * v[a]
+                for b in range(k):
+                    o[ix[a], ix[b]] += q * v[b]
+    for t in range(1, parts):
+        copies[0] += copies[t]
+
+
+@nb.njit(parallel=True, fastmath=True)
+def _lift(P, indptr, indices, data, V, part, out):
     """out[i] <- what averaging over its rows, normal with covariance V[row] each, adds to delivery i's log-odds of every outcome:
-    half of the sum over the rows of x^2 (V[k, k] - 2 sum_a V[k, a] p_a), the mean of a lognormal but for what all outcomes share."""
+    half of the sum over the rows of x^2 (V[k, k] - 2 sum_a V[k, a] p_a), the mean of a lognormal but for what all outcomes share.
+    part (rows, outcomes): how much of a row's own count."""
     n, k = P.shape
     for i in nb.prange(n):
         for a in range(k):
@@ -102,7 +132,7 @@ def _lift(P, indptr, indices, data, V, out):
                 s = 0.0
                 for b in range(k):
                     s += V[r, a, b] * P[i, b]
-                out[i, a] += v * (V[r, a, a] - 2.0 * s)
+                out[i, a] += v * part[r, a] * (V[r, a, a] - 2.0 * s)
 
 
 # %% the fitter
@@ -139,9 +169,10 @@ class Part:
 class PriorFitter(RWFitter):
     """RWFitter whose parts have a covariance across the outcomes each. Parts without one in `priors` start from the penalties in lam.
 
-    known: what a fit with these sizes does not know, if that has been worked out (`load_doubt`)."""
+    known: what a fit with these sizes does not know, and share: how much of what `settle` adds for the swings holds (swings.share). Both take
+    long to work out, hang on the sizes and hardly on the fold, so they are worked out once and handed on with the sizes (`told`)."""
 
-    known = None
+    known = share = None
 
     def __init__(self, X, y, w, D, lam, priors=None):
         super().__init__(X, y, w, D, lam)
@@ -168,15 +199,14 @@ class PriorFitter(RWFitter):
 
     def fg(self, theta):
         W = theta.reshape(self.p, KM)
-        X, Xc = self.X, self.Xc
+        X = self.X
         _xw(X.indptr, X.indices, X.data, W, self.eta)
         if self.lift is not None:
             self.eta += self.lift
         loss = _softmax_grad(self.eta, self.y, self.w, REF, self.G, self.Hb, False)
-        _xtg(Xc.indptr, Xc.indices, Xc.data, self.G, self.gW)
         pl, pg = self.penalty(W)
         self.nit += 1
-        return loss + pl, (self.gW + pg).ravel()
+        return loss + pl, (self.pull(self.G) + pg).ravel()
 
     def probs(self, W):
         e = predict_eta(self.X, W)
@@ -188,9 +218,9 @@ class PriorFitter(RWFitter):
 
     def row_curves(self, W, prior=True):
         """Each coefficient row's own 10 x 10 piece of the curvature at W: the data's, and the priors' unless told not to."""
-        Xc = self.Xc
-        H = np.zeros((self.p, KM, KM))
-        _column_curve(Xc.indptr, Xc.indices, Xc.data, self.probs(W), self.w, H)
+        X, H = self.X, np.empty((nb.get_num_threads(), self.p, KM, KM))
+        _own_curve(X.indptr, X.indices, X.data, self.probs(W), self.w, H)
+        H = H[0].copy() if len(H) > 1 else H[0]
         for q in self.parts if prior else ():
             H[q.ix] += q.s[:, :, None] * q.prec
             if q.prev is not None:
@@ -201,16 +231,15 @@ class PriorFitter(RWFitter):
         return np.einsum("jaa->ja", self.row_curves(self.W)).copy()
 
     def solve(self, W0=None, maxiter=400, tol=1e-7, maxcor=20):
-        """L-BFGS in coordinates where every row's own curvature at the start is the identity. Sets self.W, returns scipy's result."""
+        """L-BFGS in coordinates where the curvature at the start is near the identity (`Scales`). Sets self.W, returns scipy's result."""
         W0 = np.zeros((self.p, KM)) if W0 is None else np.asarray(W0, float)
-        C = np.linalg.cholesky(np.linalg.inv(self.row_curves(W0)))
-        z0 = np.linalg.solve(C, W0[:, :, None]).ravel()
+        C = Scales(self, W0)
 
         def fg(z):
-            loss, g = self.fg(np.einsum("jab,jb->ja", C, z.reshape(self.p, KM)).ravel())
-            return loss, np.einsum("jba,jb->ja", C, g.reshape(self.p, KM)).ravel()
-        res = minimize(fg, z0, jac=True, method="L-BFGS-B", options=dict(maxiter=maxiter, maxcor=maxcor, ftol=tol, gtol=1e-6))
-        self.W = np.einsum("jab,jb->ja", C, res.x.reshape(self.p, KM))
+            loss, g = self.fg(C.out(z.reshape(self.p, KM)).ravel())
+            return loss, C.pull(g.reshape(self.p, KM)).ravel()
+        res = minimize(fg, C.into(W0).ravel(), jac=True, method="L-BFGS-B", options=dict(maxiter=maxiter, maxcor=maxcor, ftol=tol, gtol=1e-6))
+        self.W = C.out(res.x.reshape(self.p, KM))
         return res
 
     def fit(self, W0=None, maxiter=400, tol=1e-7, **_):
@@ -222,23 +251,42 @@ class PriorFitter(RWFitter):
         self.W = self.marginal(self.mode)
         return self.W
 
+    def told(self, d):
+        """Take what was worked out with the sizes: {"doubt": {what: covariance}, "share": [by outcome]}, or neither."""
+        self.known = {k: np.array(c) for k, c in d["doubt"].items()} if d.get("doubt") else None
+        self.share = np.array(d["share"]) if d.get("share") else None
+        return self
+
     def settle(self, W, rounds=4, maxiter=60, tol=1e-9):
         """W for a simulation that draws the swings. `solve` puts every row at its most likely value given the others. Swings are vague and
         rates are not linear in them: a rate averaged over what a swing may have been is above the rate at its most likely value, so the
         rest of the fit comes out too high to make up for it, by about half the swing's variance (made-up matches: wickets 9%, sixes 18%,
         no-balls 32%). What is wanted are the rows at which the averaged rates fit the deliveries. An averaged rate is close to the rate
-        at log-odds lifted by `_lift`, with each row's own curvature for what is known of it; the lift leans on the rates, so it is found
-        again `rounds` times. It stays in self.lifted: with it the rows returned give the averaged rates."""
-        X, self.settle_steps = self.X, []
-        swing = np.where(np.isin(np.arange(self.p), self.rows(RANDOM)), self.swing, 1.0)[:, None, None]     # an old match's swing: see Part.s
-        for _ in range(rounds):
-            lift = np.empty((self.n, KM))
-            _lift(self.probs(W), X.indptr, X.indices, X.data, swing * np.linalg.inv(self.row_curves(W)), lift)
-            self.lift = lift
+        at log-odds lifted by `_lift`, with each row's own curvature for what is known of it, and for the swings `share` of that. The lift
+        leans on the rates and the rates on the lift, one down when the other goes up, so it is found again `rounds` times and goes half the
+        way each time. It stays in self.lifted: with it the rows returned give the averaged rates."""
+        self.settle_steps = []
+        for r in range(rounds):
+            new = self.lifts(W, self.lift, share=np.ones(KM) if self.share is None else self.share)
+            self.lift = new if r == 0 else 0.5 * (self.lift + new)
             self.settle_steps.append(self.solve(W, maxiter, tol).nit)
             W = self.W
         self.lifted, self.lift = self.lift, None
         return W
+
+    def lifts(self, W, lift, at=None, share=None):
+        """What averaging over the rows not known for sure adds to the log-odds of every delivery (or of those numbered `at`), at the rates W and
+        `lift` give. share: how much of the swings' own part counts; None: their part alone, all of it."""
+        now, self.lift, swings = self.lift, lift, np.isin(np.arange(self.p), self.rows(RANDOM))
+        V = np.linalg.inv(self.row_curves(W)) * np.where(swings, self.swing, 1.0)[:, None, None]     # an old match's swing: see Part.s
+        part = np.where(swings[:, None], 1.0, 0.0) * np.ones(KM) if share is None else np.where(swings[:, None], share, 1.0)
+        P, X = self.probs(W), self.X
+        self.lift = now
+        if at is not None:
+            P, X = P[at], X[at]
+        out = np.empty(P.shape)
+        _lift(P, X.indptr, X.indices, X.data, V, part, out)
+        return out
 
     @property
     def sizes(self):
@@ -257,60 +305,118 @@ class PriorFitter(RWFitter):
         of a given day. But the state also tells what kind of day it is: a man still in after 60 balls is likely having a good one, so
         the average such man is out less often than his own rates at the start of the innings say. So the situation blocks are fitted
         again, with everything else as it is and the swings left out. The swings stay in the rows returned."""
-        out, V, free = W.copy(), W.copy(), self.rows(SITUATION)
         if not any(b in self.D.blocks for b in RANDOM):
-            return out
-        V[self.rows(RANDOM)] = 0.0
-        z0 = V[free].copy()
-        V[free] = 0.0
-        X, off = self.X[:, free].tocsr(), predict_eta(self.X, V)
-        Xc, eta, g = X.tocsc(), np.zeros((self.n, KM)), np.zeros((len(free), KM))
-        parts = [q for q in self.parts if np.isin(q.ix, free).all()]
-        assert sum(len(q.ix) for q in parts) == len(free) and all(q.prev is None for q in parts)
-        C = np.linalg.cholesky(np.linalg.inv(self.row_curves(W)[free]))
-
-        def fg(z):
-            V[free] = np.einsum("jab,jb->ja", C, z.reshape(len(free), KM))
-            _xw(X.indptr, X.indices, X.data, V[free], eta)
-            np.add(eta, off, out=eta)
-            loss = _softmax_grad(eta, self.y, self.w, REF, self.G, self.Hb, False)
-            _xtg(Xc.indptr, Xc.indices, Xc.data, self.G, g)
-            G = np.zeros_like(V)
-            for q in parts:
-                q.add(G, q.s * (q.of(V) @ q.prec))
-            return loss + 0.5 * float((G[free] * V[free]).sum()), np.einsum("jba,jb->ja", C, g + G[free]).ravel()
-        r = minimize(fg, np.linalg.solve(C, z0[:, :, None]).ravel(), jac=True, method="L-BFGS-B", options=dict(maxiter=maxiter, maxcor=20, ftol=tol, gtol=1e-6))
-        out[free] = np.einsum("jab,jb->ja", C, r.x.reshape(len(free), KM))
-        self.marginal_steps = r.nit
+            return W.copy()
+        free, rest, at = self.rows(SITUATION), W.copy(), np.full(self.p, -1)
+        rest[np.concatenate([free, self.rows(RANDOM)])] = 0.0
+        at[free] = np.arange(len(free))
+        sub = copy.copy(self)                                      # the same fit with the other rows held: what they say is its lift
+        sub.X, sub.p, sub.lift, sub._copies, sub.parts = self.X[:, free].tocsr(), len(free), predict_eta(self.X, rest), None, []
+        for q in self.parts:
+            if (at[q.ix] >= 0).any():
+                assert (at[q.ix] >= 0).all() and q.prev is None
+                q = copy.copy(q)
+                q.ix = at[q.ix]
+                sub.parts.append(q)
+        assert sum(len(q.ix) for q in sub.parts) == len(free)
+        self.marginal_steps = sub.solve(W[free], maxiter, tol).nit
+        out = W.copy()
+        out[free] = sub.W
         return out
+
+
+class Scales:
+    """Coordinates z, W = C z, in which the penalised curvature at a fit is near the identity: C C' is the inverse of a rough copy of it.
+
+    The copy holds every row's own 10 x 10 piece. That leaves out that a delivery has some sixty rows, and that those many deliveries share
+    (the state of the match, sides, seasons, men with long careers) can take over from one another: a solver then needs hundreds of steps to
+    share out what the deliveries say between them. So for these rows the copy holds, outcome by outcome, all that lies between them: how the
+    deliveries they have in common overlap, scaled to the outcome's own curvature, and their priors, walks included."""
+
+    def __init__(self, fitr, W, most=None):
+        P, most = fitr.row_curves(W), SHARED if most is None else most
+        own, self.inv = np.einsum("jaa->ja", P).copy(), np.linalg.inv(P)
+        X, n = fitr.X, np.bincount(fitr.X.indices, minlength=fitr.p)
+        prior = np.zeros((fitr.p, KM))
+        for q in fitr.parts:
+            prior[q.ix] += q.s * np.diag(q.prec)
+            if q.prev is not None:
+                prior[q.from_] += q.s[q.on] * np.diag(q.prec)
+        data = np.maximum(own - prior, 0.0)
+        much = np.where(n >= max(OFTEN * fitr.n, 2), n * (data / own).mean(1), 0.0)     # deliveries, less what the prior has settled before them
+        self.ix = np.sort(np.argsort(-much, kind="stable")[:most])
+        self.ix = self.ix[much[self.ix] > 0]
+        self.C, self.L = np.linalg.cholesky(self.inv), []
+        m, at = len(self.ix), np.full(fitr.p, -1)
+        if not m:
+            return
+        at[self.ix] = np.arange(m)
+        G = np.empty((nb.get_num_threads(), m, m), np.float32)
+        _overlap(X.indptr, X.indices, X.data, fitr.w, at, G, int(np.diff(X.indptr).max()))
+        G, d = G[0], np.maximum(np.diag(G[0]).astype(float), 1e-12)
+        for a in range(KM):
+            r = np.sqrt(data[self.ix, a] / d)
+            A = (G * r[:, None].astype(np.float32) * r.astype(np.float32)).astype(np.float64)
+            for q in fitr.parts:
+                i, v = at[q.ix], q.s[:, 0] * q.prec[a, a]
+                on = i >= 0
+                np.add.at(A, (i[on], i[on]), v[on])
+                if q.prev is not None:
+                    j = np.where(q.prev >= 0, at[np.maximum(q.prev, 0)], -1)
+                    for to, back, one in ((j, j, 1.0), (i, j, -1.0), (j, i, -1.0)):
+                        on = (to >= 0) & (back >= 0)
+                        np.add.at(A, (to[on], back[on]), one * v[on])
+            A[np.diag_indices(m)] *= 1 + 1e-5            # the overlaps are summed in single precision
+            self.L.append(cho_factor(A, lower=True, overwrite_a=True, check_finite=False)[0].astype(np.float32))
+
+    def _shared(self, U, V, how):
+        """U, with the shared rows' part taken from V instead, by their own factors."""
+        for a, L in enumerate(self.L):
+            U[self.ix, a] = how(L, V[self.ix, a].astype(np.float32))
+        return U
+
+    def out(self, z):
+        """C z."""
+        return self._shared(np.einsum("jab,jb->ja", self.C, z), z, lambda L, v: solve_triangular(L, v, lower=True, trans=1, check_finite=False))
+
+    def pull(self, g):
+        """C' g."""
+        return self._shared(np.einsum("jba,jb->ja", self.C, g), g, lambda L, v: solve_triangular(L, v, lower=True, check_finite=False))
+
+    def into(self, W):
+        """The z with C z = W."""
+        return self._shared(np.linalg.solve(self.C, W[:, :, None])[:, :, 0], W, lambda L, v: np.tril(L).T @ v)
+
+    def near(self, r):
+        """C C' r."""
+        return self._shared(np.einsum("jab,jb->ja", self.inv, r), r, lambda L, v: cho_solve((L, True), v, check_finite=False))
 
 
 class Curvature:
     """Products with, and solves against, the whole penalised curvature at a fit."""
 
     def __init__(self, fitr, W):
-        self.f, self.P, self.out = fitr, fitr.probs(W), np.zeros((fitr.n, KM))
-        self.inv = np.linalg.inv(fitr.row_curves(W))
+        self.f, self.P, self.out, self.scales = fitr, fitr.probs(W), np.zeros((fitr.n, KM)), Scales(fitr, W)
         self.part = np.empty(fitr.p, np.int64)
         for i, q in enumerate(fitr.parts):
             self.part[q.ix] = i
 
     def times(self, V):
-        f, g = self.f, np.zeros((self.f.p, KM))
+        f = self.f
         _xw(f.X.indptr, f.X.indices, f.X.data, V, self.out)
         _curve(self.P, f.w, self.out)
-        _xtg(f.Xc.indptr, f.Xc.indices, f.Xc.data, self.out, g)
-        return g + f.penalty(V)[1]
+        return f.pull(self.out) + f.penalty(V)[1]
 
     def solve(self, B, x=None, tol=0.02, most=150, need=None):
         """Conjugate gradients from x (or zero), until the residual of every part is `tol` of the size of its own right-hand side, outcome
-        by outcome. Over all rows together, tens of thousands of swings would hide that a block of thirty is still far off, and over all
-        outcomes one with hardly any spread is hidden by the others. need: the parts that have to be right (a mask), all of them if None.
-        Returns (solution, steps)."""
-        near, d = lambda r: np.einsum("jab,jb->ja", self.inv, r), np.einsum("jaa->ja", self.inv)
+        by outcome (of the whole, if its own is nothing). Over all rows together, tens of thousands of swings would hide that a block of
+        thirty is still far off, and over all outcomes one with hardly any spread is hidden by the others. need: the parts that have to be
+        right (a mask), all of them if None. Returns (solution, steps)."""
+        near, d = self.scales.near, np.einsum("jaa->ja", self.scales.inv)
         size = lambda r: np.stack([np.bincount(self.part, r[:, a] ** 2 * d[:, a], minlength=len(self.f.parts)) for a in range(KM)], 1)
         x, r = (np.zeros_like(B), B.copy()) if x is None else (x.copy(), B - self.times(x))
-        stop, z, it = tol ** 2 * size(B), near(r), 0
+        b = size(B)
+        stop, z, it = tol ** 2 * np.where(b > 0, b, b.sum()), near(r), 0
         if need is not None:
             stop[~need] = np.inf
         p, rz = z.copy(), float((r * z).sum())
@@ -339,7 +445,7 @@ def errors(fitr, W, draws, seed=0, tol=0.05, most=250):
         k, dot = (cum > u).argmax(1), cum[:, -1] <= u[:, 0]
         G[at[~dot], k[~dot]] += 1.0
         G *= root_w
-        _xtg(fitr.Xc.indptr, fitr.Xc.indices, fitr.Xc.data, G, z)
+        z += fitr.pull(G)
         for q, l in zip(fitr.parts, L):
             q.add(z, np.sqrt(q.s) * (rng.standard_normal((len(q.ix), KM)) @ l))
         yield C.solve(z, tol=tol, most=most, need=np.array([q.name[6:] not in RANDOM for q in fitr.parts]))[0]
@@ -573,17 +679,6 @@ def load(name):
     return d
 
 
-def load_sizes(name):
-    """{part: covariance} of static/priors_<name>.json."""
-    return load(name)["cov"]
-
-
-def load_doubt(name):
-    """What a fit with those sizes does not know: {match, side, bat, bowl: covariance}, or None if the file does not say."""
-    d = load(name).get("doubt")
-    return {k: np.array(c) for k, c in d.items()} if d else None
-
-
 def write_static(priors, name, doubt=None, **info):
     """Sizes as the build reads them: static/priors_<name>.json, tracked, one line per part."""
     show = lambda C: ",\n".join(f' "{k}": {json.dumps([[float(f"{x:.4g}") for x in r] for r in np.asarray(c).tolist()])}' for k, c in C.items())
@@ -595,16 +690,18 @@ def write_static(priors, name, doubt=None, **info):
 
 
 def publish(key, name, fold):
-    """Copy a run's sizes to static/priors_<key>.json, with what a fit that has them does not know."""
+    """Copy a run's sizes to static/priors_<key>.json, with what was worked out with them (`write_doubt`)."""
     from models.intl.backtest import folds
     p = folds.BASE / f"priors_{key}_{name}_{fold}.json"
-    rounds = int(pd.read_csv(p.with_suffix(".csv"))["round"].max())
-    return write_static(json.loads(p.read_text()), key, json.loads((p.parent / f"doubt_{key}_{name}_{fold}.json").read_text()),
-                        sized_on=f"deliveries before {folds.cut_of(fold).date()}", variant=name, rounds=rounds)
+    rounds, d = int(pd.read_csv(p.with_suffix(".csv"))["round"].max()), json.loads((p.parent / f"doubt_{key}_{name}_{fold}.json").read_text())
+    return write_static(json.loads(p.read_text()), key, d["doubt"], share=d["share"], sized_on=f"deliveries before {folds.cut_of(fold).date()}",
+                        variant=name, rounds=rounds)
 
 
 def write_doubt(key, name, fold):
-    """Work out what a fit with a run's sizes does not know, for the simulator to draw, and write it beside them."""
+    """Work out what a fit with a run's sizes does not know, for the simulator to draw, and how much of the swings' lift holds (swings.share).
+    Written beside the sizes for every later fit that has them."""
+    from models.intl import swings
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
     from models.intl.config import FORMATS
@@ -614,9 +711,12 @@ def write_doubt(key, name, fold):
     d = pickle.loads(at.with_suffix(".pkl").read_bytes())
     D, X = build_design(f, idx, FORMATS[key], lam)
     fitr = PriorFitter(X, f["y"].to_numpy(), w, D, lam, json.loads(at.read_text()))
-    fitr.fit(warm_start(d["W"], d["blocks"], D.blocks, D.p)[0])
-    out = doubt(fitr, f)
-    (at.parent / f"doubt_{key}_{name}_{fold}.json").write_text(json.dumps({k: np.round(c, 8).tolist() for k, c in out.items()}))
+    fitr.solve(warm_start(d["W"], d["blocks"], D.blocks, D.p)[0])
+    fitr.given = fitr.settle(fitr.W)
+    fitr.share = swings.share(fitr, f)
+    fitr.given = fitr.settle(fitr.given)
+    out = {"doubt": {k: np.round(c, 8).tolist() for k, c in doubt(fitr, f).items()}, "share": np.round(fitr.share, 4).tolist()}
+    (at.parent / f"doubt_{key}_{name}_{fold}.json").write_text(json.dumps(out))
     return out
 
 
@@ -660,6 +760,7 @@ if __name__ == "__main__":
     if a.publish:
         print("wrote", publish(a.key, a.variant, a.fold))
     elif a.doubt:
-        print(pd.DataFrame({k: np.sqrt(np.diag(c)) for k, c in write_doubt(a.key, a.variant, a.fold).items()}, NAMES).T.round(3).to_string())
+        d = write_doubt(a.key, a.variant, a.fold)
+        print(pd.DataFrame({**{k: np.sqrt(np.diag(c)) for k, c in d["doubt"].items()}, "share of the swings' lift": d["share"]}, NAMES).T.round(3).to_string())
     else:
         print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start, a.hold)[2].round(3).to_string(index=False))

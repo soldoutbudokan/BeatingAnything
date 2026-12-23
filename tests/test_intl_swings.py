@@ -6,8 +6,10 @@ import pandas as pd
 
 try:
     import numba
+    import scipy.sparse as sp
     from models.intl import swings
-    from models.intl.priors import NAMES
+    from models.intl.fit import Design, random_labels
+    from models.intl.priors import FREE, NAMES, REF, PriorFitter
 except ImportError:   # numba is not in the locked test requirements
     swings = None
 
@@ -125,6 +127,67 @@ class Swings(unittest.TestCase):
             logs = np.concatenate(logs)
             true = -(np.log(np.exp(logs - logs.max()).mean()) + logs.max())
             self.assertAlmostEqual(nll, true, delta=0.05)
+
+    def test_the_averaged_rates_against_brute_force(self):
+        """What a match's deliveries say of its own rates: the same draws of its swings, each counting by how likely it makes them."""
+        rng = np.random.default_rng(8)
+        C = {"re_match": spread(.2, .15), "re_inn": spread(.25, .15, .2), "re_bat": spread(.3, .25)}
+        L = {b: np.linalg.cholesky(c) for b, c in C.items()}
+        for _ in range(2):
+            f, y = matches(rng, 1, 30, C, men=2)
+            shuffle = rng.permutation(len(f))                                      # the answer comes back in the order given
+            f, y = f.iloc[shuffle].reset_index(drop=True), y[shuffle]
+            D = swings.Matches(np.tile(BASE, (len(f), 1)), y, f["match_id"], f["inn"], units(f, *C))
+            rates, adds = D.averaged(C, rounds=8)
+            u = 2 * (f["inn"].to_numpy() - 1) + f["batter"].astype(int).to_numpy()
+            count, seen = np.zeros((4, 8)), []
+            np.add.at(count, (u[y >= 0], y[y >= 0]), 1)
+            for _ in range(10):
+                n = 40000
+                e = np.zeros((n, 4, 8)) + BASE + (rng.standard_normal((n, 8)) @ L["re_match"].T)[:, None]
+                e += np.repeat(rng.standard_normal((n, 2, 8)) @ L["re_inn"].T, 2, axis=1) + rng.standard_normal((n, 4, 8)) @ L["re_bat"].T
+                s = np.exp(e)
+                like = np.exp((e * count).sum((1, 2)) - np.log1p(s.sum(2)) @ np.bincount(u, minlength=4) + 100)
+                seen.append((like.sum(), np.einsum("i,ijk->jk", like, s / (1 + s.sum(2, keepdims=True))), np.einsum("i,ijk->jk", like, e)))
+            total, p, e = (sum(x[k] for x in seen) for k in range(3))
+            p, e = p / total, e / total
+            np.testing.assert_allclose(rates, p[u], rtol=0.02)
+            np.testing.assert_allclose(adds, (np.log(p / (1 - p.sum(1, keepdims=True))) - e)[u], atol=0.02)
+
+    def test_what_the_swings_of_a_match_share_is_not_counted_twice(self):
+        """600 made-up matches in which match, innings and man all swing. `settle` alone adds up what is unknown of each as if the others were
+        known, and leaves the rates of an ordinary day too low; with the share that holds they come out nearer to the truth."""
+        rng, balls = np.random.default_rng(2), 60
+        C = {"re_match": spread(.25, .5, .3), "re_inn": spread(.25, .5, .3), "re_bat": spread(.35, .6, .4)}
+        f, y = matches(rng, 600, balls, C, men=4)
+        ten = {"wide": 0, "noball": 1, "byes": 2, "wicket": 3, "r1": 5, "r23": 6, "r4": 8, "r6": 9}
+        out = np.where(y >= 0, np.array([ten[k] for k in swings.KINDS])[np.maximum(y, 0)], 10)
+        f["y"] = np.array(FREE + [REF])[out]
+        f["bat_team"], f["bowler"], f["over"] = f["inn"].astype(str), "b", 0
+        D = Design()
+        D.add("level", ["all"], "lv")
+        cols = [np.zeros(len(f), int)]
+        lam = dict(lv=1e-4, rm=10.0, ri=10.0, rbat=10.0, cs=1e6, rw=1.0, bat_wkt_mult=1.0)
+        for b, key in (("re_match", "rm"), ("re_inn", "ri"), ("re_bat", "rbat")):
+            code, names = pd.factorize(random_labels(f, b, lam))
+            D.add(b, list(names), key)
+            cols.append(code + D.blocks[b][0])
+        D.add("cs", ["x|1"], "cs")
+        n = len(f)
+        X = sp.csr_matrix((np.ones(4 * n, np.float32), (np.tile(np.arange(n), 4), np.concatenate(cols))), shape=(n, D.p))
+        F = PriorFitter(X, f["y"].to_numpy(), np.ones(n), D, lam, {"ridge_" + b: swings.widen(c) for b, c in C.items()})
+        F.solve(None, 300, 1e-9)
+        F.given = F.settle(F.W)
+        at = [NAMES.index(k) for k in ("wide", "noball", "byes", "wicket", "r1", "r4", "r6")]
+        true = BASE[[0, 1, 2, 3, 4, 6, 7]]
+        before = F.given[0, at] - true
+        F.share = swings.share(F, f)
+        self.assertTrue((F.share[at] < 1).all())
+        self.assertEqual(F.share[NAMES.index("runout")], 1.0)                      # no swing of its own: nothing to correct
+        F.given = F.settle(F.given)
+        after = F.given[0, at] - true
+        self.assertLess(np.abs(after).mean(), 0.6 * np.abs(before).mean())
+        self.assertLess(after.mean() ** 2, 0.03 ** 2)
 
     def test_the_slope_in_the_sizes(self):
         """The gradient a scoring step uses, against differences of the likelihood itself."""

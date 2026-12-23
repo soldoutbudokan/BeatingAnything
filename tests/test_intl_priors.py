@@ -109,11 +109,49 @@ class Small(OneThread):
             np.testing.assert_allclose(x.ravel(), exact, rtol=1e-5, atol=1e-8)
         self.assertEqual(self.C.solve(B, x, tol=1e-3)[1], 0)       # nothing left to do
 
+    def test_the_coordinates_belong_together(self):
+        """C z, C' g, the z of a W and C C' r are four uses of one C, whether a row is solved with others or by itself."""
+        z, r = np.random.default_rng(4).normal(size=(2, *self.f.W.shape))
+        for most in (0, 5, 100):
+            S = priors.Scales(self.f, self.f.W, most)
+            self.assertEqual(len(S.ix), min(most, self.f.p))
+            np.testing.assert_allclose(S.out(S.pull(r)), S.near(r), atol=1e-5)
+            np.testing.assert_allclose(S.into(S.out(z)), z, atol=1e-5)
+            self.assertAlmostEqual(float((S.out(z) * r).sum()), float((z * S.pull(r)).sum()), places=4)
+
+    def test_rows_that_share_their_deliveries_are_solved_together(self):
+        """Six blocks that all deliveries have, almost free of a prior: what they say can be moved from one to another at next to no cost, and a
+        solver that knows each row by itself takes a long time to find out how much."""
+        rng, n = np.random.default_rng(5), 4000
+        D = design(io=(2, "l0"), **{f"b{k}": (12, "l0") for k in range(5)}, cs=(["x|1"], "cs"))
+        X = matrix(D, [rng.integers(0, 2, n)] + [np.minimum(rng.geometric(0.3, n), 12) - 1 for _ in range(5)] + [np.zeros(n, int)])
+        f = priors.PriorFitter(X, rng.choice(11, n, p=RATES / RATES.sum()), np.ones(n), D, {**LAM, "l0": 0.1})
+        B, C = rng.normal(size=(D.p, priors.KM)), priors.Curvature(f, np.zeros((D.p, priors.KM)))
+        x, k = C.solve(B, tol=1e-3, most=2000)
+        C.scales = priors.Scales(f, np.zeros((D.p, priors.KM)), 0)
+        self.assertLess(3 * k, C.solve(B, tol=1e-3, most=2000)[1])
+        np.testing.assert_allclose(C.times(x), B, atol=0.05)
+        quick = f.solve(None, 500, 1e-8)
+        with mock.patch.object(priors, "SHARED", 0):
+            slow = f.solve(None, 500, 1e-8)
+        self.assertLess(2 * quick.nit, slow.nit)
+        self.assertAlmostEqual(quick.fun, slow.fun, places=2)
+
+    def test_threads_do_not_change_the_answer(self):
+        G, one = np.random.default_rng(6).normal(size=(self.f.n, priors.KM)), {}
+        for k in (1, 3):
+            numba.set_num_threads(min(k, self.threads))
+            one[k] = self.f.pull(G).copy(), self.f.row_curves(self.f.W).copy(), priors.Scales(self.f, self.f.W).near(self.f.W)
+        numba.set_num_threads(1)
+        np.testing.assert_allclose(one[1][0], self.X.T @ G, atol=1e-10)
+        for a, b in zip(one[1], one[3]):
+            np.testing.assert_allclose(a, b, rtol=1e-5, atol=1e-6)
+
     def test_the_solver_goes_on_until_every_part_is_right(self):
         """A right-hand side that is large on the innings: the first few steps bring the whole residual down, not that of the other parts."""
         big = np.isin(np.arange(self.D.p), self.f.rows(["re_inn"]))
         B = np.random.default_rng(3).normal(size=self.f.W.shape) * np.where(big, 100.0, 1.0)[:, None]
-        d = np.einsum("jaa->ja", self.C.inv)
+        d = np.einsum("jaa->ja", self.C.scales.inv)
         far = lambda x: np.max([np.sqrt(((B - self.C.times(x)) ** 2 * d)[q.ix].sum(0) / (B ** 2 * d)[q.ix].sum(0)) for q in self.f.parts])
         x, k = self.C.solve(B, tol=0.02, most=500)
         self.assertLess(far(x), 0.0201)
@@ -393,13 +431,11 @@ class Files(OneThread):
             f = make_fitter(X, y, np.ones(200), D, lam)
             np.testing.assert_allclose({q.name: q for q in f.parts}["ridge_bat"].cov, 2 * C)
             self.assertIsNone(f.known)
-            self.assertIsNone(priors.load_doubt("x"))
-            f.known = {"bat": C}
-            self.assertIs(f.doubt(None), f.known)                # worked out with the sizes: no need to do it again
-            priors.write_static({k: C * 2 for k in ("ridge_io", "ridge_bat", "ridge_cs", "walk_cs")}, "x", {"match": C, "bat": 3 * C}, sized_on="made-up balls")
+            self.assertIsNone(f.share)
+            priors.write_static({k: C * 2 for k in ("ridge_io", "ridge_bat", "ridge_cs", "walk_cs")}, "x", {"match": C, "bat": 3 * C}, share=[0.9] * priors.KM)
             f = make_fitter(X, y, np.ones(200), D, lam)
-            self.assertEqual(json.loads((Path(t) / "priors_x.json").read_text())["sized_on"], "made-up balls")
-        np.testing.assert_allclose(f.doubt(None)["bat"], 3 * C)
+        np.testing.assert_allclose(f.doubt(None)["bat"], 3 * C)      # worked out with the sizes: not done again
+        np.testing.assert_allclose(f.share, 0.9)
         np.testing.assert_allclose({q.name: q for q in f.parts}["ridge_bat"].cov, 2 * C)
 
     def test_the_published_settings_may_name_sizes(self):

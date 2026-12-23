@@ -180,9 +180,10 @@ def _value(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec):
 
 
 @nb.njit(fastmath=True, cache=True)
-def _blocks(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec, Vt, Vs, Vx, averaged, A, gt, B, D, g):
+def _blocks(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec, Vt, Vs, Vx, averaged, A, gt, B, D, g, seen):
     """Gradient and curvature of `_value` at (T, U), or averaged over the normal around them: A, gt for the match's units, D, g for each
-    innings', B between. Returns the (averaged) deliveries' part of the value."""
+    innings', B between. Returns the (averaged) deliveries' part of the value. seen: empty, or every delivery's averaged rates and what the
+    averaging adds to its log-odds."""
     k, G, Gt, f = off.shape[1], un.shape[1], top.shape[1], 0.0
     p, e, r_, pm = np.zeros(k), np.zeros(k), np.zeros(k), np.zeros(k)
     Q, E, J = np.zeros((k, k)), np.zeros((k, k)), np.zeros((k, k))
@@ -202,6 +203,10 @@ def _blocks(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec, Vt, Vs, Vx
             if averaged:
                 _known(top, un, z, i, Vt, Vs[q0], Vx[q0], Q)
                 f += _averaged(off, i, e, Q, p, r_, E, pm, J)
+                if len(seen):
+                    dot = 1.0 - pm.sum()
+                    for a in range(k):
+                        seen[i, a], seen[i, k + a] = pm[a], np.log(pm[a] / dot) - off[i, a] - e[a]
             else:
                 f += _rates(off, i, e, pm)
                 for a in range(k):
@@ -293,12 +298,13 @@ def _add_information(out, R, x, v, w):
 
 
 @nb.njit(parallel=True, fastmath=True, cache=True)
-def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, tol, rounds, want, chunks):
+def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, tol, rounds, want, chunks, seen):
     """Every match once, with covariances C (kinds, k, k). U, T: where the search for the most likely swings starts; they come back at them.
-    rounds: how often the normal is moved closer to the posterior. Returns (minus log likelihood by match, and if wanted, by kind: the
-    gradient in units of the covariance's own root, the expected information, the share of the prior the data take away, summed)."""
+    rounds: how often the normal is moved closer to the posterior. seen: see `_blocks`; filled in at the end. Returns (minus log likelihood
+    by match, and if wanted, by kind: the gradient in units of the covariance's own root, the expected information, the share of the prior
+    the data take away, summed)."""
     M, k, nt = len(mst) - 1, off.shape[1], len(C)
-    nll, P = np.zeros(M), nt * k * k
+    nll, P, none = np.zeros(M), nt * k * k, np.zeros((0, 2 * k))
     grad, info, pinned = np.zeros((chunks, nt, k, k)), np.zeros((chunks, P, P) if want else (1, 1, 1)), np.zeros((chunks, nt, k))
     Li, prec, ld = np.zeros((nt, k, k)), np.zeros((nt, k, k)), np.zeros(nt)
     for t in range(nt):
@@ -318,7 +324,7 @@ def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, t
             # the most likely swings, by Newton steps that are halved until they help
             f, ldH, lik = _value(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec), 0.0, 0.0
             for it in range(maxit + 1):
-                lik = _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, False, A, gt, B, D, g)
+                lik = _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, False, A, gt, B, D, g, none)
                 ldH, dec = _solve(A, gt, B, D, g, W, Vt, Vs, Vx, sT, sU)
                 if it == maxit or dec < tol:
                     break
@@ -334,7 +340,7 @@ def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, t
             modeT, modeU = Tm.copy(), U[ust[i0]:ust[i1]].copy()
             for it in range(rounds + 1):
                 if rounds:
-                    lik = _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, True, A, gt, B, D, g)
+                    lik = _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, True, A, gt, B, D, g, seen if it == rounds else none)
                 if it == rounds:
                     break
                 ldH, dec = _solve(A, gt, B, D, g, W, Vt, Vs, Vx, sT, sU)
@@ -446,9 +452,20 @@ class Matches:
 
     def run(self, C, want=False, maxit=25, tol=1e-4, rounds=3):
         """Minus the log likelihood of every match with swings of sizes C {block: (8, 8)}, and with `want` what `_passes` says of the sizes."""
+        return self._run(C, want, maxit, tol, rounds, np.zeros((0, 2 * K)))
+
+    def _run(self, C, want, maxit, tol, rounds, seen):
         A = np.stack([C[b] + 1e-8 * np.eye(K) for b in self.kinds])
         return _passes(self.off, self.y, self.top, self.un, self.z, self.ist, self.mst, self.ust, self.tst, self.tt, self.tu, A, self.w,
-                       self.U, self.T, maxit, tol, rounds, int(want), 24)
+                       self.U, self.T, maxit, tol, rounds, int(want), 24, seen)
+
+    def averaged(self, C, maxit=25, tol=1e-4, rounds=3):
+        """Every delivery, in the order given: (its rates averaged over what the swings of its match may have been, given all of it; what the
+        averaging adds to its log-odds, against a dot ball, at the swings' mean)."""
+        seen, out = np.zeros((len(self.y), 2 * K)), np.empty((len(self.y), 2 * K))
+        self._run(C, False, maxit, tol, rounds, seen)
+        out[self.order] = seen
+        return out[:, :K], out[:, K:]
 
 
 # %% sizes
@@ -537,12 +554,29 @@ def layout(f, eta, w, blocks, lam):
     return Matches(off, out, f["match_id"].astype(str), f["inn"], {b: random_labels(f, b, lam).to_numpy() for b in blocks}, w)
 
 
-def of_fit(fitr, f, W=None):
-    """`Matches` of a settled fit (priors.PriorFitter): its deliveries with the rates that hold given the swings."""
-    blocks = [b for b in RANDOM if b in fitr.D.blocks]
-    W = (fitr.given if W is None else W).copy()
+def of_fit(fitr, f, at=None):
+    """`Matches` of a settled fit (priors.PriorFitter): its deliveries f, or those numbered `at`, with the rates that hold given the swings."""
+    blocks, W = [b for b in RANDOM if b in fitr.D.blocks], fitr.given.copy()
     W[fitr.rows(RANDOM)] = 0.0
-    return layout(f, predict_eta(fitr.X, W), fitr.w, blocks, fitr.lam)
+    if at is None:
+        return layout(f, predict_eta(fitr.X, W), fitr.w, blocks, fitr.lam)
+    return layout(f.iloc[at], predict_eta(fitr.X[at], W), fitr.w[at], blocks, fitr.lam)
+
+
+def share(fitr, f, sample=150, seed=0):
+    """How much of what PriorFitter.settle adds for the swings holds, by outcome, for a settled fit and its deliveries f. `settle` takes each
+    swing to be as well known as its own deliveries make it if nothing else about the match had to be found out from them. But a match, its
+    innings and stages and the men in it share the same deliveries: more of one means less of another, and their sum is known better than
+    the parts. Whole matches say what the averaging adds in truth. Taken from `sample` matches, drawn by their weight."""
+    code = pd.factorize(f["match_id"].astype(str))[0]
+    w = fitr.w[np.unique(code, return_index=True)[1]]
+    some = np.random.default_rng(seed).choice(len(w), min(sample, len(w)), replace=False, p=w / w.sum())
+    at, on = np.flatnonzero(np.isin(code, some)), OF >= 0
+    rates, adds = of_fit(fitr, f, at).averaged({b: narrow(q.cov) for q in fitr.parts for b in [q.name[6:]] if q.name.startswith("ridge_") and b in RANDOM})
+    own = fitr.lifts(fitr.given, fitr.lifted, at)[:, [int(np.flatnonzero(OF == g)[0]) for g in range(K)]]
+    out = np.ones(KM)
+    out[on] = ((rates * adds).sum(0) / (rates * own).sum(0))[OF[on]]
+    return out
 
 
 # %% the sizing run
@@ -578,6 +612,8 @@ def run(key, name, fold, start, rounds=10, times=2, say=print):
         fitr.solve(W, 400, 1e-8)
         W = fitr.W
         fitr.given = fitr.settle(W)
+        fitr.share = share(fitr, f)
+        fitr.given = fitr.settle(fitr.given)
         say(f"{key} {name}/{fold}: fitted and settled, {time.time() - t:.0f}s")
         M = of_fit(fitr, f)
         old = {b: narrow(pri["ridge_" + b]) for b in M.kinds}
