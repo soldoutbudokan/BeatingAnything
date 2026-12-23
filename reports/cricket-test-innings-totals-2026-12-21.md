@@ -1,5 +1,11 @@
 # Test innings totals: Kalshi against the simulator
 
+> **Correction, 22 December 2026.** The Test forecasts scored below were simulated with the overs each bowler really bowled, which no
+> forecast knows. With bowling plans from earlier Tests the simulator's two-way log loss on the 258 decided Tests of 2019 to 2026 is
+> 0.6073, not 0.5985, and the half-and-half blend's 0.5869, not 0.5824; the blend is still better than the simulator alone, and neither
+> is better than Elo (0.5809 with ratings frozen at each cut-off). The text below is as first written. See
+> [cricket-fresh-eyes-2026-12-22.md](cricket-fresh-eyes-2026-12-22.md).
+
 21 December 2026. Declared first in
 [cricket-test-innings-totals-declaration-2026-12-21.md](cricket-test-innings-totals-declaration-2026-12-21.md).
 Revised the same day after review; the changes are listed under "Changes after review" and in the declaration's

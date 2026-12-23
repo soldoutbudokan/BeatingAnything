@@ -1,5 +1,11 @@
 # Test draws against the market
 
+> **Correction, 22 December 2026.** The Test forecasts scored below were simulated with the overs each bowler really bowled, which no
+> forecast knows. With bowling plans from earlier Tests the simulator's two-way log loss on the 258 decided Tests of 2019 to 2026 is
+> 0.6073, not 0.5985, and the half-and-half blend's 0.5869, not 0.5824; the blend is still better than the simulator alone, and neither
+> is better than Elo (0.5809 with ratings frozen at each cut-off). The text below is as first written. See
+> [cricket-fresh-eyes-2026-12-22.md](cricket-fresh-eyes-2026-12-22.md).
+
 December 21, 2026. Stream G. Declared in `reports/cricket-test-draws-declaration-2026-12-21.md`. Numbers are in
 `reports/cricket-test-draws-2026-12-21.json`; `reports/cricket-test-draws-2026-12-21.py all` rebuilds them in
 about 13 seconds. Forecasts are `adopted:lofo16` (sixteen folds, 297 held-out Tests, 39 drawn). Intervals are 95%

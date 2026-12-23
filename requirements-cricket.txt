@@ -1,0 +1,7 @@
+# What fitting the cricket models needs beside requirements-lock.txt (simulating fixtures needs only numpy and pandas from there).
+# The versions the published ratings were fitted with.
+numba==0.68.1
+llvmlite==0.50.0
+pyarrow==26.0.1
+pyreadr==0.5.9
+scikit-learn==1.10.0

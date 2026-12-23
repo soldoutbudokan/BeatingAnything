@@ -1,5 +1,10 @@
 # Test cricket: weather in the model
 
+> **Correction, 22 December 2026.** The Test forecasts scored below were simulated with the overs each bowler really bowled, which no
+> forecast knows, so the simulator's scores are a little too good: on the 258 decided Tests of 2019 to 2026 its two-way log loss was
+> 0.5985 that way and is 0.6073 with bowling plans from earlier Tests. The text below is as first written. See
+> [cricket-fresh-eyes-2026-12-22.md](cricket-fresh-eyes-2026-12-22.md).
+
 December 12, 2026. Two parts: the lead's review and the model that is published (this section), then stream W1's
 report on the observed data and its first model (from "Declared tests" on). The forecast archive and the live
 forecast are in `reports/cricket-test-weather-forecasts-2026-12-12.md`.

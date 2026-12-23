@@ -1,5 +1,10 @@
 # Cricket: where the match-winner forecasts lose
 
+> **Correction, 22 December 2026.** The Test forecasts scored below were simulated with the overs each bowler really bowled, which no
+> forecast knows, so the simulator's scores are a little too good: on the 258 decided Tests of 2019 to 2026 its two-way log loss was
+> 0.5985 that way and is 0.6073 with bowling plans from earlier Tests. The text below is as first written. See
+> [cricket-fresh-eyes-2026-12-22.md](cricket-fresh-eyes-2026-12-22.md).
+
 December 19, 2026. Tracker item BeatingAnything #1. The measure and ranking were declared first, in
 [cricket-where-it-loses-declaration-2026-12-19.md](cricket-where-it-loses-declaration-2026-12-19.md) (commit
 `6e0cf95`). Numbers come from [cricket-where-it-loses-2026-12-19.py](cricket-where-it-loses-2026-12-19.py), which

@@ -38,10 +38,10 @@ def step(name, outputs, fn, force=False, inputs=()):
     print(f"[done] {name} {time.time() - t:.0f}s", flush=True)
 
 
-def main(argv):
-    keys = [a for a in argv if a in FORMATS] or ["odi", "test"]
-    force, args = "--force" in argv, set(argv)
-    if "--skip-download" not in args:   # records.ZIP: every men's match on Cricsheet, domestic cricket and T20s included (130 MB)
+# %% the data both formats read
+def data(force=False, download=True):
+    """Cricsheet's files, every man's record in them, and both formats' deliveries and model frames."""
+    if download:   # records.ZIP: every men's match on Cricsheet, domestic cricket and T20s included (130 MB)
         urls = {PEOPLE: "https://cricsheet.org/register/people.csv", META_RDA: META_URL,
                 records.ZIP: f"https://cricsheet.org/downloads/{records.ZIP.name}"}
         urls.update({FORMATS[k].zip: f"https://cricsheet.org/downloads/{FORMATS[k].zip_name}" for k in ("odi", "test")})
@@ -50,7 +50,7 @@ def main(argv):
                 print(f"[download] {url}")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 urllib.request.urlretrieve(url, path)
-    from models.intl import diagnostics, elo_blend, export, final_fit, holdout, ingest, meta, method, parity, prep, ratings, schedule, tune
+    from models.intl import ingest, prep
     known = FORMATS["test"].proc.parent / records.NAME
     if records.ZIP.exists():   # what every man has done outside the format; without the archive the fits go on without it
         step("records outside the format", [known], lambda: records.build(known), force, [records.ZIP])
@@ -63,26 +63,39 @@ def main(argv):
         other = FORMATS["test" if k == "odi" else "odi"]
         step(f"{k}: model frame", [fmt.proc / "frame.parquet"], lambda k=k: prep.build(k), force,
              [fmt.proc / "balls.parquet", other.proc / "balls.parquet"])
+
+
+# %% one format's fit and exports
+def build(k, force=False, retune=False):
+    from models.intl import diagnostics, elo_blend, export, final_fit, holdout, parity, ratings, tune
+    fmt = FORMATS[k]
+    ex, pr = fmt.export, fmt.proc
+    if retune or not (final_fit.STATIC / f"hyper_{k}.json").exists():
+        for rnd in (1, 2):
+            tune.run(k, rnd)
+        if not (final_fit.STATIC / f"hyper_{k}.json").exists():
+            tune.adopt(k)   # a tracked hyper file is never overwritten: delete it to adopt a new search
+    step(f"{k}: final fit", [pr / "model.pkl"], lambda: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
+    step(f"{k}: walk-forward holdout", [pr / "holdout_eta.npz"], lambda: holdout.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
+    static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
+    step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda: ratings.main(k), force,
+         [pr / "model.pkl", pr / "holdout_eta.npz"] + static_in)
+    step(f"{k}: the simulator against the fit", [pr / "parity.json"], lambda: parity.main(k), force, [ex / "sim_params.json"])
+    # ratings for the optional Elo blend (models/intl/elo_blend.py), off unless switched on
+    step(f"{k}: Elo ratings", [ex / "elo.json"], lambda: elo_blend.write(k), force or not elo_blend.is_current(k))
+    step(f"{k}: players, teams, grounds", [ex / "players.json", ex / "teams.json", ex / "venues.json", ex / "ids.json"],
+         lambda: export.main(k), force, [pr / "ratings.pkl"])
+    step(f"{k}: diagnostics", [ex / "diagnostics.json"], lambda: diagnostics.main(k), force,
+         [ex / "sim_params.json", ex / "teams.json", final_fit.STATIC / f"walkforward_{k}.json"])
+
+
+# %% everything
+def main(argv):
+    from models.intl import meta, method, schedule
+    keys, args = [a for a in argv if a in FORMATS] or ["odi", "test"], set(argv)
+    data("--force" in args, "--skip-download" not in args)
     for k in keys:
-        fmt = FORMATS[k]
-        ex, pr = fmt.export, fmt.proc
-        if "--retune" in args or not (final_fit.STATIC / f"hyper_{k}.json").exists():
-            for rnd in (1, 2):
-                tune.run(k, rnd)
-            if not (final_fit.STATIC / f"hyper_{k}.json").exists():
-                tune.adopt(k)   # a tracked hyper file is never overwritten: delete it to adopt a new search
-        step(f"{k}: final fit", [pr / "model.pkl"], lambda k=k: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
-        step(f"{k}: walk-forward holdout", [pr / "holdout_eta.npz"], lambda k=k: holdout.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
-        static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
-        step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda k=k: ratings.main(k), force,
-             [pr / "model.pkl", pr / "holdout_eta.npz"] + static_in)
-        step(f"{k}: the simulator against the fit", [pr / "parity.json"], lambda k=k: parity.main(k), force, [ex / "sim_params.json"])
-        # ratings for the optional Elo blend (models/intl/elo_blend.py), off unless switched on
-        step(f"{k}: Elo ratings", [ex / "elo.json"], lambda k=k: elo_blend.write(k), force or not elo_blend.is_current(k))
-        step(f"{k}: players, teams, grounds", [ex / "players.json", ex / "teams.json", ex / "venues.json", ex / "ids.json"],
-             lambda k=k: export.main(k), force, [pr / "ratings.pkl"])
-        step(f"{k}: diagnostics", [ex / "diagnostics.json"], lambda k=k: diagnostics.main(k), force,
-             [ex / "sim_params.json", ex / "teams.json", final_fit.STATIC / f"walkforward_{k}.json"])
+        build(k, "--force" in args, "--retune" in args)
     if "--skip-schedule" not in args:
         schedule.main(keys)
     for k in keys:

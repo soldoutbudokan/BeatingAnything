@@ -1,5 +1,11 @@
 # Cricket Tests: 25 price sources, a rebuilt backtest, an Elo blend
 
+> **Correction, 22 December 2026.** The Test forecasts scored below were simulated with the overs each bowler really bowled, which no
+> forecast knows. With bowling plans from earlier Tests the simulator's two-way log loss on the 258 decided Tests of 2019 to 2026 is
+> 0.6073, not 0.5985, and the half-and-half blend's 0.5869, not 0.5824; the blend is still better than the simulator alone, and neither
+> is better than Elo (0.5809 with ratings frozen at each cut-off). The comparison with prices has not been redone on the corrected forecasts. The text below is as first written. See
+> [cricket-fresh-eyes-2026-12-22.md](cricket-fresh-eyes-2026-12-22.md).
+
 December 20, 2026. Results of the tests declared in
 [cricket-test-books-declaration-2026-12-20.md](cricket-test-books-declaration-2026-12-20.md). Where the prices
 came from is in [cricket-odds-sources-2026-12-20.md](cricket-odds-sources-2026-12-20.md). Intervals are 95% paired

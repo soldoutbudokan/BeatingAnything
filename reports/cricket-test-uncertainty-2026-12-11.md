@@ -1,5 +1,10 @@
 # Test cricket: simulator uncertainty (stream 6)
 
+> **Correction, 22 December 2026.** The Test forecasts scored below were simulated with the overs each bowler really bowled, which no
+> forecast knows, so the simulator's scores are a little too good: on the 258 decided Tests of 2019 to 2026 its two-way log loss was
+> 0.5985 that way and is 0.6073 with bowling plans from earlier Tests. The text below is as first written. See
+> [cricket-fresh-eyes-2026-12-22.md](cricket-fresh-eyes-2026-12-22.md).
+
 December 11, 2026.
 
 ## Declared tests (written before any of them was run)
