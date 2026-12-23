@@ -75,11 +75,13 @@ def build(k, force=False, retune=False):
             tune.run(k, rnd)
         if not (final_fit.STATIC / f"hyper_{k}.json").exists():
             tune.adopt(k)   # a tracked hyper file is never overwritten: delete it to adopt a new search
-    step(f"{k}: final fit", [pr / "model.pkl"], lambda: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
-    step(f"{k}: walk-forward holdout", [pr / "holdout_eta.npz"], lambda: holdout.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
+    sizes = [p for p in (final_fit.STATIC / f"priors_{k}.json",) if p.exists()]
+    step(f"{k}: final fit", [pr / "model.pkl"], lambda: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"] + sizes)
     static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
-    step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda: ratings.main(k), force,
-         [pr / "model.pkl", pr / "holdout_eta.npz"] + static_in)
+    if "priors" not in final_fit.hyper(fmt)[1]:      # a model with sized priors has its swings from the fit, and its evidence from the confirmation
+        step(f"{k}: walk-forward holdout", [pr / "holdout_eta.npz"], lambda: holdout.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
+        static_in.append(pr / "holdout_eta.npz")
+    step(f"{k}: ratings + sim params", [pr / "ratings.pkl", ex / "sim_params.json"], lambda: ratings.main(k), force, [pr / "model.pkl"] + static_in)
     step(f"{k}: the simulator against the fit", [pr / "parity.json"], lambda: parity.main(k), force, [ex / "sim_params.json"])
     # ratings for the optional Elo blend (models/intl/elo_blend.py), off unless switched on
     step(f"{k}: Elo ratings", [ex / "elo.json"], lambda: elo_blend.write(k), force or not elo_blend.is_current(k))

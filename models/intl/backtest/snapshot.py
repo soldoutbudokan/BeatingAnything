@@ -1,12 +1,11 @@
 """A small tracked snapshot of the walk-forward backtest and the market comparison, so the published diagnostics
 can show them without the backtest cache (about 1 GB, gitignored).
 
-    python -m models.intl.backtest.snapshot [--entry adopted:lofo] [--strict adopted:strict] [--before baseline]
-                                            [--market DIR] [--out PATH]
+    BACKTEST_FOLDS=ext python -m models.intl.backtest.snapshot [--entry sized:base] [--before adopted:pre16] [--market DIR] [--out PATH]
 
-Reads the cached simulations of the entries (python -m models.intl.backtest sim ...) and the market scorer's tables
-(python -m models.intl.market.score ENTRY ...; default directory: the scorer's for the entry and the reference
-data/processed/intl/market_score/adopted-lofo+baseline-unc_fix_lofo). Writes models/intl/static/walkforward_test.json.
+entry: the model as published; before: the one it replaced. Reads their cached simulations (python -m models.intl.backtest sim ...) and the
+market scorer's tables (python -m models.intl.market.score ENTRY BEFORE; the default directory is the one that call writes). Writes
+models/intl/static/walkforward_test.json.
 """
 # %% imports
 import argparse
@@ -18,12 +17,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from models.intl.backtest import folds, report, scoring
+from models.intl.backtest import folds, odi, report, scoring
 from models.intl.config import STATIC
 
 OUT = STATIC / "walkforward_test.json"
 MARKET = folds.LIVE / "market_score"
-LABELS = {"Elo": "Elo (results only)", "Elo frozen at cut-off": "Elo frozen at each cut-off", "coin": "Coin (50/50)"}
+LABELS = {"Elo": "Elo (results only)", "Elo frozen at cut-off": "Elo frozen at each cut-off", "coin": "Coin (50/50)",
+          "blend": "Blend as published (half simulator, half Elo frozen at each cut-off)"}
+ENTRY, BEFORE = "sized:base", "adopted:pre16"
 
 
 def r(x, d=4):
@@ -54,22 +55,26 @@ def paired3(d, e1, e2, n=10000):
     return {"diff": out["diff"], "lo": out["lo"], "hi": out["hi"]}
 
 
-def outcomes(entry, strict, before, labels):
-    entries = [e for e in (entry, strict, before) if e]
+def outcomes(entry, before, labels):
+    entries = [e for e in (entry, before) if e]
     d = report.frame(entries)
     fc = report.forecasters(d, entries)
+    mix, x = odi.blend(fc[entry][0], fc["Elo frozen at cut-off"][0]), fc[entry][1][2]      # the draw stays the simulator's
+    fc = {entry: fc[entry], "blend": (mix, (mix * (1 - x), (1 - mix) * (1 - x), x)), **{k: v for k, v in fc.items() if k != entry}}
     t = report.table(d, fc)
     t["forecaster"] = t["forecaster"].map(lambda x: labels.get(x, LABELS.get(x, x)))
     res = d["res"].to_numpy()
     k = np.isin(res, ["A", "B"])
     y = (res[k] == "A").astype(float)
     p = {e: scoring.two_way(d[f"{e}_A"], d[f"{e}_B"])[k] for e in entries}
-    diffs = [dict(a=labels[entry], b=LABELS["Elo"], kind="two-way", **paired(p[entry], d["elo_A"].to_numpy()[k], y)),
-             dict(a=labels[entry], b=LABELS["coin"], kind="two-way", **paired(p[entry], np.full(k.sum(), 0.5), y))]
-    for other in (strict, before):
-        if other:
-            diffs.append(dict(a=labels[entry], b=labels[other], kind="two-way", **paired(p[entry], p[other], y)))
-            diffs.append(dict(a=labels[entry], b=labels[other], kind="three-way", **paired3(d, entry, other)))
+    elo = d["elo_A"].to_numpy()[k]
+    diffs = [dict(a=labels[entry], b=LABELS["Elo"], kind="two-way", **paired(p[entry], elo, y)),
+             dict(a=labels[entry], b=LABELS["coin"], kind="two-way", **paired(p[entry], np.full(k.sum(), 0.5), y)),
+             dict(a=LABELS["blend"], b=labels[entry], kind="two-way", **paired(mix[k], p[entry], y)),
+             dict(a=LABELS["blend"], b=LABELS["Elo"], kind="two-way", **paired(mix[k], elo, y))]
+    if before:
+        diffs.append(dict(a=labels[entry], b=labels[before], kind="two-way", **paired(p[entry], p[before], y)))
+        diffs.append(dict(a=labels[entry], b=labels[before], kind="three-way", **paired3(d, entry, before)))
     # calibration of the adopted entry: favourites, home sides, draws, first-innings ranges, match length
     e = entry
     pa, pb, pdr = d[f"{e}_A"].to_numpy(), d[f"{e}_B"].to_numpy(), d[f"{e}_draw"].to_numpy()
@@ -136,17 +141,14 @@ def market(dir_, entry, before):
 
 
 # %% main
-def build(entry="adopted:lofo", strict="adopted:strict", before="baseline", market_dir=None, out=OUT):
-    labels = {entry: "Model as published (walk-forward)", strict: "Same, shocks sized on earlier folds only",
-              before: "Model before this build (published until December 2026)"}
-    snap = {"note": ("Walk-forward backtest: each fold is fitted on data before its cut-off and scores the Tests in the six "
-                     "months after it. Shock sizes for a fold come from the other folds' held-out matches (strict: earlier "
-                     "folds only). The XIs are the ones that played. Written by models/intl/backtest/snapshot.py from the "
-                     "backtest cache."),
-            "written": str(date.today()), "entries": {"published": entry, "strict": strict, "before": before},
-            "outcomes": outcomes(entry, strict, before, labels)}
+def build(entry=ENTRY, before=BEFORE, market_dir=None, out=OUT):
+    labels = {entry: "Simulator (walk-forward)", before: "The simulator it replaced (published until December 2026)"}
+    snap = {"note": ("Each half-year's Tests are scored by a model fitted on the matches before it. The size of every prior and of every "
+                     "swing comes from deliveries before 2019. The XIs are the ones that played; batting orders and bowling plans come "
+                     "from earlier matches."),
+            "written": str(date.today()), "entries": {"published": entry, "before": before}, "outcomes": outcomes(entry, before, labels)}
     if market_dir is None:
-        market_dir = MARKET / "+".join(x.replace(":", "-") for x in (entry, "baseline:unc_fix_lofo"))
+        market_dir = MARKET / "+".join(x.replace(":", "-") for x in (entry, before))
     snap["market"] = market(market_dir, entry, before)
     out.write_text(json.dumps(r(snap), indent=1, allow_nan=False) + "\n")
     print(f"wrote {out} ({out.stat().st_size / 1e3:.1f} kB): {snap['outcomes']['matches']} Tests, market "
@@ -156,13 +158,14 @@ def build(entry="adopted:lofo", strict="adopted:strict", before="baseline", mark
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m models.intl.backtest.snapshot")
-    ap.add_argument("--entry", default="adopted:lofo")
-    ap.add_argument("--strict", default="adopted:strict")
-    ap.add_argument("--before", default="baseline")
+    ap.add_argument("--entry", default=ENTRY)
+    ap.add_argument("--before", default=BEFORE)
     ap.add_argument("--market")
     ap.add_argument("--out", default=str(OUT))
     a = ap.parse_args(argv)
-    build(a.entry, a.strict, a.before, a.market, Path(a.out))
+    if not folds.EXT:
+        sys.exit("run it with BACKTEST_FOLDS=ext: the pages say what sixteen half-years showed")
+    build(a.entry, a.before, a.market, Path(a.out))
 
 
 if __name__ == "__main__":

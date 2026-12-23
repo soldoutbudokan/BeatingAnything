@@ -15,7 +15,8 @@ with swings sized once on 2015 to 2018, as the new one's were:
     python -m models.intl.backtest.odi sim <the sixteen folds> --name same                                                           ODIs
 
 Written to data/backtest/<format>/: sized_balls.csv and sized_matches.csv (one row a match), sized_misses.csv (runs and wickets said and made,
-by kind of delivery) and sized.json (the declared results and the context, each with the commit that made it).
+by kind of delivery), sized_calibration.json (how often each outcome came against how often it was said, for the page) and sized.json (the
+declared results and the context, each with the commit that made it).
 """
 # %% imports
 import argparse
@@ -50,15 +51,18 @@ def ratio(d, n, draws=10000, seed=0):
 
 
 def deliveries(key, fold, f):
-    """The fold's held-out deliveries as the new model prices them, everything as it stood at the cut-off."""
+    """The fold's held-out deliveries as the new model prices them, everything as it stood at the cut-off: (one row each, the chances of every
+    outcome, the deliveries themselves, the runs each was expected to bring)."""
     from models.intl.fit import build_design, map_env, predict_eta, probs_from_eta
     m = pickle.loads((folds.fold_dir(NEW[key], fold) / "model.pkl").read_bytes())
     cut, end = folds.window(fold)
     if pd.Timestamp(m["ref_date"]) >= cut:
         raise RuntimeError(f"{fold}: the fit reaches {m['ref_date']}, past the cut-off")
     g = lab.fold_rows(f[f["date"] < end], key, fold)
-    test = lab.held_out_rows(g, cut, key, KIN[key])
-    return lab.held_out(test, map_env(g[g["date"] < cut], test), m["idx"], FORMATS[key], m["lam"], m["W"], build_design, predict_eta, probs_from_eta, m["blocks"])
+    seen, test = g[g["date"] < cut], lab.held_out_rows(g, cut, key, KIN[key])
+    d, P = lab.held_out(test, map_env(seen, test), m["idx"], FORMATS[key], m["lam"], m["W"], build_design, predict_eta, probs_from_eta, m["blocks"], chances=True)
+    worth = seen.groupby("y")["runs_total"].mean().reindex(range(P.shape[1])).fillna(0.0).to_numpy()      # an outcome's runs, extras included
+    return d, P, test[["match_id", "inn", "date", "y", "runs_total", "bat_team", "bowl_team"]], P @ worth
 
 
 KINDS = {"all": lambda d: np.ones(len(d), bool), "a newcomer bowls": lambda d: d["exp_bowl_row"].eq(0), "a newcomer bats": lambda d: d["exp_bat_row"].eq(0),
@@ -88,9 +92,11 @@ def misses(old, new):
 
 def balls(key, fl=ORDER, out=OUT):
     one_design(key, fl)
-    f, rows, old, new = lab.frame(key), [], [], []
+    f, rows, old, new, parts, cuts = lab.frame(key), [], [], [], [], []
     for fold in fl:
-        a = deliveries(key, fold, f)
+        a, P, r, total = deliveries(key, fold, f)
+        parts.append((P.astype(np.float32), r, total))
+        cuts.append({"from": str(folds.cut_of(fold).date()), "to": str(r["date"].max().date()), "balls": len(r), "matches": int(r["match_id"].nunique())})
         b = pd.read_parquet(folds.fold_dir(f"lab_{key}_base", fold) / "balls.parquet")
         if not (a["match_id"].to_numpy() == b["match_id"].to_numpy()).all() or not (a["runs"].to_numpy() == b["runs"].to_numpy()).all():
             raise RuntimeError(f"{fold}: the two models were not scored on the same deliveries")
@@ -100,6 +106,9 @@ def balls(key, fl=ORDER, out=OUT):
     d = pd.concat(rows, ignore_index=True)
     d.to_csv(out / key / "sized_balls.csv", index=False, float_format="%.5f")
     misses(pd.concat(old, ignore_index=True), pd.concat(new, ignore_index=True)).to_csv(out / key / "sized_misses.csv", index=False, float_format="%.4f")
+    c = scoring.calibration(np.concatenate([p for p, _, _ in parts]).astype(float), pd.concat([r for _, r, _ in parts], ignore_index=True),
+                            np.concatenate([t for _, _, t in parts]), cuts)
+    (out / key / "sized_calibration.json").write_text(json.dumps(c, indent=1))
     return {"log_loss_old": d["old"].sum() / d["balls"].sum(), "log_loss_new": d["new"].sum() / d["balls"].sum(), "balls": int(d["balls"].sum()),
          "new_minus_old": ratio(d["new"] - d["old"], d["balls"]),
          "folds": {k: g["new"].sum() / g["balls"].sum() - g["old"].sum() / g["balls"].sum() for k, g in d.groupby("fold", sort=False)}}

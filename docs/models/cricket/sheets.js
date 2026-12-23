@@ -441,7 +441,9 @@ async function diagnostics(panel) {
   const H = Dg.holdout;
   if (H) {
     const c = card('Walk-forward holdout: per-ball log loss');
-    c.append(h('div', { class: 'sh-note', text: `Trained before each cut-off, scored on the window after it (${H.folds.map(f => `${f.from} to ${f.to}: ${F.int(f.balls)} balls, ${f.matches} matches`).join('; ')}).` }));
+    c.append(h('div', { class: 'sh-note', text: `Trained before each cut-off, scored on the window after it (${H.folds.length > 4
+      ? `${H.folds.length} cut-offs from ${H.folds[0].from} to ${H.folds[H.folds.length - 1].from}: ${F.int(H.n_balls)} balls, ${F.int(H.folds.reduce((s, f) => s + f.matches, 0))} matches`
+      : H.folds.map(f => `${f.from} to ${f.to}: ${F.int(f.balls)} balls, ${f.matches} matches`).join('; ')}).` }));
     c.append(S.tiles([{ label: 'Model', value: F.num(H.logloss, 4), sub: 'nats per ball' }, { label: 'Outcome frequencies only', value: F.num(H.logloss_marginal, 4) }, { label: 'Gain', value: F.num(H.logloss_marginal - H.logloss, 4), sub: 'nats per ball' },
       { label: 'Runs per innings', value: `${F.num(H.innings_runs_expected, 1)} / ${F.num(H.innings_runs_actual, 1)}`, sub: 'expected / actual' }, { label: 'Wickets per innings', value: `${F.num(H.innings_wkts_expected, 2)} / ${F.num(H.innings_wkts_actual, 2)}`, sub: 'expected / actual' }]));
     if (H.groups && H.groups.length) {

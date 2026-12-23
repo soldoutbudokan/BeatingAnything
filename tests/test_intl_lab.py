@@ -320,9 +320,10 @@ class Confirming(unittest.TestCase):
     def test_the_new_model_has_the_terms_of_the_lab_variant_it_came_from(self):
         """Whatever was chosen on 2015 to 2018 is what the sixteen folds are fitted with."""
         from models.intl.backtest import odi, variants
-        for key, terms, lam in (("test", variants.VARIANTS["sized"]["terms"], variants.hyper_of(variants.get("sized"))[1]),
-                                ("odi", odi.TERMS, odi.SPECS["odi_sized"]["lam"])):
-            tried = lab.settings(key, confirm.KIN[key])[1]
+        for key, terms, (memory, lam) in (("test", variants.VARIANTS["sized"]["terms"], variants.hyper_of(variants.get("sized"))),
+                                          ("odi", odi.TERMS, (odi.SPECS["odi_sized"]["half_life"], odi.SPECS["odi_sized"]["lam"]))):
+            years, tried = lab.settings(key, confirm.KIN[key])
+            self.assertEqual(years, memory, key)
             mine = {k for k in tried if not any(k.startswith(x) for x in ("ridge_", "wkt_", "ext_", "walk_", "rw_")) and not k.endswith(("_mult", "_overs"))}
             self.assertEqual(mine, set(terms), key)
             for k in ("stage_overs", "short_overs"):                       # how long the swings last that pass

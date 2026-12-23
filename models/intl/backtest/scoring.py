@@ -8,7 +8,10 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize, minimize_scalar
 
+from models.intl.config import CLASSES, FULL_MEMBERS
+
 CLIP = 1e-4
+WICKET, RUNOUT = CLASSES.index("wicket"), CLASSES.index("runout")
 BINS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0001)
 
 
@@ -215,3 +218,34 @@ def by_team(d, pa, pb):
     t = g.groupby(["team", "where"]).agg(n=("p", "size"), exp=("p", "sum"), wins=("w", "sum"), var=("p", lambda x: (x * (1 - x)).sum()))
     t["z"] = (t["wins"] - t["exp"]) / np.sqrt(t["var"].clip(lower=1e-9))
     return t.drop(columns="var").reset_index()
+
+
+# %% held-out deliveries
+def calibration(P, r, total, folds):
+    """The chances P (deliveries, outcomes) against what the deliveries r brought. total: the runs each was expected to bring, extras included."""
+    y = r["y"].to_numpy()
+    ll = float(-np.mean(np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1))))
+    freq = np.bincount(y, minlength=len(CLASSES)) / len(y)
+    cls = []
+    for k, c in enumerate(CLASSES):
+        pk, obs = P[:, k], (y == k).astype(float)
+        lo, hi = np.quantile(pk, [0.2, 0.8])
+        top, bot = pk >= hi, pk <= lo
+        cls.append({"cls": c, "pred": float(pk.mean()), "obs": float(obs.mean()), "slope": float(pk[top].mean()),
+                    "slope_obs": float(obs[top].mean()), "lo": float(pk[bot].mean()), "lo_obs": float(obs[bot].mean())})
+    inn = pd.DataFrame({"k": r["match_id"].astype(str) + "|" + r["inn"].astype(str), "x": total,
+                        "a": r["runs_total"].to_numpy(), "w": P[:, WICKET] + P[:, RUNOUT],
+                        "wa": np.isin(y, [WICKET, RUNOUT])}).groupby("k").sum()
+    # the same check split by who is playing: matches between full members, and matches with an associate side
+    fm = (r["bat_team"].astype(str).isin(FULL_MEMBERS) & r["bowl_team"].astype(str).isin(FULL_MEMBERS)).to_numpy()
+    groups = []
+    for lab, msk in (("Between full members", fm), ("With an associate side", ~fm)):
+        if msk.sum() < 2000:
+            continue
+        xr, xw = total[msk].sum(), (P[msk][:, WICKET] + P[msk][:, RUNOUT]).sum()
+        ar, aw = r.loc[msk, "runs_total"].sum(), np.isin(y[msk], [WICKET, RUNOUT]).sum()
+        groups.append({"group": lab, "balls": int(msk.sum()), "runs_ratio": float(xr / ar), "wkts_ratio": float(xw / aw),
+                       "logloss": float(-np.mean(np.log(np.clip(P[msk][np.arange(int(msk.sum())), y[msk]], 1e-12, 1))))})
+    return {"logloss": ll, "logloss_marginal": float(-np.mean(np.log(freq[y]))), "n_balls": int(len(y)), "folds": folds,
+            "classes": cls, "groups": groups, "innings_runs_expected": float(inn["x"].mean()), "innings_runs_actual": float(inn["a"].mean()),
+            "innings_wkts_expected": float(inn["w"].mean()), "innings_wkts_actual": float(inn["wa"].mean())}

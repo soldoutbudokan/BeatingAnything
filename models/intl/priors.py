@@ -351,12 +351,12 @@ class Scales:
         if not m:
             return
         at[self.ix] = np.arange(m)
-        G = np.empty((nb.get_num_threads(), m, m), np.float32)
+        G = np.empty((nb.get_num_threads(), m, m))      # a million deliveries summed in single precision miss by 0.2%: rows that all but add up
         _overlap(X.indptr, X.indices, X.data, fitr.w, at, G, int(np.diff(X.indptr).max()))
-        G, d = G[0], np.maximum(np.diag(G[0]).astype(float), 1e-12)
+        G, d = G[0], np.maximum(np.diag(G[0]), 1e-12)   # to one another then no longer have a factor
         for a in range(KM):
             r = np.sqrt(data[self.ix, a] / d)
-            A = (G * r[:, None].astype(np.float32) * r.astype(np.float32)).astype(np.float64)
+            A = G * r[:, None] * r
             for q in fitr.parts:
                 i, v = at[q.ix], q.s[:, 0] * q.prec[a, a]
                 on = i >= 0
@@ -366,7 +366,7 @@ class Scales:
                     for to, back, one in ((j, j, 1.0), (i, j, -1.0), (j, i, -1.0)):
                         on = (to >= 0) & (back >= 0)
                         np.add.at(A, (to[on], back[on]), one * v[on])
-            A[np.diag_indices(m)] *= 1 + 1e-5            # the overlaps are summed in single precision
+            A[np.diag_indices(m)] *= 1 + 1e-6
             self.L.append(cho_factor(A, lower=True, overwrite_a=True, check_finite=False)[0].astype(np.float32))
 
     def _shared(self, U, V, how):
@@ -492,22 +492,23 @@ def root(A, power=0.5):
     return (U * np.maximum(v, 1e-14) ** power) @ U.T
 
 
+def wanted(alone, g, se):
+    """The share of the prior's variance to go by, when a block alone would give `alone` and the probes say g with standard error se. Where they
+    leave it vague it stays near `alone`: other rows seldom take away more than half."""
+    sure = (alone / np.maximum(se, 1e-12)) ** 2 / 4       # against a belief of one, give or take a half
+    return np.clip(alone * np.clip((g / alone * sure + 1) / (sure + 1), 0.02, 3.0), 1e-9, 0.995)
+
+
 def informed(part, H, gain):
     """What the data say of each row of a part: its information (rows, 10, 10) in units where the prior is the part's covariance.
 
     H, the data's own curvature of every row, is the information there would be if every other row were known. It is scaled outcome by
     outcome until the prior gives way to it, on average over the rows, as far as `gain` says it does with nothing known. `gain` holds that
-    share and its standard error. Where the probes leave it vague the scale stays near one: other rows seldom take away more than half."""
-    I = H[part.ix]
-    if part.prev is not None:   # a step is known through the rows on both sides of it
-        E = 1e-9 * np.eye(KM)
-        I = I.copy()
-        I[part.on] = np.linalg.inv(np.linalg.inv(I[part.on] + E) + np.linalg.inv(H[part.from_] + E))
-    I = I / part.s[:, :, None]
+    share and its standard error (`wanted`)."""
+    I = H[part.ix] / part.s[:, :, None]
     s, var = part.s[:, 0] / part.s.sum(), np.diag(part.cov)
     alone = np.clip(1 - np.einsum("j,jaa->a", s, np.linalg.inv(part.prec + I)) / var, 1e-9, 1 - 1e-6)
-    sure = (alone / np.maximum(gain[1], 1e-12)) ** 2 / 4       # against a belief of one, give or take a half
-    want = np.clip(alone * np.clip((gain[0] / alone * sure + 1) / (sure + 1), 0.02, 3.0), 1e-9, 0.995)
+    want = wanted(alone, *gain[:2])
     e = np.ones(KM)
     for _ in range(12):
         post = np.linalg.inv(part.prec + e[:, None] ** 0.5 * I * e ** 0.5)
@@ -526,14 +527,66 @@ def fitted(I, B, s, C):
     return ll, (s[:, None] * U).T @ U, s.sum() * C - np.einsum("j,jab->ab", s, V), V
 
 
-def spreads(d, b, s):
-    """Each outcome's variance by itself: the most likely one, for rows with information d and d x = b known, and with a belief that an
-    outcome varies about as much as others of its kind (runs, dismissals, extras). The belief is a t distribution of the log ratio to their
-    common size, which the data choose too: a factor two in the spread is nothing much, and a factor ten costs little more than five.
-    Found on a grid, so neither a flat likelihood nor the size a block starts from can hold it back."""
-    lv = np.linspace(2 * np.log(SMALL), 2 * np.log(LARGE), 171)
-    ll = np.stack([0.5 * (s[:, None] * (b * b / (d + np.exp(-u)) - np.log1p(d * np.exp(u)))).sum(0) for u in lv])      # (sizes, outcomes)
-    like, out = -2.0 * np.log1p(((lv[:, None] - lv) / 1.4) ** 2 / 3), np.zeros(KM)                                      # 3 degrees of freedom
+LV = np.linspace(2 * np.log(SMALL), 2 * np.log(LARGE), 171)      # the log variances tried
+
+
+def by_row(d, b, s):
+    """Log-likelihood of every log variance in LV, outcome by outcome, for rows with information d and d x = b known."""
+    return np.stack([0.5 * (s[:, None] * (b * b / (d + np.exp(-u)) - np.log1p(d * np.exp(u)))).sum(0) for u in LV])
+
+
+class Chains:
+    """The levels of a walk, chain by chain (a host's seasons), and exact sums over them: every level leans on the one before."""
+
+    def __init__(self, part):
+        after = {int(p): k for k, p in enumerate(part.prev)}                    # level -> the step that leaves it
+        roots = [int(p) for p in part.prev if p not in set(part.ix.tolist())]
+        chains = []
+        for r in roots:
+            c = [r]
+            while c[-1] in after:
+                c.append(int(part.ix[after[c[-1]]]))
+            chains.append(c)
+        self.T = max(map(len, chains))
+        self.at = np.array([c + [-1] * (self.T - len(c)) for c in chains])       # (chains, seasons), -1 past the end
+        self.on = self.at >= 0
+        self.steps = len(part.ix)
+
+    def of(self, V):
+        """(chains, seasons, outcomes) from one row a coefficient; zero past the end."""
+        return np.where(self.on[:, :, None], V[np.maximum(self.at, 0)], 0.0)
+
+    def solve(self, I, b, first, var):
+        """For levels with information I and I x = b known (chains, seasons, outcomes), the first of a chain with variance `first` (outcomes)
+        and every step with variance `var` (..., outcomes): (log-likelihood summed over the chains, mean variance left of a first level, and
+        of a step)."""
+        on, var = self.on[:, :, None], np.asarray(var, float)[..., None, :]
+        p, y, d, ll, back = 1.0 / var, 0.0, None, 0.0, []
+        for t in range(self.T):
+            A = np.where(on[:, t], I[:, t] + (1.0 / first if t == 0 else p) + (p * on[:, t + 1] if t + 1 < self.T else 0.0), 1.0)
+            l = np.zeros(()) if t == 0 else np.where(on[:, t], -p / d, 0.0)      # what of the season before is left in this one
+            y = b[:, t] - l * y
+            d = A if t == 0 else A + l * p
+            ll = ll + 0.5 * (y * y / d - np.log(d)).sum(-2)
+            back.append((l, d))
+        ll = ll - 0.5 * (len(on) * np.log(first) + self.steps * np.log(var[..., 0, :]))
+        left, after = 0.0, None
+        for t in range(self.T - 1, -1, -1):
+            l, d = back[t]
+            own = 1.0 / d + (0.0 if after is None else back[t + 1][0] ** 2 * after)
+            if after is not None:                                               # season t + 1 minus season t
+                left = left + np.where(on[:, t + 1], after + own + 2 * back[t + 1][0] * after, 0.0).sum(-2)
+            after = own
+        return ll, after.mean(-2), left / self.steps
+
+
+def spreads(ll):
+    """Each outcome's variance by itself: the most likely one by ll (sizes, outcomes), and with a belief that an outcome varies about as much
+    as others of its kind (runs, dismissals, extras). The belief is a t distribution of the log ratio to their common size, which the data
+    choose too: a factor two in the spread is nothing much, and a factor ten costs little more than five. Found on a grid, so neither a flat
+    likelihood nor the size a block starts from can hold it back."""
+    lv, out = LV, np.zeros(KM)
+    like = -2.0 * np.log1p(((lv[:, None] - lv) / 1.4) ** 2 / 3)                                                         # 3 degrees of freedom
     for g in GROUPS:
         both = ll[:, g, None] + like[:, None, :]                                                                        # (sizes, outcomes, centres)
         out[g] = np.exp(lv[both[:, :, both.max(0).sum(0).argmax()].argmax(0)])
@@ -549,7 +602,7 @@ def resize(part, W, H, gain, own=OWN, steps=40):
     I, s, U0 = informed(part, H, gain), part.s[:, 0], part.of(W)
     B = np.einsum("jab,jb->ja", I + part.prec, U0)
     d = np.maximum(np.einsum("jaa->ja", I), 1e-12)
-    apart = np.diag(spreads(d, U0 * (d + 1 / np.diag(part.cov)), s))
+    apart = np.diag(spreads(by_row(d, U0 * (d + 1 / np.diag(part.cov)), s)))
     C = apart
 
     def score(C):
@@ -580,28 +633,64 @@ def resize(part, W, H, gain, own=OWN, steps=40):
         C, now = C2, best
         if small:
             break
-    L, Li = root(part.cov), root(part.cov, -0.5)
-    v, U = np.linalg.eigh(Li @ C @ Li)
+    return at_most_double(part.cov, C)
+
+
+def at_most_double(old, new):
+    """`new`, but with no spread less than half or more than twice what it is under `old`, in any direction."""
+    L, Li = root(old), root(old, -0.5)
+    v, U = np.linalg.eigh(Li @ new @ Li)
     return L @ (U * np.clip(v, 0.25, 4.0)) @ U.T @ L
 
 
-def damped(old, new, was=None):
+def resize_walk(part, first, W, H, gain, gain1, own=OWN):
+    """A walk's next covariance; first: the part with the chains' first levels, gain1 what the probes say of it. What the data say of a step
+    leans on the steps before and after it, so steps cannot be weighed one by one, as `resize` does with rows: on made-up walks that came out
+    at three to seven times the truth and never settled. A chain as a whole can be weighed exactly. The data's information on every level is
+    scaled, as in `informed`, until first levels and steps give way to the data as far as the probes say (while the steps are small only the
+    first level tells). That sizes the outcomes. How they move together comes from the fitted steps: at the most likely covariance their
+    mean square is what the data have taken away of the prior's. Beliefs as in `resize`."""
+    chains, C, (g, se, R) = Chains(part), part.cov, gain
+    var, tau, x = np.diag(C), np.diag(first.cov), chains.of(W)
+    I = chains.of(np.einsum("jaa->ja", H))
+    scales, off = np.geomspace(0.02, 5.0, 111), []
+    for e in scales:
+        _, one, step = chains.solve(I * e, 0 * I, tau, var)
+        off.append(((1 - step / var - g) / np.maximum(se, 1e-3)) ** 2 + ((1 - one / tau - gain1[0]) / np.maximum(gain1[1], 1e-3)) ** 2 + (np.log2(e)) ** 2)
+    e = scales[np.argmin(off, 0)]
+    step = np.where(chains.on[:, 1:, None], np.diff(x, axis=1), 0.0) / var
+    b = I * e * x
+    b[:, 0] += x[:, 0] / tau
+    b[:, 1:] += step
+    b[:, :-1] -= step
+    apart = spreads(chains.solve(I * e, b, tau, np.exp(LV)[:, None] * np.ones(KM))[0])
+    U, g = part.of(W), np.clip(np.maximum(g, se), 1e-6, 1.0)      # nothing is known better than the probes say
+    m = len(U) * np.sqrt(np.outer(g, g))                          # the steps are worth this many independent looks
+    C2 = (m * (C + (U.T @ U / len(U) - R) / np.sqrt(np.outer(g, g))) + own * np.diag(apart)) / (m + own)
+    v, Q = np.linalg.eigh(0.5 * (C2 + C2.T))
+    C2 = (Q * np.maximum(v, 0.02 * v.max())) @ Q.T                # the noise of the probes can take a direction below zero
+    z = np.sqrt(apart / np.diag(C2))
+    return at_most_double(C, C2 * np.outer(z, z))
+
+
+def damped(old, new, was=None, way=1.0):
     """Blocks that share a signal are all resized at once, so together they can go too far, and come back the next round, and so on for ever.
-    So an outcome's spread goes half as far as before whenever it turns round, and a fifth further than before while it does not.
-    Returns (covariance, (share of the way, move) for the next round)."""
+    So an outcome's spread goes half as far as before whenever it turns round, and a fifth further than before while it does not; `way` is how
+    far the first round goes. Returns (covariance, (share of the way, move) for the next round)."""
     move = 0.5 * np.log(np.diag(new) / np.diag(old))
-    share, before = was if was is not None else (np.ones(KM), np.zeros(KM))
+    share, before = was if was is not None else (np.full(KM, way), np.zeros(KM))
     share = np.where(move * before < 0, share / 2, np.minimum(1.2 * share, 1.0))
     z = np.exp((share - 1.0) * move)
     return new * np.outer(z, z), (share, move)
 
 
 def gains(fitr, W, probes, seed, last, need=None):
-    """For every part, the share of each outcome's prior variance that the data take away, averaged over its rows, and its standard error,
-    from random probes of the inverse curvature. Taking prior minus posterior inside each probe removes most of its noise: where the data
-    say little the two are nearly equal. The probes are the same in every round, so their noise does not jog the sizes, and each solve
-    starts from the last round's answer, kept in `last`. need: the parts whose share is wanted."""
+    """For every part, the share of each outcome's prior variance that the data take away, averaged over its rows, its standard error, and
+    what they take away of the whole covariance, from random probes of the inverse curvature. Taking prior minus posterior inside each probe
+    removes most of its noise: where the data say little the two are nearly equal. The probes are the same in every round, so their noise
+    does not jog the sizes, and each solve starts from the last round's answer, kept in `last`. need: the parts whose share is wanted."""
     C, out, its, rng = Curvature(fitr, W), [[] for _ in fitr.parts], 0, np.random.default_rng(seed)
+    away = [np.zeros((KM, KM)) for _ in fitr.parts]
     for i in range(probes):
         z, eps = np.zeros((fitr.p, KM)), []
         for q in fitr.parts:
@@ -610,13 +699,15 @@ def gains(fitr, W, probes, seed, last, need=None):
             q.add(z, e * np.sqrt(q.s))
         x, k = C.solve(z, last.get(i), tol=0.05, most=250, need=need)
         last[i], its = x, its + k
-        for q, e, o in zip(fitr.parts, eps, out):
-            o.append((e @ q.cov - np.sqrt(q.s) * q.of(x)) * e / np.diag(q.cov))
+        for q, e, o, A in zip(fitr.parts, eps, out, away):
+            v = e @ q.cov - np.sqrt(q.s) * q.of(x)
+            A += (q.s * e).T @ v / q.s.sum() / probes
+            o.append(v * e / np.diag(q.cov))
     res = []
-    for q, o in zip(fitr.parts, out):
+    for q, o, A in zip(fitr.parts, out, away):
         w, o = q.s[:, 0] / q.s.sum(), np.stack(o)               # (probes, rows, outcomes)
         m = np.einsum("j,ijk->k", w, o) / probes
-        res.append((m, np.sqrt(np.einsum("j,ijk->k", w ** 2, (o - m) ** 2)) / probes))
+        res.append((m, np.sqrt(np.einsum("j,ijk->k", w ** 2, (o - m) ** 2)) / probes, 0.5 * (A + A.T)))
     return res, its // probes
 
 
@@ -634,10 +725,11 @@ def table(fitr, new, R, fit, moves):
     return pd.DataFrame(rows)
 
 
-def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None, hold=(), still=0.02):
+def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None, hold=(), still=0.02, way=1.0):
     """Covariances for every part of a design but the overall level, the parts of a few rows and those named in `hold`, which stay as they
     are. Goes on until the spreads want to move by less than `still`, averaged over what the data pin down, and none is still growing, or for
-    `rounds` rounds. Returns ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from."""
+    `rounds` rounds. Returns ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from; way: see
+    `damped`."""
     last, was = {}, {}
     for r in range(rounds):
         t = time.time()
@@ -645,12 +737,18 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
         res = f.solve(W)
         W, tf = f.W, time.time() - t
         need = np.array([len(q.ix) >= FEW and q.name not in hold for q in f.parts])
-        R, its = gains(f, W, probes, seed, last, need)
+        walked = {"ridge" + q.name[4:] for q, n in zip(f.parts, need) if n and q.prev is not None}      # their first levels are looked at too
+        R, its = gains(f, W, probes, seed, last, need | np.array([q.name in walked for q in f.parts]))
         H = f.row_curves(W, prior=False)
-        new, fit, moves = [], [], []
+        new, fit, moves, named = [], [], [], {q.name: (q, g) for q, g in zip(f.parts, R)}
         for q, g, n in zip(f.parts, R, need):
             if n:
-                c, was[q.name] = damped(q.cov, resize(q, W, H, g), was.get(q.name))
+                if q.prev is None:
+                    c = resize(q, W, H, g)
+                else:
+                    first, g1 = named["ridge" + q.name[4:]]
+                    c = resize_walk(q, first, W, H, g, g1)
+                c, was[q.name] = damped(q.cov, c, was.get(q.name), way)
                 u, m = (q.s * q.of(W) ** 2).sum(0) / q.s.sum() / np.diag(q.cov) / np.maximum(g[0], 1e-9), was[q.name][1]
             else:
                 c, u, m = q.cov, np.full(KM, np.nan), np.zeros(KM)
@@ -722,7 +820,8 @@ def write_doubt(key, name, fold):
 
 def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
     """Size a lab variant on a fold's training deliveries. `start`: the sizes of an earlier run (its .json; the .pkl beside it is where the
-    first fit starts). hold: leave the swings' sizes as they are there."""
+    first fit starts); near the end the sizes of rare outcomes swing about it, so the first round then goes half of the way. hold: leave the
+    swings' sizes as they are there."""
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
     from models.intl.config import FORMATS
@@ -746,7 +845,7 @@ def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
         pd.concat(hist).to_csv(out.with_suffix(".csv"), index=False)
     print(f"{key} {name}/{fold}: {len(f):,} deliveries, {D.p:,} rows", flush=True)
     pri, W, T = size(X, f["y"].to_numpy(), w, D, lam, W0, start, rounds, probes, say=lambda s: print(f"{key} {name}/{fold} {s}", flush=True), keep=keep,
-                     hold=["ridge_" + b for b in RANDOM] if hold else ())
+                     hold=["ridge_" + b for b in RANDOM] if hold else (), way=0.5 if start else 1.0)
     out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))     # where the next fit can start
     return pri, W, T
 

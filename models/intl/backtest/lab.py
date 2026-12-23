@@ -99,13 +99,15 @@ VARIANTS["size3markcov"], VARIANTS["osize2markcov"] = on_top("size3mark", priors
 # and every spell of a bowler, and Tests' last two innings have sizes of their own; a Test's third innings by its lead and the time left; an
 # ODI spinner by the over, and the shape of an ODI innings by the year
 PASS = dict(rsh=70.0, rsp=25.0, short_overs=5)
-VARIANTS["size4"] = on_top("size3mark", rl=15.0, rst=30.0, rls=15.0, stage_overs=20, setup=50.0, **PASS)
+# the memory, tried again with sized priors on the held-out balls of 2015 to 2018, is shorter: nine years for Tests (it was fourteen) and six
+# for ODIs (nine). With penalties set by hand a long memory had been one more way to hold men's rates in
+VARIANTS["size4"] = on_top("size3mark", rl=15.0, rst=30.0, rls=15.0, stage_overs=20, setup=50.0, half_life=9.0, **PASS)
 VARIANTS["osize3"] = on_top("osize2mark", spin_ov=50.0, gs_ov=100.0, **PASS)
 VARIANTS["size4cov"], VARIANTS["osize3cov"] = on_top("size4", priors="size4_y2015"), on_top("osize3", priors="osize3_y2015")
 # sides outside the ten that have always played Tests: against the ten the fit had them too strong, on its own training balls as well
 VARIANTS["osize3tier"] = on_top("osize3cov", tier=10.0)
 # bowlers new to ODIs gave away more than their forecasts (the same for batters made the forecasts worse); with both the final ODI design
-VARIANTS["osize4"] = on_top("osize3", tier=10.0, new=10.0)
+VARIANTS["osize4"] = on_top("osize3", tier=10.0, new=10.0, half_life=6.0)
 
 
 # %% data
@@ -314,8 +316,9 @@ def source(key, name, fold):
     return q if name == "base" and q.exists() else None
 
 
-def held_out(raw, mapped, idx, fmt, lam, W, build_design, predict_eta, probs_from_eta, blocks=None):
-    """One row per held-out delivery: its log loss, expected and actual runs off the bat and wickets, and what groups it."""
+def held_out(raw, mapped, idx, fmt, lam, W, build_design, predict_eta, probs_from_eta, blocks=None, chances=False):
+    """One row per held-out delivery: its log loss, expected and actual runs off the bat and wickets, and what groups it. chances: also the
+    chances of every outcome."""
     D, X = build_design(mapped, idx, fmt, lam)
     if blocks is not None and {k: v[:2] for k, v in D.blocks.items()} != {k: v[:2] for k, v in blocks.items()}:
         raise ValueError("this fit was saved with other blocks than the code now makes: fit it again")
@@ -327,7 +330,8 @@ def held_out(raw, mapped, idx, fmt, lam, W, build_design, predict_eta, probs_fro
                       "bowl": raw["bowl_team"].astype(str), "balls": 1, "loss": -np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1)),
                       "x_runs": P @ r, "runs": r[y], "x_wkts": P @ wk, "wkts": wk[y]})
     keep = ["batter", "bowler", "bat_pos", "bat_pos_mean", "phase", "exp_bat_row", "exp_bowl_row", "bowl_spin", "night", "bat_home", "bowl_home", "country"]
-    return d.assign(**{c: raw[c].to_numpy() for c in keep if c in raw})
+    d = d.assign(**{c: raw[c].to_numpy() for c in keep if c in raw})
+    return (d, P) if chances else d
 
 
 # %% tables

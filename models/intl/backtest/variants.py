@@ -144,7 +144,7 @@ VARIANTS.update({
 # Every prior sized by marginal likelihood on deliveries before 2019 (static/priors_test.json) with the swings of a match, a side in it, an
 # innings and a man's own day in the fit; records outside the format; newcomers of both kinds priced from the men who came before them.
 VARIANTS.update({
-    "sized": {"note": "sized priors, records outside the format, the terms of 22 December", "warm": None, "half_life": 14.0, "priors": "test",
+    "sized": {"note": "sized priors, records outside the format, the terms of 22 December", "warm": None, "half_life": 9.0, "priors": "test",
               "terms": ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split",
                         "team", "sit", "xf", "exp_x", "dom", "own", "wk", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "rm",
                         "rs", "ri", "rl", "rst", "rls", "rsh", "rbat", "rbowl", "rsp"),

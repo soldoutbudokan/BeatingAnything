@@ -137,6 +137,19 @@ class Small(OneThread):
         self.assertLess(2 * quick.nit, slow.nit)
         self.assertAlmostEqual(quick.fun, slow.fun, places=2)
 
+    def test_many_deliveries_do_not_round_the_shared_rows_away(self):
+        """Blocks whose rows all add up to the same one, with next to no prior: summed in single precision, over this many deliveries their
+        overlaps are no longer those of any set of deliveries, and the matrix has no factor."""
+        rng, n = np.random.default_rng(8), 600_000
+        D = design(**{f"b{k}": (4, "l0") for k in range(4)}, cs=(["x|1"], "cs"))
+        X = matrix(D, [rng.integers(0, 4, n) for _ in range(4)] + [np.zeros(n, int)])
+        f = priors.PriorFitter(X, rng.choice(11, n, p=RATES / RATES.sum()), 0.5 ** np.linspace(0, 6, n), D, {**LAM, "l0": 1e-4})
+        r = rng.normal(size=(D.p, priors.KM))
+        S, C = priors.Scales(f, np.zeros((D.p, priors.KM))), priors.Curvature(f, np.zeros((D.p, priors.KM)))
+        self.assertEqual(len(S.ix), D.p)
+        self.assertTrue(np.isfinite(S.near(r)).all())
+        self.assertLess(C.solve(r, tol=1e-2, most=200)[1], 40)
+
     def test_threads_do_not_change_the_answer(self):
         G, one = np.random.default_rng(6).normal(size=(self.f.n, priors.KM)), {}
         for k in (1, 3):
@@ -161,7 +174,7 @@ class Small(OneThread):
 
     def test_the_gain_is_prior_minus_posterior(self):
         R, _ = priors.gains(self.f, self.f.W, 200, 5, {})
-        for q, (r, se) in zip(self.f.parts, R):
+        for q, (r, se, away) in zip(self.f.parts, R):
             exact = np.zeros((priors.KM, priors.KM))
             for k, i in enumerate(q.ix):
                 b = self.block(i, i)
@@ -172,6 +185,7 @@ class Small(OneThread):
             miss = (r - np.diag(exact) / np.diag(q.cov)) / se
             self.assertLess(np.abs(miss).max(), 4.0, q.name)
             self.assertLess(se.max(), 0.08, q.name)
+            self.assertLess(np.abs((away - exact) / np.sqrt(np.outer(np.diag(q.cov), np.diag(q.cov)))).max(), 0.12, q.name)
 
     def test_draws_of_the_error_have_the_inverse_curvature_for_covariance(self):
         E = np.stack([e.ravel() for e in priors.errors(self.f, self.f.W, 1500, seed=3, tol=1e-4)])
@@ -239,8 +253,47 @@ class Small(OneThread):
             self.assertAlmostEqual(slope, 0.5 * float(np.trace(P @ (S - R) @ P @ E)) / h, delta=1e-3 * max(1, abs(slope)))
 
 
+    def test_a_chain_of_seasons_is_weighed_as_a_whole(self):
+        """Chains' sums against dense algebra, for hosts with four, two and three seasons."""
+        K, rng = priors.KM, np.random.default_rng(0)
+        part = priors.Part("walk_cs", np.array([1, 2, 3, 6, 8, 9]), np.array([0, 1, 2, 5, 7, 8]), np.ones((6, 1)), 0.04 * np.eye(K))
+        c = priors.Chains(part)
+        self.assertEqual(c.at.tolist(), [[0, 1, 2, 3], [5, 6, -1, -1], [7, 8, 9, -1]])
+        I, x, first, var = rng.uniform(1, 80, (10, K)), rng.normal(size=(10, K)) * 0.2, rng.uniform(0.01, 0.2, K), rng.uniform(0.001, 0.1, (3, K))
+        ll, one, left = c.solve(c.of(I), c.of(I * x), first, var)
+        for g, a in ((0, 0), (1, 4), (2, 9)):
+            want, ones, steps = 0.0, [], []
+            for ch in ([0, 1, 2, 3], [5, 6], [7, 8, 9]):
+                D = np.eye(len(ch)) - np.eye(len(ch), k=-1)                  # the first level and the steps
+                P = D.T @ np.diag([1 / first[a]] + [1 / var[g, a]] * (len(ch) - 1)) @ D
+                V, b = np.linalg.inv(P + np.diag(I[ch, a])), I[ch, a] * x[ch, a]
+                want += 0.5 * (b @ V @ b + np.linalg.slogdet(V)[1] + np.linalg.slogdet(P)[1])
+                ones.append(V[0, 0])
+                steps += np.diag(D @ V @ D.T)[1:].tolist()
+            self.assertAlmostEqual(ll[g, a], want, places=8)
+            self.assertAlmostEqual(one[g, a], np.mean(ones), places=12)
+            self.assertAlmostEqual(left[g, a], np.mean(steps), places=12)
+
+
 # %% known answers
 class Recovery(OneThread):
+    def test_the_steps_of_a_walk_are_found_from_either_side(self):
+        """12 hosts over 11 seasons in 24,000 balls, every step 0.08: weighed one by one the steps came out at several times that."""
+        K, rng, n, sd = priors.KM, np.random.default_rng(2), 24000, 0.08
+        runs = [priors.NAMES.index(x) for x in ("r1", "r2", "r4")]
+        D = design(io=(1, "l0"), re_inn=(n // 150, "ri"), cs=([f"h{h:02d}|{2000 + y}" for h in range(12) for y in range(11)], "cs"))
+        W, i = np.zeros((D.p, K)), np.arange(n) // 150
+        W[0], o = np.log(RATES[priors.FREE] / RATES[priors.REF]), 1 + n // 150
+        W[1:o] = rng.normal(0, 0.15, (n // 150, K))
+        W[o:] = np.cumsum(rng.normal(0, 1, (12, 11, K)) * np.where(np.arange(11) == 0, 0.1, sd)[:, None], 1).reshape(-1, K)
+        X = matrix(D, [np.zeros(n, int), i, rng.integers(0, 132, n // 150)[i]])
+        y, ends = draw(X, W, rng), []
+        for start in (0.02, 0.4):
+            pri = priors.size(X, y, np.ones(n), D, {**LAM, "l0": 0.1, "cs": 100.0, "rw": start ** -2, "ri": 40.0}, rounds=8, probes=4, say=lambda s: None)[0]
+            ends.append(np.sqrt(np.diag(np.array(pri["walk_cs"])))[runs])
+        self.assertLess(np.abs(np.log(np.array(ends) / sd)).max(), np.log(2.0), ends)        # one draw of 120 steps, seen through 1.2 innings each
+        self.assertLess(np.abs(np.log(ends[0] / ends[1])).max(), np.log(1.3), ends)          # the data cannot tell a fifth more from a fifth less
+
     def test_a_shared_scale_and_a_correlation_come_back(self):
         """250 men whose runs move together, their dismissals apart, over 100 innings whose scoring swings: 25,000 balls."""
         K, rng, n = priors.KM, np.random.default_rng(4), 25000
@@ -291,7 +344,7 @@ class Recovery(OneThread):
             np.testing.assert_allclose((y / x)[:2, [at("wicket"), at("r1"), at("r4")]], 1.0, atol=0.05)
             np.testing.assert_allclose((y / x)[2, [at("r1"), at("r4")]], 1.0, atol=0.12)
         self.assertAlmostEqual(c[0, at("wicket")], 0.25, delta=0.09)
-        self.assertAlmostEqual(c[2, at("r1")], 0.06, delta=0.02)
+        self.assertLess(abs(np.log(c[2] / 0.06).mean()), np.log(2.0))      # 42 steps seen through three matches a year: one outcome says little, ten more
 
     def test_a_forecast_without_swings_knows_who_is_still_in(self):
         """1,500 innings with the same chance of a wicket on every ball of an innings but a good or bad day behind it (sd 0.8): those still
@@ -401,7 +454,7 @@ class Recovery(OneThread):
 class Settings(unittest.TestCase):
     def test_a_walk_forward_variant_names_its_terms(self):
         hl, lam = variants.hyper_of(variants.get("sized"))
-        self.assertEqual((hl, lam["priors"], lam["own"]), (14.0, "test", 1.0))
+        self.assertEqual((hl, lam["priors"], lam["own"]), (9.0, "test", 1.0))
         self.assertNotIn("bat_recent", lam)
         self.assertNotEqual(variants.fingerprint(variants.get("sized")), variants.fingerprint(variants.get("baseline")))
 

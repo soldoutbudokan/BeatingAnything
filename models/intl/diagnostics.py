@@ -13,14 +13,16 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl.config import CLASSES, FORMATS, FULL_MEMBERS, STATIC
+from models.intl.backtest.scoring import calibration
+from models.intl.config import FORMATS, ROOT, STATIC
 from models.intl.final_fit import hyper
 from models.intl.fit import load, probs_from_eta
-from models.intl.ratings import C, total_row
+from models.intl.ratings import total_row
 from models.intl.simrun import run_jobs
 from models.intl.team import odi_plan, share_plan
 from models.intl.terms import swing_rows
 
+BACKTEST = ROOT / "data" / "backtest"
 REPLAY_SINCE = {"test": "2022-01-01", "odi": "2023-07-01"}
 REPLAY_SIMS = 300
 
@@ -29,43 +31,23 @@ REPLAY_SIMS = 300
 
 
 def holdout(fmt, f, exs):
+    """How the chances of held-out deliveries hold up: on the sixteen folds of the confirmation (models/intl/backtest/confirm.py) for a model with
+    sized priors, which writes them down; otherwise on the two folds of models/intl/holdout.py."""
+    done = BACKTEST / fmt.key / "sized_calibration.json"
+    if "priors" in hyper(fmt)[1] and done.exists():
+        return json.loads(done.read_text())
     p = fmt.proc / "holdout_eta.npz"
     if not p.exists():
         return None
     z = np.load(p, allow_pickle=True)
     r = f.iloc[z["row"]].reset_index(drop=True)
     P = probs_from_eta(z["eta"].astype(float))
-    y = r["y"].to_numpy()
-    ll = float(-np.mean(np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1))))
-    freq = np.bincount(y, minlength=len(CLASSES)) / len(y)
-    cls = []
-    for k, c in enumerate(CLASSES):
-        pk, obs = P[:, k], (y == k).astype(float)
-        lo, hi = np.quantile(pk, [0.2, 0.8])
-        top, bot = pk >= hi, pk <= lo
-        cls.append({"cls": c, "pred": float(pk.mean()), "obs": float(obs.mean()), "slope": float(pk[top].mean()),
-                    "slope_obs": float(obs[top].mean()), "lo": float(pk[bot].mean()), "lo_obs": float(obs[bot].mean())})
-    inn = pd.DataFrame({"k": r["match_id"].astype(str) + "|" + r["inn"].astype(str), "x": total_row(P, exs),
-                        "a": r["runs_total"].to_numpy(), "w": P[:, C["wicket"]] + P[:, C["runout"]],
-                        "wa": np.isin(y, [C["wicket"], C["runout"]])}).groupby("k").sum()
-    # the same check split by who is playing: matches between full members, and matches with an associate side
-    fm = (r["bat_team"].astype(str).isin(FULL_MEMBERS) & r["bowl_team"].astype(str).isin(FULL_MEMBERS)).to_numpy()
-    groups = []
-    for lab, msk in (("Between full members", fm), ("With an associate side", ~fm)):
-        if msk.sum() < 2000:
-            continue
-        xr, xw = total_row(P[msk], exs).sum(), (P[msk][:, C["wicket"]] + P[msk][:, C["runout"]]).sum()
-        ar, aw = r.loc[msk, "runs_total"].sum(), np.isin(y[msk], [C["wicket"], C["runout"]]).sum()
-        groups.append({"group": lab, "balls": int(msk.sum()), "runs_ratio": float(xr / ar), "wkts_ratio": float(xw / aw),
-                       "logloss": float(-np.mean(np.log(np.clip(P[msk][np.arange(int(msk.sum())), y[msk]], 1e-12, 1))))})
     folds = []
     for k, (lo, hi) in enumerate(fmt.cutoffs):
         rk = r[z["fold"] == k]
         folds.append({"from": lo, "to": str(rk["date"].max().date()) if len(rk) else hi, "balls": int(len(rk)),
                       "matches": int(rk["match_id"].nunique())})
-    return {"logloss": ll, "logloss_marginal": float(-np.mean(np.log(freq[y]))), "n_balls": int(len(y)), "folds": folds,
-            "classes": cls, "groups": groups, "innings_runs_expected": float(inn["x"].mean()), "innings_runs_actual": float(inn["a"].mean()),
-            "innings_wkts_expected": float(inn["w"].mean()), "innings_wkts_actual": float(inn["wa"].mean())}
+    return calibration(P, r, total_row(P, exs), folds)
 
 
 def tuning(fmt):

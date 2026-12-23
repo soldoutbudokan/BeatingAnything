@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl.backtest import confirm, folds, odi, report, scoring, simulate, variants
-from models.intl.config import file_stamp
+from models.intl.config import CLASSES, file_stamp
 from models.intl.uncertainty import sizing
 
 try:
@@ -131,6 +131,33 @@ class Once(unittest.TestCase):
             s = json.loads((Path(t) / "odi" / "sized.json").read_text())
         self.assertEqual((s["context"]["x"], s["earlier"][0]["x"], s["earlier"][0]["run_again_because"]), (2, 1, "a crash"))
         self.assertEqual(set(s["context"]["made"]), {"at", "commit", "changed_since"})
+
+
+# %% the page's table of outcomes
+class Calibration(unittest.TestCase):
+    def test_what_was_said_against_what_came(self):
+        """Deliveries drawn from known chances: right chances come out at one, chances with too few wickets do not."""
+        calibration = scoring.calibration
+        rng, n, k = np.random.default_rng(3), 40000, len(CLASSES)
+        P = rng.dirichlet(np.full(k, 2.0), n)
+        y = (P.cumsum(1) > rng.random(n)[:, None]).argmax(1)
+        worth = np.arange(k) / 5.0
+        r = pd.DataFrame(dict(match_id=np.repeat(np.arange(n // 200), 200).astype(str), inn=1, y=y, runs_total=worth[y],
+                              bat_team=np.repeat(["India", "Oman"], n // 2), bowl_team="England"))
+        c = calibration(P, r, P @ worth, [{"from": "2019-01-01"}])
+        self.assertEqual([g["group"] for g in c["groups"]], ["Between full members", "With an associate side"])
+        for g in c["groups"]:
+            self.assertAlmostEqual(g["runs_ratio"], 1.0, delta=0.02)
+            self.assertAlmostEqual(g["wkts_ratio"], 1.0, delta=0.04)
+        self.assertAlmostEqual(sum(x["pred"] for x in c["classes"]), 1.0, places=6)
+        for x in c["classes"]:      # and where an outcome is said to be most likely it comes most often
+            self.assertAlmostEqual(x["pred"], x["obs"], delta=0.006)
+            self.assertAlmostEqual(x["slope"], x["slope_obs"], delta=0.015)
+        w = CLASSES.index("wicket")
+        Q = P.copy()
+        Q[:, w] *= 0.5
+        Q /= Q.sum(1, keepdims=True)
+        self.assertLess(calibration(Q, r, Q @ worth, [])["groups"][0]["wkts_ratio"], 0.9)
 
 
 if __name__ == "__main__":
