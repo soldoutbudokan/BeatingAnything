@@ -34,7 +34,7 @@ import pandas as pd
 from models.intl import config, records
 from models.intl.backtest import elo as elo_mod
 from models.intl.backtest import folds, scoring, simulate
-from models.intl.team import integer_plan
+from models.intl.team import NEW_OVERS, integer_plan, usual_plan
 
 VARIANT = "odi_base"
 # the adopted ODI settings (static/hyper_odi.json, December 2026), pinned so a later change to that file cannot
@@ -45,9 +45,9 @@ LAM = dict(l0=1.0, cov=2.0, cell=30.0, comp=5.0, cs=200.0, rw=3000, gs=20.0, ven
 # December 2026's second model (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part D): every prior sized by marginal likelihood
 # (static/priors_odi.json, on deliveries before 2019), the terms it has, and what its ratings do with men who have no record
 TERMS = ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split", "team",
-         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "rm", "ri", "rbat", "rbowl")
+         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "rm", "ri", "rbat", "rbowl")
 SPECS = {VARIANT: dict(half_life=HALF_LIFE, lam=LAM, fmt={}),
-         "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi"), fmt={"debut_prior": "both", "sub_unrated": True})}
+         "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi"), fmt={"debut_prior": "both", "sub_unrated": True, "captain": True})}
 POOL_MONTHS, REF_MONTHS = 48, 46     # rated pool and reference deliveries behind the cut-off, as in the live ODI build
 N_SIMS = 10000
 MATCHES = folds.LIVE / "odi" / "matches.parquet"
@@ -59,7 +59,6 @@ ELO_GRID = dict(K=(8, 12, 16, 20, 24, 28, 32, 40, 48), H=(20, 40, 60, 80, 100), 
 ELO_START = "2008-01-01"
 STATES = ("h24", "pre_news", "post_toss", "post_toss_any")
 TOSS_FRESH = 20.0     # minutes: a price 10 minutes before the start was made after the toss (30 before) only if younger
-NEW_BOWLER = [2.0, 4.5, 1.5]     # the live build's usual overs for a bowler with no record
 QS = simulate.QS
 
 
@@ -82,7 +81,7 @@ def formats(variant, fold, base=None, fmt_over=None):
     d = folds.fold_dir(variant, fold, base)
     odi = dataclasses.replace(config.ODI, proc_dir=str(d), export_dir=str(d),
                               pool_since=str((c - pd.DateOffset(months=POOL_MONTHS)).date()),
-                              ref_since=str((c - pd.DateOffset(months=REF_MONTHS)).date()), **{**spec_of(variant)["fmt"], **(fmt_over or {})})
+                              ref_since=str((c - pd.DateOffset(months=REF_MONTHS)).date()), **{"debut_prior": "", "sub_unrated": False, "captain": False, **spec_of(variant)["fmt"], **(fmt_over or {})})
     test = dataclasses.replace(config.TEST, proc_dir=str(folds.data_dir(fold, "test", base)), export_dir=str(d / "test"))
     return {"odi": odi, "test": test}
 
@@ -217,14 +216,17 @@ def bowling_plan(q, xi, usual=None, min_bowlers=5):
     return integer_plan(q) if q else []
 
 
-def projected_plan(xi, usage, bowled):
+def projected_plan(xi, usage, bowled, whole=True):
     """The live build's rule (schedule.plan_from_usage): usual overs by phase over the side's matches before the cut-off
-    (usage: {id: overs}), the eight who bowl most, whole overs that fill fifty. bowled: who bowled in the match, read
-    only to tell that an XI member with no record is a bowler. Empty with fewer than five bowlers."""
+    (usage: {id: overs}), the eight who bowl most, whole overs that fill fifty, or (whole=False: the simulator's captain chooses) as
+    they are. bowled: who bowled in the match, read only to tell that an XI member with no record is a bowler. Empty with fewer
+    than five bowlers."""
     q = {p: list(usage[p]) for p in xi if usage.get(p) and sum(usage[p]) >= 0.3}
-    q.update({p: list(NEW_BOWLER) for p in xi if p in bowled and not usage.get(p)})
+    q.update({p: list(NEW_OVERS) for p in xi if p in bowled and not usage.get(p)})
     top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-    return integer_plan({p: q[p] for p in top}) if len(top) >= 5 else []
+    if len(top) < 5:
+        return []
+    return integer_plan({p: q[p] for p in top}) if whole else usual_plan({p: q[p] for p in top})
 
 
 def fold_usage(fold, variant=VARIANT, base=None):
@@ -275,7 +277,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=Non
                 for ph, bb in zip(g["phase"], g["b"]):
                     v[int(ph)] = bb / 6.0
                 q[bw] = v
-            plan = projected_plan(order, usage.get(t, {}), bowled) if usage is not None else []
+            plan = projected_plan(order, usage.get(t, {}), bowled, "captain" not in sp) if usage is not None else []
             projected += bool(plan)
             plan = plan or bowling_plan(q, order, usual)
             if len(plan) < 2:

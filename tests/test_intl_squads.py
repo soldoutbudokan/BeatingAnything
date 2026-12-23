@@ -1,5 +1,6 @@
 """Test and ODI schedule: lineups built from an announced squad before ESPN posts the XI."""
 # %% imports
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -117,14 +118,17 @@ class SquadLineups(unittest.TestCase):
         self.assertIn("espn:cgk", lu["order"])
         self.assertNotIn("x1", lu["order"])                                # the better batter, but not a keeper
 
-    def test_odi_plan_stays_in_whole_overs(self):
+    def test_odi_plan_covers_the_fifty_overs(self):
+        """Whole overs that fill 10, 30 and 10 where the plan is the list of overs; usual overs, to a tenth, where the captain chooses."""
         team, base, players, ids, entry = side()
         base = dict(base, plan=[{"id": p, "pp": 2, "mid": 6, "death": 2} for p in ("ar", "p1", "p2", "p3", "s1")])
         squad = [entry(p) for p in ["b0", "b1", "b2", "b3", "b4", "b5", "ar", "p1", "p3", "s1", "x2", "x3"]]
-        lu = squad_lineup(FORMATS["odi"], team, base, squad, ids, players)
-        self.assertEqual([sum(e[k] for e in lu["plan"]) for k in ("pp", "mid", "death")], [10, 30, 10])
-        self.assertTrue(all(e["pp"] + e["mid"] + e["death"] <= 10 for e in lu["plan"]))
-        self.assertIn("x2", [e["id"] for e in lu["plan"]])
+        for captain, off in ((False, 0), (True, 0.3)):
+            lu = squad_lineup(dataclasses.replace(FORMATS["odi"], captain=captain), team, base, squad, ids, players)
+            for k, n in (("pp", 10), ("mid", 30), ("death", 10)):
+                self.assertAlmostEqual(sum(e[k] for e in lu["plan"]), n, delta=off + 1e-9)
+            self.assertTrue(all(e["pp"] + e["mid"] + e["death"] <= 10 + off for e in lu["plan"]))
+            self.assertIn("x2", [e["id"] for e in lu["plan"]])
 
     def test_announced_xi_and_no_squad_are_unchanged(self):
         team, base, players, ids, entry = side()

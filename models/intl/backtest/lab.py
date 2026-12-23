@@ -91,6 +91,13 @@ VARIANTS["size3crease"] = on_top("size3nowmen", own=5.0, wk=100.0, stumps=200.0,
 VARIANTS["osize2rules"] = on_top("osize2nowmen", rules=10.0)
 VARIANTS["osize2crease"] = on_top("osize2nowmen", rules=10.0, **CREASE)
 VARIANTS["size3creasecov"], VARIANTS["osize2creasecov"] = on_top("size3crease", priors="size3crease_y2015"), on_top("osize2crease", priors="osize2crease_y2015")
+# a man's own score, a bowler's first over, the ball of the over and (Tests, in `stumps`) the first overs of a day
+MARK = dict(mark=60.0, fresh=10.0, had=60.0)
+VARIANTS["size3mark"], VARIANTS["osize2mark"] = on_top("size3crease", **{**MARK, "stumps": 50.0}), on_top("osize2crease", **MARK)
+VARIANTS["size3markcov"], VARIANTS["osize2markcov"] = on_top("size3mark", priors="size3mark_y2015"), on_top("osize2mark", priors="osize2mark_y2015")
+# the swings sized by the likelihood of whole matches (models/intl/swings.py), and in Tests a kind of their own for the last two innings
+VARIANTS["size4"], VARIANTS["osize3"] = on_top("size3mark", rl=15.0), on_top("osize2mark")
+VARIANTS["size4cov"], VARIANTS["osize3cov"] = on_top("size4", priors="size4_y2015"), on_top("osize3", priors="osize3_y2015")
 
 
 # %% data
@@ -145,6 +152,12 @@ def frame(key, which="new"):
     return f
 
 
+def outside(f, key, name, cut):
+    """The deliveries with the men's records outside the format: as they stood at the cut-off, or (the first variants) before each match."""
+    r = records.load(folds.LIVE / key)
+    return records.frozen(f, r, key, cut) if VARIANTS[name].get("now") else records.dated(f, r, key)
+
+
 # %% fit and score
 def seen_at(key, name, fold, f=None):
     """(every delivery to the end of a fold's window, as a forecast at the cut-off knows the men; half-life; penalties)."""
@@ -152,8 +165,8 @@ def seen_at(key, name, fold, f=None):
     hl, lam = settings(key, name)
     cut, end = folds.window(fold)
     f = fold_rows(f[f["date"] < end], key, fold)
-    if VARIANTS[name].get("now"):
-        f = records.frozen(f, records.load(folds.LIVE / key), key, cut)
+    if "dom" in lam:
+        f = outside(f, key, name, cut)
     return f, hl, lam
 
 
@@ -268,8 +281,8 @@ def rescore(key, name, fold, f):
     m = pickle.loads((out / "model.pkl").read_bytes())
     cut, end = folds.window(fold)
     f = fold_rows(f[f["date"] < end], key, fold)
-    if VARIANTS[name].get("now"):
-        f = records.frozen(f, records.load(folds.LIVE / key), key, cut)
+    if "dom" in m["lam"]:
+        f = outside(f, key, name, cut)
     train, test = f[f["date"] < cut], held_out_rows(f, cut, key, name)
     fk = train[weights(train["date"], train["date"].max(), m["half_life"]) > 0.01].reset_index(drop=True)
     r = save(held_out(test, map_env(fk, test), m["idx"], config.FORMATS[key], m["lam"], m["W"], build_design, predict_eta, probs_from_eta,

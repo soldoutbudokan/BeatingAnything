@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl import config, prep
-from models.intl.backtest import folds, lab
+from models.intl.backtest import confirm, folds, lab
 from models.intl.backtest.warm import warm_start_from
 from models.intl.config import FORMATS, REGION, ROLES_BAT
 
@@ -144,6 +144,13 @@ class Swings(unittest.TestCase):
         f = pd.concat([self.rows(), self.rows().assign(batter="z")], ignore_index=True)
         self.assertEqual([random_labels(f, b).nunique() for b in ("re_bat", "re_bowl")], [10, 5])
 
+    def test_the_late_innings_can_have_swings_of_their_own(self):
+        f = self.rows()
+        both = [random_labels(f, b, {"ri": 1.0, "rl": 1.0}).tolist() for b in ("re_inn", "re_late")]
+        self.assertEqual(both, [["1|1", "1|2", "", "", "2|1"], ["", "", "1|3", "1|4", ""]])
+        idx = fit_idx(f, dict(ri=15.0, rl=15.0), "2020-01-01", idx={"bat": []})
+        self.assertEqual((idx["re_inn"], idx["re_late"]), (["1|1", "1|2", "2|1"], ["1|3", "1|4"]))
+
     def test_only_the_swings_asked_for_get_labels(self):
         f = self.rows()
         idx = fit_idx(f, dict(rm=40.0, ri=15.0), "2020-01-01", idx={"bat": []})
@@ -225,6 +232,35 @@ class NewTerms(unittest.TestCase):
         np.testing.assert_allclose(t("bat", nine, 2), blk["bat_exp"][nine * ne + 2] + blk["bat_exp_all"][ne + 2])
         np.testing.assert_allclose(t("bat", 0, 2), blk["bat_exp"][2] + blk["bat_exp_all"][2])
         np.testing.assert_allclose(t("bowl", np.array([0, 3]), np.array([1, 1])), blk["bowl_exp"][[1, 3 * ne + 1]])
+
+
+# %% the one comparison on the sixteen folds
+class Confirming(unittest.TestCase):
+    def test_a_loss_per_delivery_and_its_interval(self):
+        """Two matches of 10 and 30 balls whose losses change by -1 and -6: -7 in 40, drawn again a match at a time."""
+        r = confirm.ratio([-1.0, -6.0], [10, 30])
+        self.assertAlmostEqual(r["diff"], -7 / 40)
+        self.assertAlmostEqual(r["lo"], -6 / 30)
+        self.assertAlmostEqual(r["hi"], -1 / 10)
+        self.assertEqual(r["matches"], 2)
+
+    def test_misses_are_said_minus_made_per_100_balls(self):
+        n = 3000
+        d = pd.DataFrame(dict(match_id=np.repeat(np.arange(30), 100), bat="India", bowl="England", exp_bowl_row=1, exp_bat_row=1, bat_pos=1, bowl_spin=False,
+                              bat_home=False, bowl_home=False, night=False, runs=0.5, wkts=0.01, x_runs=0.52, x_wkts=0.01), index=np.arange(n))
+        d.loc[d["match_id"] >= 15, "bowl"] = "Nepal"
+        r = confirm.misses(d, d.assign(x_runs=0.5)).set_index("deliveries of")
+        self.assertNotIn("day-night match", r.index)                       # too few to say anything
+        self.assertAlmostEqual(r.loc["all", "runs_old"], 2.0)
+        self.assertAlmostEqual(r.loc["all", "runs_new"], 0.0)
+        self.assertEqual(r.loc[["two full members", "an associate plays"], "balls"].tolist(), [1500, 1500])
+
+    def test_the_new_model_has_the_terms_of_the_lab_variant_it_came_from(self):
+        """Whatever was chosen on 2015 to 2018 is what the sixteen folds are fitted with."""
+        from models.intl.backtest import odi, variants
+        for key, terms in (("test", variants.VARIANTS["sized"]["terms"]), ("odi", odi.TERMS)):
+            mine = {k for k in lab.settings(key, confirm.KIN[key])[1] if not any(k.startswith(x) for x in ("ridge_", "wkt_", "ext_", "walk_", "rw_")) and not k.endswith("_mult")}
+            self.assertEqual(mine, set(terms), key)
 
 
 if __name__ == "__main__":

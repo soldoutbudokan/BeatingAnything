@@ -42,7 +42,7 @@ def table(proc=None, first=FIRST):
     for i, t, p, ph, n in zip(bm["match_id"], bm["bowl_team"].astype(str), bm["bowler"], bm["phase"], bm["balls"]):
         balls.setdefault((i, t), {}).setdefault(p, np.zeros(3))[ph] = n
     slot = f.groupby(["match_id", "batter"])["bat_pos"].min().to_dict()
-    odi = pd.read_parquet(proc.parent / "odi" / "frame.parquet", columns=["match_id", "bowler", "legal", "date"])
+    odi = pd.read_parquet((FORMATS["odi"].proc if proc == FORMATS["test"].proc else proc.parent / "odi") / "frame.parquet", columns=["match_id", "bowler", "legal", "date"])
     odi = odi[odi["legal"]].groupby(["bowler", "match_id"], observed=True).agg(n=("legal", "size"), date=("date", "first")).reset_index()
     odi = {p: (g["date"].to_numpy(), g["n"].to_numpy() / 6.0) for p, g in odi.sort_values("date").groupby("bowler", observed=True)}
     spin = pd.read_parquet(proc / "styles.parquet")["bowl_group"].eq("spin").to_dict()

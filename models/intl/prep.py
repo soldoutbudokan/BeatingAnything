@@ -10,7 +10,6 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl import records
 from models.intl.config import (AGE_EDGES, BAT_ROLE_EDGES, CLASSES, FORMATS, IPL_STYLES, LEAD2_EDGES, LEAD3_EDGES, META_RDA, MO_EDGES,
                                 NEED4_EDGES, REM4_EDGES, RR4_EDGES, RRR_EDGES, SCORE1_EDGES, SPELL_EDGES,
                                 STARTS, TEST_OVERS_NOMINAL)
@@ -382,13 +381,6 @@ def build(key):
     for who, pre in (("batter", "xb"), ("bowler", "xw")):
         xb, xa, xo, _ = xfmt_join(b, other, who)
         b[pre + "_b"], b[pre + "_a"], b[pre + "_o"] = xb, xa.astype("float32"), xo.astype("float32")
-    # ---- first-class, List A, T20 and other-format records before the date
-    rec, rec_cols = records.load(fmt.proc), []
-    if rec is not None:
-        for who, side in (("batter", "bat"), ("bowler", "bowl")):
-            for c, v in records.before(rec, key, side, b[who], b["date"]).items():
-                b[c] = v
-                rec_cols.append(c)
     keep = ["match_id", "date", "season", "year", "country", "comp_season", "venue", "inn", "over", "ovb", "phase",
             "legal_before", "m_legal_before", "wk_b", "wkts_before", "bf_b", "bf_before", "batter", "non_striker", "bowler",
             "bat_team", "bowl_team", "bat_home", "bowl_home", "night", "bat_hand", "bowl_subtype", "bowl_spin", "y", "cls", "legal",
@@ -397,7 +389,6 @@ def build(key):
             "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
             "bowl_legal_before", "pp_type", "reduced", "winner", "result", "brun_before"]
     keep += ["rrr", "rrr_b", "wih_b", "free_hit"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b"]
-    keep += rec_cols
     f = b[keep].reset_index(drop=True)
     for c in ("season", "year", "country", "comp_season", "venue", "bat_hand", "bowl_subtype", "cls", "bat_team", "bowl_team"):
         f[c] = f[c].astype("category")

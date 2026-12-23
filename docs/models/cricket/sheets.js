@@ -98,7 +98,7 @@ async function match(panel, sheet) {
     const run = S.ui.button({ label: 'Run simulation', primary: true, onClick: () => go(true) });
     run.classList.add('ck-run');
     const reset = S.ui.button({ label: 'Reset', onClick: () => { sheet.set(Object.assign({ g: null, tw: null, td: null, n: null, pi: null, dw: null, dn: null, ov: null }, CLEAR)); markStale(); drawControls(); } });
-    const eA = CK.checkPlan(s.A.plan, s.A.order).errs, eB = CK.checkPlan(s.B.plan, s.B.order).errs;
+    const eA = CK.checkPlan(s.A.plan, s.A.order, !!SP.captain).errs, eB = CK.checkPlan(s.B.plan, s.B.order, !!SP.captain).errs;
     if (eA.length || eB.length) run.disabled = true;
     left.append(S.ui.row(sa, sb), gsel, S.ui.row(tw, s.tw ? td : h('span')), S.ui.row(pi || h('span'), dw || ov || h('span')), ...(dn ? [dn] : []), S.ui.row(sims, run, reset));
     left.append(h('div', { class: 'sh-note', text: `${s.home ? (s.home === 'A' ? s.a.short : s.b.short) + ' are at home' : 'Neutral ground: no home advantage'}${s.batFirst ? `; ${s.batFirst === 'A' ? s.a.short : s.b.short} bat first` : ''}. ${isTest && CK.fxAvail(s) && !s.ov ? 'Time available comes from the weather at the ground (forecast when near, rain record otherwise; Method). Pitch is a scenario dial sized from the data, not a forecast for this match.' : `Pitch${isTest ? ' and time' : ' and dew'} are scenario dials sized from the data (Method), not forecasts for this match.`}` }));
@@ -107,6 +107,7 @@ async function match(panel, sheet) {
     left.append(h('div', { class: 'sh-note', text: `Seed ${CK.SIM_SEED}, ${CK.SIM_WORKERS} workers: the same link reproduces the same numbers. A player marked * has no rating in this format and uses the prior for his role plus his side's team term.` }));
   }
 
+  const CAPTAIN_NOTE = 'The simulated captain starts from these and chooses over by over: a man who is taking wickets stays on, a costly one comes off sooner.';
   function sideEditor(s, k) {
     const sd = k === 'a' ? s.A : s.B, t = sd.t, box = h('div', { class: 'ck-roster' });
     const put = o => {
@@ -136,13 +137,14 @@ async function match(panel, sheet) {
       else {
         plan = plan.filter(x => x.id !== o);
         const use = (sqn && sqn.usage) || (t.others || {})[n], f = CK.groundFactor(n, { country: s.country, home: s.home === (k === 'a' ? 'A' : 'B') });
-        if (use && use.some(v => v > 0) && !plan.some(x => x.id === n)) { const r = { id: n }; CK.PH.forEach((q, i) => { r[q] = isTest ? +(100 * use[i] * f[i]).toFixed(1) : Math.round(use[i]); }); if (CK.PH.some(q => r[q] > 0)) plan.push(r); }
+        if (use && use.some(v => v > 0) && !plan.some(x => x.id === n)) { const r = { id: n }; CK.PH.forEach((q, i) => { r[q] = isTest ? +(100 * use[i] * f[i]).toFixed(1) : SP.captain ? +use[i].toFixed(1) : Math.round(use[i]); }); if (CK.PH.some(q => r[q] > 0)) plan.push(r); }
       }
       put({ order, plan });
     } });
     box.append(h('div', { class: 'ck-swap' }, outSel, inSel, swap));
     // bowling plan
-    const ck = CK.checkPlan(sd.plan, sd.order);
+    const byUsual = !isTest && !!SP.captain;   // usual overs, to a tenth, that the simulated captain starts from
+    const ck = CK.checkPlan(sd.plan, sd.order, !!SP.captain);
     const tb = h('table', { class: 'sh-tbl ck-ptab' });
     tb.append(h('thead', null, h('tr', null, h('th', { text: 'Bowler' }), ...(isTest ? ['New', 'Mid', 'Old'] : ['PP', 'Mid', 'Death']).map((x, i) => h('th', { class: 'n', text: x, title: `${CK.PH_LABEL[i]}: ${CK.PH_HINT[i].toLowerCase()}` })), h('th', { class: 'n', text: 'Avg', title: 'True bowling average (lower is better)' }))));
     const bd = h('tbody'); tb.append(bd);
@@ -153,15 +155,15 @@ async function match(panel, sheet) {
       const row = sd.plan.find(x => x.id === id) || { id }, p = CK.player(id);
       const tr = h('tr', null, h('td', { class: 'ck-pn', text: CK.pname(id) + (p && p.bowl_type ? ' · ' + p.bowl_type : '') }));
       CK.PH.forEach((q, i) => {
-        const inp = h('input', { type: 'number', min: 0, max: isTest ? 100 : 10, step: isTest ? 1 : 1, class: 'ck-ov', value: +(row[q] || 0), 'aria-label': `${CK.pname(id)} ${CK.PH_LABEL[i]}` });
-        inp.addEventListener('change', () => { let v = Math.max(0, +inp.value || 0); v = isTest ? Math.min(100, +v.toFixed(1)) : Math.min(10, Math.round(v)); const plan = sd.plan.map(x => Object.assign({}, x)); let r = plan.find(x => x.id === id); if (!r) { r = { id }; CK.PH.forEach(z => { r[z] = 0; }); plan.push(r); } r[q] = v; put({ plan }); });
+        const inp = h('input', { type: 'number', min: 0, max: isTest ? 100 : 10, step: byUsual ? 'any' : 1, class: 'ck-ov', value: +(row[q] || 0), 'aria-label': `${CK.pname(id)} ${CK.PH_LABEL[i]}` });
+        inp.addEventListener('change', () => { let v = Math.max(0, +inp.value || 0); v = isTest ? Math.min(100, +v.toFixed(1)) : Math.min(10, byUsual ? +v.toFixed(1) : Math.round(v)); const plan = sd.plan.map(x => Object.assign({}, x)); let r = plan.find(x => x.id === id); if (!r) { r = { id }; CK.PH.forEach(z => { r[z] = 0; }); plan.push(r); } r[q] = v; put({ plan }); });
         tr.append(h('td', { class: 'n' }, inp));
       });
       tr.append(h('td', { class: 'n muted', text: p && p.bowl ? F.num(p.bowl.all.avg, 1) : '–' }));
       bd.append(tr);
     });
-    bd.append(h('tr', { class: 'ck-tot' }, h('td', { text: isTest ? 'Total' : 'Total (need 10 / 30 / 10)' }), ...ck.tot.map((v, i) => h('td', { class: 'n' + (!isTest && v !== [10, 30, 10][i] ? ' bad' : ''), text: isTest ? F.num(v, 0) + '%' : String(v) })), h('td')));
-    if (!isTest && ck.errs.length) {
+    bd.append(h('tr', { class: 'ck-tot' }, h('td', { text: isTest ? 'Total' : byUsual ? 'Total (scaled to 10 / 30 / 10)' : 'Total (need 10 / 30 / 10)' }), ...ck.tot.map((v, i) => h('td', { class: 'n' + (!isTest && !byUsual && v !== [10, 30, 10][i] ? ' bad' : ''), text: isTest ? F.num(v, 0) + '%' : byUsual ? F.num(v, 1) : String(v) })), h('td')));
+    if (!isTest && !byUsual && ck.errs.length) {
       // top up or trim each phase to 10 / 30 / 10 within the 10-over cap, favouring whoever already bowls most in it
       const fill = () => {
         const P = sd.plan.filter(x => sd.order.includes(x.id)).map(x => Object.assign({}, x));
@@ -177,13 +179,13 @@ async function match(panel, sheet) {
       };
       box.append(h('div', { class: 'ck-rhead' }, h('span', { class: 'sh-note bad', text: 'The overs no longer add up.' }), S.ui.button({ label: 'Fill the overs', onClick: fill })));
     }
-    box.append(h('div', { class: 'ui-l', text: 'Bowling plan' }), h('div', { class: 'sh-note', text: isTest ? 'Share (%) of the side\'s overs while the ball is new (its first 20 overs), in the middle (21–55) and old (56–80). Each column is rescaled to 100%. Spells are drawn from these shares, so no two simulated innings are bowled the same way.' : 'Whole overs per phase: powerplay (1–10), middle (11–40), death (41–50). At most 10 a bowler.' }), h('div', { class: 'sh-tbl-wrap' }, tb));
+    box.append(h('div', { class: 'ui-l', text: 'Bowling plan' }), h('div', { class: 'sh-note', text: isTest ? 'Share (%) of the side\'s overs while the ball is new (its first 20 overs), in the middle (21–55) and old (56–80). Each column is rescaled to 100%. ' + (SP.captain ? CAPTAIN_NOTE : 'Spells are drawn from these shares, so no two simulated innings are bowled the same way.') : byUsual ? 'Usual overs in the powerplay (1–10), the middle (11–40) and at the death (41–50). Each column is rescaled to 10, 30 and 10 overs. ' + CAPTAIN_NOTE + ' At most 10 a bowler.' : 'Whole overs per phase: powerplay (1–10), middle (11–40), death (41–50). At most 10 a bowler.' }), h('div', { class: 'sh-tbl-wrap' }, tb));
     return box;
   }
   function go(fromUser) {
     if (job) job.cancel();
     const tok = ++runTok, s = st();
-    if (CK.checkPlan(s.A.plan, s.A.order).errs.length || CK.checkPlan(s.B.plan, s.B.order).errs.length) { status.textContent = 'Fix the bowling plan first.'; return; }
+    if (CK.checkPlan(s.A.plan, s.A.order, !!SP.captain).errs.length || CK.checkPlan(s.B.plan, s.B.order, !!SP.captain).errs.length) { status.textContent = 'Fix the bowling plan first.'; return; }
     const params = { A: CK.spec(s.A, SP), B: CK.spec(s.B, SP), opts: CK.simOpts(s), sims: s.n };
     prog.set(0); status.textContent = `Running ${F.int(s.n)} matches…`; stale = false;
     const t0 = performance.now();

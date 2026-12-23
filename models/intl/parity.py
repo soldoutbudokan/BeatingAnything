@@ -91,6 +91,7 @@ def frame(key, jobs, results, sp, M, overs):
     side = ["match_id", "inn"]
     b["wkts_before"], b["score_before"] = before(out, side), before(b["runs_total"], side)
     b["bf_before"] = before((b["cls"] != "wide").astype(int), [*side, "batter"])
+    b["brun_before"] = before(b["runs_bat"], [*side, "batter"])
     b["bowl_legal_before"] = before(b["legal"].astype(int), [*side, "bowler"])
     b["m_legal_before"] = before(b["legal"].astype(int), ["match_id"])
     done = b.groupby([*side, "bat_team"], sort=False)["runs_total"].sum().reset_index()

@@ -184,6 +184,13 @@ def frozen(d, r, key, date=None):
     return d
 
 
+def dated(d, r, key):
+    """Deliveries with every man's record as it stood before the match (the laboratory's first variants)."""
+    for side, who in (("bat", "batter"), ("bowl", "bowler")):
+        d = d.assign(**before(r, key, side, d[who], d["date"]))
+    return d
+
+
 def load(proc):
     """The records kept beside a format's data, or None."""
     for p in (Path(proc) / NAME, Path(proc).parent / NAME):

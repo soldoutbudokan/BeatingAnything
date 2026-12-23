@@ -137,6 +137,7 @@ VARIANTS.update({
 VARIANTS.update({
     "sized": {"note": "sized priors, records outside the format, the terms of 22 December", "warm": None, "half_life": 14.0, "priors": "test",
               "terms": ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split",
-                        "team", "sit", "xf", "exp_x", "dom", "own", "wk", "since", "pair", "farm", "stumps", "rm", "rs", "ri", "rbat", "rbowl"),
-              "fmt": {"debut_prior": "both", "sub_unrated": True}},
+                        "team", "sit", "xf", "exp_x", "dom", "own", "wk", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "rm", "rs", "ri",
+                        "rbat", "rbowl"),
+              "fmt": {"debut_prior": "both", "sub_unrated": True, "captain": True}},
 })

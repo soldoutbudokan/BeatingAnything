@@ -30,10 +30,12 @@ HUBER = {"cs": "huber_cs", "cs_spin": "huber_cs", "ts_bat": "huber_ts", "ts_bowl
 XF_LEVELS = 4
 # swings shared by a match, a side's batting in it, one innings, one man's batting in an innings, or his bowling: block -> penalty key.
 # They exist in the fit alone: a forecast has none (the simulator draws them). Without them the fit takes the balls of an innings as
-# independent, and trusts whole sides' averages and every man's record far too much
-RANDOM = {"re_match": "rm", "re_side": "rs", "re_inn": "ri", "re_bat": "rbat", "re_bowl": "rbowl"}
-WHO = {"re_match": ("match_id",), "re_side": ("match_id", "bat_team"), "re_inn": ("match_id", "inn"),
+# independent, and trusts whole sides' averages and every man's record far too much. re_late: the last two innings of a Test have swings of
+# their own size, wider and with wickets tied to runs (a pitch that breaks up, a side that bats for a draw); re_inn then has the first two
+RANDOM = {"re_match": "rm", "re_side": "rs", "re_inn": "ri", "re_late": "rl", "re_bat": "rbat", "re_bowl": "rbowl"}
+WHO = {"re_match": ("match_id",), "re_side": ("match_id", "bat_team"), "re_inn": ("match_id", "inn"), "re_late": ("match_id", "inn"),
        "re_bat": ("match_id", "inn", "batter"), "re_bowl": ("match_id", "inn", "bowler")}
+LATE = 3   # the first innings of the late ones
 DISMISSED = [FREE.index(CLASSES.index(c)) for c in ("wicket", "runout")]
 EXTRAS = [FREE.index(CLASSES.index(c)) for c in ("wide", "noball", "byes")]
 OF = {"wkt_": DISMISSED, "ext_": EXTRAS}   # classes with a ridge of their own: a multiple of the block's (or, in wkt_walk_, of its walk's)
@@ -84,16 +86,20 @@ def fit_idx(f, lam, ref, idx=None):
         idx["recent_from"] = str((pd.Timestamp(ref) - pd.Timedelta(days=round(365.25 * lam.get("recent_yrs", 3.0)))).date())
     for name, key in RANDOM.items():
         if key in lam:
-            idx[name] = sorted(random_labels(f, name).unique())
+            idx[name] = sorted(set(random_labels(f, name, lam)) - {""})
     return idx
 
 
-def random_labels(f, name):
-    """Which match, side in a match, innings, or man's innings each delivery belongs to."""
+def random_labels(f, name, lam=()):
+    """Which match, side in a match, innings, or man's innings each delivery belongs to; '' for none (see re_late above)."""
     first, *more = WHO[name]
     m = f[first].astype(str)
     for c in more:
         m = m + "|" + f[c].astype(str)
+    if name == "re_late":
+        m = m.where(f["inn"] >= LATE, "")
+    elif name == "re_inn" and "rl" in lam:
+        m = m.where(f["inn"] < LATE, "")
     return m
 
 
@@ -111,6 +117,7 @@ def own_edge(f):
 SINCE_EDGES, SINCE_END = [0, 1, 4, 12, 30], 60      # deliveries since the last wicket: the first of each row, and where the effect ends
 PAIR = ["recognised", "eight", "nine", "ten", "eleven"]
 FARM = ["better_with_ten", "better_with_eight", "ten_with_better", "eight_with_better"]
+MARKS = [45, 50, 60, 80, 90, 95, 98, 100, 105, 110, 120, 145, 150, 160, 195, 200, 210]      # a batter's own score: the first of each row
 RULES = ["first15", "fielding_pp", "batting_pp", "batting_pp_four_out", "middle_five_out", "death_four_out"]
 
 
@@ -204,6 +211,13 @@ def build_design(f, idx, fmt, lam):
     if "had" in lam:     # which ball of the over it is
         D.add("had", [f"b{b}" for b in range(6)], "had")
         put("had", f["over_had"].to_numpy())
+    if "mark" in lam:    # a man's own score: he plays for fifty and a hundred, and otherwise once he is past them
+        D.add("mark", [f"from_{s}" for s in MARKS], "mark")
+        put("mark", np.searchsorted(MARKS, f["brun_before"].to_numpy(), side="right") - 1)
+    if "fresh" in lam:   # a bowler's first ball of the innings, and the rest of his first over
+        done = f["bowl_legal_before"].to_numpy()
+        D.add("fresh", ["first_ball", "first_over"], "fresh")
+        put("fresh", np.select([done == 0, done < 6], [0, 1], -1))
     if "rbf" in lam:   # how a man starts and settles, by his place in the order
         D.add("rbf", [f"{r}_bf{b}" for r in ROLES_BAT for b in range(nbf)], "rbf")
         put("rbf", f["role_bat_row"].to_numpy().astype(np.int64) * nbf + bfb)
@@ -246,10 +260,11 @@ def build_design(f, idx, fmt, lam):
         ns = len(SPELL_EDGES)
         D.add("spell", [f"{g}_sp{k}" for g in ("pace", "spin") for k in range(ns)], "sit")
         put("spell", spin.astype(np.int64) * ns + f["spell_b"].to_numpy())
-        if "stumps" in lam:   # the last fifteen overs of a day of ninety
-            left = 540 - f["m_legal_before"].to_numpy().astype(np.int64) % 540
-            D.add("stumps", ["last_over", "last_five", "last_fifteen"], "stumps")
-            put("stumps", np.select([left <= 6, left <= 30, left <= 90], [0, 1, 2], -1))
+        if "stumps" in lam:   # the last fifteen overs of a day of ninety, and the first five of the next one
+            gone = f["m_legal_before"].to_numpy().astype(np.int64)
+            left = 540 - gone % 540
+            D.add("stumps", ["last_over", "last_five", "last_fifteen", "first_five"], "stumps")
+            put("stumps", np.select([left <= 6, left <= 30, left <= 90, (gone >= 540) & (left > 510)], [0, 1, 2, 3], -1))
         # a recognised batter left with the tail changes his game
         rb_row = f["role_bat_row"].to_numpy().astype(np.int64)
         D.add("tail", ["wk7", "wk8", "wk9"], "sit")
@@ -407,7 +422,7 @@ def build_design(f, idx, fmt, lam):
     for name, key in RANDOM.items():   # these come last, so that `forecast_part` can cut them off
         if key in lam:   # a match the fit has not seen has no term
             D.add(name, idx[name], key)
-            put(name, random_labels(f, name).map({x: i for i, x in enumerate(idx[name])}).fillna(-1).to_numpy())
+            put(name, random_labels(f, name, lam).map({x: i for i, x in enumerate(idx[name])}).fillna(-1).to_numpy())
     X = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, D.p), dtype=np.float32)
     return D, X
 

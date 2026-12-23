@@ -121,7 +121,7 @@ def fold_formats(variant, fold, base=None, fmt_over=None):
     # with unless its spec switches them on; the static held-out shock file pools every fold and is never read here
     test = dataclasses.replace(config.TEST, proc_dir=str(fold_dir(variant, fold, base)), export_dir=str(fold_dir(variant, fold, base)),
                                pool_since=str((c - pd.DateOffset(months=48)).date()),
-                               ref_since=str((c - pd.DateOffset(months=58)).date()), debut_prior="", sub_unrated=False, shock_file="")
+                               ref_since=str((c - pd.DateOffset(months=58)).date()), debut_prior="", sub_unrated=False, captain=False, shock_file="")
     if fmt_over:
         if fmt_over.get("shock_file"):
             raise ValueError("a backtest fold cannot read the static shock file: it is sized on every fold's held-out matches")

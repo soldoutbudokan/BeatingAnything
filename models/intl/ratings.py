@@ -16,7 +16,7 @@ from models.intl import prep, records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
                                 RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
-from models.intl.fit import (LOW_ORDER, SINCE_EDGES, SINCE_END, XF_LEVELS, build_design, known_at, load, own_edge, pair_group,
+from models.intl.fit import (LOW_ORDER, MARKS, SINCE_EDGES, SINCE_END, XF_LEVELS, build_design, known_at, load, own_edge, pair_group,
                              pair_rows, step_defs)
 from models.intl.subtypes import SUB_GROUPS, SUB_YEARS, add_sub_unrated, sub_shares  # noqa: F401  (re-exported)
 from models.intl.prep import ROLE_INNINGS, age_bucket, bat_role, xfmt_current
@@ -843,16 +843,18 @@ def shock_rows(M, f, holdout=False):
 
 
 # the simulator's draws -> the fit's swings
-SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "bat": "re_bat", "bowl": "re_bowl"}
+SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "late": "re_late", "bat": "re_bat", "bowl": "re_bowl"}
 
 
 def swing_vectors(M, least=1e-4):
     """{draw: [11-vectors]} for the simulator (sim_params.swings) from the covariances the fit had for its swings, plus what it does not
     know of a match, a side and a man (priors.doubt): each draw's principal axes times their standard deviations. None for a fit without
-    them. A side bats once in an ODI: its swing goes with the innings'."""
+    them. A side bats once in an ODI: its swing goes with the innings'. `late` is there only where the late innings have swings of their own:
+    without it the simulator draws `inn` for them too."""
     if M.m.get("given") is None or not M.m.get("swings"):
         return None
-    C_ = {k: np.asarray(M.m["priors"]["ridge_" + b], float) if b in M.m["swings"] else np.zeros((K - 1, K - 1)) for k, b in SWINGS.items()}
+    C_ = {k: np.asarray(M.m["priors"]["ridge_" + b], float) if b in M.m["swings"] else np.zeros((K - 1, K - 1)) for k, b in SWINGS.items()
+          if k != "late" or b in M.m["swings"]}
     for k, c in (M.m.get("doubt") or {}).items():
         C_[k] = C_[k] + np.asarray(c, float)
     if M.fmt.key == "odi":
@@ -1080,11 +1082,12 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
         params["shock"].update({k: [[0.0, 0.0], [0.0, 0.0]] for k in params["shock"] if k.startswith("L_")})
     if "dn" in M.blocks:    # day-night matches: every delivery, and spin on top
         params["night"] = {"all": r3(M.blk("dn")[0]), "spin": r3(M.blk("dn")[1])}
-    for b in ("since", "pair", "farm", "had", "stumps"):     # after a wicket, who is in with whom, the ball of the over, the end of a day
+    # after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over, the end and start of a day
+    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps"):
         if b in M.blocks:
             params[b] = r3(M.blk(b).ravel())
-    if "since" in M.blocks:
-        params.update({"since_edges": SINCE_EDGES, "since_end": SINCE_END})
+    params.update({k: v for b, d in (("since", {"since_edges": SINCE_EDGES, "since_end": SINCE_END}), ("mark", {"mark_edges": MARKS}))
+                   if b in M.blocks for k, v in d.items()})
     if "own" in M.blocks:   # a side in its own kind of conditions against one that is not; signed like the home edge
         params["own"] = {"edge": r3(M.blk("own")[0]), "edge_spin": r3(M.blk("own")[1]), "asia": sorted(t for t, r in REGION.items() if r == "asia")}
     # the average newcomer's age and records inside the priors, which a man's own replace when they are known (newcomers.json)
@@ -1092,6 +1095,9 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
                           for side, pri in (("bat", pri_b), ("bowl", pri_w))}
     if fmt.sub_unrated:
         add_sub_unrated(params, sub_shares(f))
+    if fmt.captain:
+        from models.intl import captain
+        params["captain"] = captain.weights(key, proj_date)
     if key == "odi":
         nr = len(RRR_EDGES) - 1
         params.update({"chase": r3(M.blk("chase").ravel()), "rrr_edges": RRR_EDGES[1:-1], "rrr_labels": RRR_LABELS, "n_rrr": nr,

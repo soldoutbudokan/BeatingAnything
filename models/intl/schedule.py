@@ -26,7 +26,7 @@ from pathlib import Path
 from beating.power import get_json
 from models.intl import elo_blend
 from models.intl.config import BAT_SLOT_ROLE, FORMATS, UTC_OFFSET
-from models.intl.team import expected_lineup, integer_plan, share_plan, usual_share, with_ground
+from models.intl.team import NEW_OVERS, expected_lineup, odi_plan, share_plan, usual_share, with_ground
 from models.ipl.ingest import canon_venue
 
 API = "https://site.api.espn.com/apis/site/v2/sports/cricket"
@@ -230,7 +230,7 @@ def plan_from_usage(fmt, team, xi, spin=None, odi_overs=None, bowls=None):
     q = {p: use[p] for p in xi if p in use and sum(use[p]) > 0}
     q = {p: u for p, u in q.items() if sum(u) >= 0.3}
     top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-    return integer_plan({p: q[p] for p in top}) if top else []
+    return odi_plan(fmt, {p: q[p] for p in top}) if top else []
 
 
 def plan_on_ground(plan, spin, factors, region, home):
@@ -359,7 +359,7 @@ def swap_plan(fmt, base_plan, picks, team, players):
     if fmt.key == "odi":
         q = {p: u for p, u in q.items() if sum(u) >= 0.3}
         top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-        return integer_plan({p: q[p] for p in top}) if top else []
+        return odi_plan(fmt, {p: q[p] for p in top}) if top else []
     return share_plan(q) if q else []
 
 
@@ -505,11 +505,11 @@ def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=
         plan = plan_from_usage(fmt, team, order, spin_test(players, roles), odi_overs, new_bowls)
         have = {p["id"] for p in plan}
         extra = [p for p in order if new_bowls.get(p) and p not in have] if fmt.key == "odi" else []
-        if fmt.key == "odi" and (extra or len(plan) < 5):   # rebuild whole-over quotas with a usual 8 overs for each unrated bowler
+        if fmt.key == "odi" and (extra or len(plan) < 5):   # again, with a usual 8 overs for each unrated bowler
             use = {s["id"]: s["usage"] for s in team["squad"] if s.get("usage")}
             q = {p: use[p] for p in order if p in use and sum(use[p]) >= 0.3}
-            q.update({p: [2.0, 4.5, 1.5] for p in extra})
-            plan = integer_plan(q) if q else []
+            q.update({p: NEW_OVERS for p in extra})
+            plan = odi_plan(fmt, q) if q else []
         if len(plan) >= (5 if fmt.key == "odi" else 3):
             return {"order": order, "plan": plan, "roles": roles, "names": names, "source": "announced XI",
                     "method": "announced XI"}

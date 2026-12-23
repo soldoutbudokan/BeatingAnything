@@ -212,17 +212,6 @@ class Recovery(OneThread):
         self.assertLess(abs(got[at("r1"), at("wicket")]), 0.03)
         self.assertAlmostEqual(np.array(pri["ridge_re_inn"])[at("r1"), at("r1")], 0.05, delta=0.03)
         self.assertLess(moved[-1], 0.05)                    # the sizes have settled
-        # what a forecast without a swing says must add up to what happened
-        f = priors.PriorFitter(X, y, np.ones(n), D, lam, pri)
-        f.solve(V)
-        L, shift = f.level(f.W)
-        for name in ("re_inn",):
-            o, labels, _ = D.blocks[name]
-            np.testing.assert_array_equal(L[o:o + len(labels)], f.W[o:o + len(labels)])    # the swings themselves stay in the fit
-            L[o:o + len(labels)] = 0.0
-        want = np.bincount(y, minlength=11)[priors.FREE] / n
-        np.testing.assert_allclose(f.probs(L).mean(0), want, atol=1e-5)
-        self.assertGreater(np.abs(shift).max(), 1e-3)
 
     def test_a_forecast_without_swings_knows_who_is_still_in(self):
         """1,500 innings with the same chance of a wicket on every ball of an innings but a good or bad day behind it (sd 0.8): those still
@@ -255,7 +244,28 @@ class Recovery(OneThread):
             W[f.rows(["re_bat"])] = 0.0
         np.testing.assert_allclose(rate(V) / got, 1.0, atol=0.03)
         self.assertGreater(rate(given)[4], 0.8 * rate(given)[0])                 # a given man's does not
-        np.testing.assert_array_equal(f.W[f.rows(["re_bat", "cs"])], f.given[f.rows(["re_bat", "cs"])])
+        np.testing.assert_array_equal(f.W[f.rows(["re_bat", "cs"])], f.mode[f.rows(["re_bat", "cs"])])
+
+    def test_the_rates_behind_the_swings_are_found(self):
+        """2,500 innings of 40 balls whose rates differ from day to day: sixes and wides a good deal, and one outcome so rare that an
+        innings says nothing of it (run-outs in Tests: 0.04% of balls). The rates of an ordinary day must come out, not those that make
+        up for swings taken at their most likely value; and a rare outcome must not vanish."""
+        rng, n, K = np.random.default_rng(22), 100000, priors.KM
+        sd = np.full(K, 0.1)
+        sd[[priors.NAMES.index(k) for k in ("wide", "runout", "r6")]] = 0.5, 1.6, 0.9
+        true = np.log(RATES[priors.FREE] / RATES[priors.REF])
+        true[priors.NAMES.index("runout")] = np.log(0.0005 / RATES[priors.REF])
+        D = design(level=(["all"], "lv"), re_inn=(2500, "ri"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), np.arange(n) // 40, np.zeros(n, int)])
+        y = draw(X, np.vstack([true[None], rng.normal(0, sd, (2500, K)), np.zeros((1, K))]), rng)
+        f = priors.PriorFitter(X, y, np.ones(n), D, dict(lv=1e-4, ri=100.0, cs=1e6, rw=1.0, bat_wkt_mult=1.0), {"ridge_re_inn": np.diag(sd ** 2)})
+        f.fit()
+        off = lambda W: dict(zip(priors.NAMES, W[0] - true))
+        self.assertGreater(off(f.mode)["r6"], 0.15)
+        for k, d, lim in zip(priors.NAMES, off(f.given).values(), np.where(sd > 1, 0.35, 0.09)):
+            self.assertLess(abs(d), lim, k)
+        f.lift = f.lifted
+        np.testing.assert_allclose(f.probs(f.given).sum(0), np.bincount(y, minlength=11)[priors.FREE], rtol=0.01, atol=0.6)
 
     def test_weights_do_not_change_the_size_of_a_swing(self):
         """The same 150 innings at full weight and at a third of it: a swing is as large, whatever its match counts for."""
@@ -308,7 +318,8 @@ class Settings(unittest.TestCase):
         self.assertEqual(json.loads(odi.fingerprint())["lam"], odi.LAM)
         self.assertNotIn("fmt", json.loads(odi.fingerprint()))
         s = odi.spec_of("odi_sized")
-        self.assertEqual((s["lam"]["priors"], s["fmt"]), ("odi", {"debut_prior": "both", "sub_unrated": True}))
+        self.assertEqual((s["lam"]["priors"], s["fmt"]), ("odi", {"debut_prior": "both", "sub_unrated": True, "captain": True}))
+        self.assertFalse(odi.formats("odi_base", "f2023", base=Path(tempfile.gettempdir()) / "none")["odi"].captain)
         fm = odi.formats("odi_sized", "f2023", base=Path(tempfile.gettempdir()) / "none", fmt_over={"sub_unrated": False})
         self.assertEqual((fm["odi"].debut_prior, fm["odi"].sub_unrated), ("both", False))
 

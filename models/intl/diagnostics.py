@@ -18,7 +18,7 @@ from models.intl.final_fit import hyper
 from models.intl.fit import load, probs_from_eta
 from models.intl.ratings import C, total_row
 from models.intl.simrun import run_jobs
-from models.intl.team import integer_plan, share_plan
+from models.intl.team import odi_plan, share_plan
 
 REPLAY_SINCE = {"test": "2022-01-01", "odi": "2023-07-01"}
 REPLAY_SIMS = 300
@@ -131,7 +131,7 @@ def replay(fmt, f):
             if len(q) < (5 if key == "odi" else 2):
                 spec = None
                 break
-            plan = integer_plan(q) if key == "odi" else share_plan(q)
+            plan = odi_plan(fmt, q) if key == "odi" else share_plan(q)
             spec[t] = {"name": t, "order": order[:11], "plan": plan}
         if not spec:
             continue

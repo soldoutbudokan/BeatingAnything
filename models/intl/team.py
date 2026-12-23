@@ -23,7 +23,8 @@ USAGE_MATCHES = 30     # bowling usage is read from the side's last matches
 USAGE_HALF_LIFE = 6.0  # ... weighted by recency (in matches)
 OWN_TESTS = 10         # a man the side has not picked lately bowls his mean share over this many Tests of his own ...
 OWN_YEARS = 8          # ... the last of them within this many years
-NEW_BOWLER = 0.2       # share of the overs given to a man with no record at all who bats at eight or lower
+NEW_BOWLER = 0.2       # Tests: share of the overs given to a man with no record at all who bats at eight or lower
+NEW_OVERS = [2.0, 4.5, 1.5]      # ODIs: usual overs by phase of a bowler with no record at all
 
 
 # %% who plays
@@ -86,6 +87,19 @@ def integer_plan(q, total=50, cap=10, targets=(10, 30, 10), ph_caps=(5, 10, 5)):
             sc = np.where(free, share[:, ph] * t - alloc[:, ph] + 0.001 * t, -1e9)
             alloc[int(np.argmax(sc)), ph] += 1
     return [{"id": i, "pp": int(a[0]), "mid": int(a[1]), "death": int(a[2])} for i, a in zip(ids, alloc) if a.sum() > 0]
+
+
+def usual_plan(q, targets=(10, 30, 10)):
+    """q: {id: [pp, mid, death] usual overs a match}. The same in shares that fill every phase, to a tenth of an over: what the
+    captain of the simulation goes by (sim_params.captain)."""
+    s = np.array([q[i] for i in q], float)
+    s = s / np.maximum(s.sum(0), 1e-9) * np.array(targets)
+    return [{"id": i, "pp": round(float(a), 1), "mid": round(float(b), 1), "death": round(float(c), 1)} for i, (a, b, c) in zip(q, s) if a + b + c >= 0.05]
+
+
+def odi_plan(fmt, q):
+    """What the simulator goes by: usual overs where the captain chooses over by over, whole overs that fill fifty where it is a list."""
+    return usual_plan(q) if fmt.captain else integer_plan(q)
 
 
 def share_plan(q):
@@ -239,7 +253,7 @@ def build(key):
                     q[pid] = u
             q = {p: u for p, u in q.items() if sum(u) >= 0.3}
             top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-            return integer_plan({p: q[p] for p in top}) if top else []
+            return odi_plan(fmt, {p: q[p] for p in top}) if top else []
 
         def lineup(row, xi=None):
             xi = list(xi or row.xi)[:11]

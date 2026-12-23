@@ -126,8 +126,8 @@ class SimOptions(unittest.TestCase):
         self.assertGreater(run(bowl=[wicket])["bowler"], 1.05 * plain["bowler"])
 
     def test_the_terms_of_the_crease_act_where_they_should(self):
-        """The tables for the balls after a wicket, who is in with whom, the ball of the over and the end of a day: a set of byes that no
-        other delivery can bring comes on every delivery a row names, and on no other."""
+        """The tables for the balls after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over and
+        the end and start of a day: a set of byes that no other delivery can bring comes on every delivery a row names, and on no other."""
         p, zero = simcheck.synthetic_params("test"), [0.0] * 11
         never, sure = list(zero), list(zero)
         never[2], sure[2] = -60.0, 120.0
@@ -149,7 +149,11 @@ class SimOptions(unittest.TestCase):
             d["faced"] = d["cls"].ne(0).groupby([d["i"], d["stk"]]).cumsum() - d["cls"].ne(0)
             group = np.maximum(np.array(role) - 2, 0)
             d["a"], d["b"], d["ball"] = group[d["stk"]], group[d["nst"]], d["legal"] - 6 * d["over"]
-            d["left"] = 540 - (~d["cls"].isin([0, 1])).groupby(d["m"]).transform(lambda x: x.cumsum().shift(fill_value=0)) % 540
+            ok = ~d["cls"].isin([0, 1])
+            d["gone"] = ok.groupby(d["m"]).transform(lambda x: x.cumsum().shift(fill_value=0))
+            d["left"] = 540 - d["gone"] % 540
+            d["own"] = d["bat"].groupby([d["i"], d["stk"]]).cumsum() - d["bat"]
+            d["bowled"] = ok.groupby([d["i"], d["bowler"]]).cumsum() - ok
             return d, d["cls"].eq(2)
 
         def table(n, k):
@@ -161,7 +165,12 @@ class SimOptions(unittest.TestCase):
                 (dict(pair=table(25, 9), farm=zero * 24), lambda d: d["a"].eq(1) & d["b"].eq(4)),                                    # an eight with an eleven
                 (dict(pair=zero * 25, farm=table(24, 5)), lambda d: (d["a"] < d["b"]) & (d["b"] >= 3) & d["ball"].eq(5)),        # the better man, last ball
                 (dict(pair=zero * 25, farm=table(24, 12)), lambda d: (d["a"] > d["b"]) & (d["a"] >= 3) & d["ball"].eq(0)),       # a ten, first ball
-                (dict(stumps=table(3, 1)), lambda d: d["left"].between(7, 30))):                                                   # the last five overs of a day
+                (dict(mark=table(3, 1), mark_edges=[45, 50, 60]), lambda d: d["own"].between(50, 59)),                               # a man in his fifties
+                (dict(mark=table(2, 0), mark_edges=[45, 50]), lambda d: d["own"].between(45, 49)),                                   # five short of it
+                (dict(fresh=table(2, 0)), lambda d: d["bowled"].eq(0)),                                                              # a bowler's first ball
+                (dict(fresh=table(2, 1)), lambda d: d["bowled"].between(1, 5)),                                                      # the rest of his first over
+                (dict(stumps=table(4, 3)), lambda d: (d["gone"] >= 540) & (d["left"] > 510)),                                        # the first five overs of a day
+                (dict(stumps=table(3, 1)), lambda d: d["left"].between(7, 30))):                                                     # the last five
             d, byes = rows(**tables)
             self.assertGreater(named(d).sum(), 10, list(tables))
             pd.testing.assert_series_equal(byes, named(d), check_names=False, obj=str(list(tables)))

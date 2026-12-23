@@ -23,6 +23,7 @@ import argparse
 import json
 import pickle
 import time
+from pathlib import Path
 
 import numba as nb
 import numpy as np
@@ -34,7 +35,7 @@ from models.intl.fit import DISMISSED, EXTRAS, RANDOM, RW_BLOCKS, RWFitter, pred
 from models.ipl.fit import FREE, REF, _softmax_grad, _xtg, _xw
 
 # what a ball's rates owe to the state of the match and to the kind of men facing each other, not to who or where they are
-SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "ev", "rules", "since", "pair", "farm", "had", "stumps", "mo", "mo_spin", "lead3", "pos12", "need4", "rr4", "spell",
+SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo", "mo_spin", "lead3", "pos12", "need4", "rr4", "spell",
              "tail", "sub", "sub_lhb", "sub_ph", "bat_role", "bowl_role")
 KM = len(FREE)
 NAMES = [CLASSES[k] for k in FREE]
@@ -79,6 +80,24 @@ def _column_curve(indptr, indices, data, P, w, out):
                 out[j, b, a] = out[j, a, b]
 
 
+@nb.njit(parallel=True, fastmath=True)
+def _lift(P, indptr, indices, data, V, out):
+    """out[i] <- what averaging over its rows, normal with covariance V[row] each, adds to delivery i's log-odds of every outcome:
+    half of the sum over the rows of x^2 (V[k, k] - 2 sum_a V[k, a] p_a), the mean of a lognormal but for what all outcomes share."""
+    n, k = P.shape
+    for i in nb.prange(n):
+        for a in range(k):
+            out[i, a] = 0.0
+        for ii in range(indptr[i], indptr[i + 1]):
+            r = indices[ii]
+            v = 0.5 * data[ii] * data[ii]
+            for a in range(k):
+                s = 0.0
+                for b in range(k):
+                    s += V[r, a, b] * P[i, b]
+                out[i, a] += v * (V[r, a, a] - 2.0 * s)
+
+
 # %% the fitter
 class Part:
     """Rows that share a prior: a block's ridge rows, or the steps of its walk (prev: the row each one steps from, -1 for zero).
@@ -116,7 +135,7 @@ class PriorFitter(RWFitter):
     def __init__(self, X, y, w, D, lam, priors=None):
         super().__init__(X, y, w, D, lam)
         assert self.hub is None, "a Huber walk has no normal prior"
-        self.D, self.parts = D, []
+        self.D, self.parts, self.lift = D, [], None
         prev, cur, _, blk = rw_walk(D.blocks)
         walked = np.zeros(self.p, bool)
         walked[cur] = True
@@ -140,6 +159,8 @@ class PriorFitter(RWFitter):
         W = theta.reshape(self.p, KM)
         X, Xc = self.X, self.Xc
         _xw(X.indptr, X.indices, X.data, W, self.eta)
+        if self.lift is not None:
+            self.eta += self.lift
         loss = _softmax_grad(self.eta, self.y, self.w, REF, self.G, self.Hb, False)
         _xtg(Xc.indptr, Xc.indices, Xc.data, self.G, self.gW)
         pl, pg = self.penalty(W)
@@ -148,6 +169,8 @@ class PriorFitter(RWFitter):
 
     def probs(self, W):
         e = predict_eta(self.X, W)
+        if self.lift is not None:
+            e += self.lift
         a = np.maximum(e.max(1), 0.0)[:, None]
         q = np.exp(e - a)
         return q / (q.sum(1, keepdims=True) + np.exp(-a))
@@ -180,11 +203,31 @@ class PriorFitter(RWFitter):
         return res
 
     def fit(self, W0=None, maxiter=400, tol=1e-7, **_):
-        """The interface of the ridge fitter: solve, then refit the match situation for a forecast that knows no swing."""
+        """The interface of the ridge fitter: solve, then the rates a simulation needs that draws the swings (`given`), and the match
+        situation again for a forecast that knows no swing."""
         self.res = self.solve(W0, maxiter if W0 is not None else max(maxiter, 800), tol)
-        self.given = self.W         # the rates given the swings: what a simulation that draws them needs
-        self.W = self.marginal(self.W)
+        self.mode = self.W
+        self.given = self.settle(self.W)
+        self.W = self.marginal(self.mode)
         return self.W
+
+    def settle(self, W, rounds=4, maxiter=60, tol=1e-9):
+        """W for a simulation that draws the swings. `solve` puts every row at its most likely value given the others. Swings are vague and
+        rates are not linear in them: a rate averaged over what a swing may have been is above the rate at its most likely value, so the
+        rest of the fit comes out too high to make up for it, by about half the swing's variance (made-up matches: wickets 9%, sixes 18%,
+        no-balls 32%). What is wanted are the rows at which the averaged rates fit the deliveries. An averaged rate is close to the rate
+        at log-odds lifted by `_lift`, with each row's own curvature for what is known of it; the lift leans on the rates, so it is found
+        again `rounds` times. It stays in self.lifted: with it the rows returned give the averaged rates."""
+        X, self.settle_steps = self.X, []
+        swing = np.where(np.isin(np.arange(self.p), self.rows(RANDOM)), self.swing, 1.0)[:, None, None]     # an old match's swing: see Part.s
+        for _ in range(rounds):
+            lift = np.empty((self.n, KM))
+            _lift(self.probs(W), X.indptr, X.indices, X.data, swing * np.linalg.inv(self.row_curves(W)), lift)
+            self.lift = lift
+            self.settle_steps.append(self.solve(W, maxiter, tol).nit)
+            W = self.W
+        self.lifted, self.lift = self.lift, None
+        return W
 
     @property
     def sizes(self):
@@ -229,30 +272,6 @@ class PriorFitter(RWFitter):
         out[free] = np.einsum("jab,jb->ja", C, r.x.reshape(len(free), KM))
         self.marginal_steps = r.nit
         return out
-
-    def level(self, W, steps=8):
-        """W with the swings' effect on the average rates moved into the level: E[p(level + swing)] is not p(level). The shift is the one
-        per outcome at which the forecast rates, swings left out, add up to the training data's; it goes to the overall level, or to the
-        block of overs, where every delivery has one row."""
-        V = W.copy()
-        for name in RANDOM:
-            if name in self.D.blocks:
-                o, labels, _ = self.D.blocks[name]
-                V[o:o + len(labels)] = 0.0
-        o, labels, _ = self.D.blocks["level" if "level" in self.D.blocks else "io"]
-        V0, c = V[o:o + len(labels)].copy(), np.zeros(KM)
-        Y = np.array([self.w[self.y == k].sum() for k in FREE])
-        for _ in range(steps):
-            V[o:o + len(labels)] = V0 + c
-            P = self.probs(V)
-            g = self.w @ P - Y
-            H = np.diag(self.w @ P) - (P * self.w[:, None]).T @ P
-            c -= np.linalg.solve(H, g)
-            if np.abs(g).max() < 1e-6 * self.w.sum():
-                break
-        out = W.copy()
-        out[o:o + len(labels)] = V0 + c
-        return out, c
 
 
 class Curvature:
@@ -314,7 +333,7 @@ def doubt(fitr, f, draws=24, years=2.0, seed=0):
     deliveries of the fit. Its errors on those of the last `years` are averaged over a match, a side's batting in it, a man's own
     deliveries against his side's, and a bowler's against theirs. A match still to come is also a season on: one more step of the host's
     walk and of the calendar's."""
-    W = getattr(fitr, "given", fitr.W)
+    W, fitr.lift = getattr(fitr, "given", fitr.W), getattr(fitr, "lifted", None)      # what is known rests on the averaged rates
     late = np.flatnonzero((f["date"] > f["date"].max() - pd.Timedelta(days=round(365.25 * years))).to_numpy())
     g = f.iloc[late]
     X, code = fitr.X[late], lambda *c: pd.factorize(pd.Series(list(zip(*[g[x].astype(str) for x in c])), dtype=object))[0]
@@ -336,6 +355,7 @@ def doubt(fitr, f, draws=24, years=2.0, seed=0):
             d = mean(e, c) - t[inn[first(c)]]
             n = np.bincount(c).astype(float)
             out[k] += (d * n[:, None]).T @ d / n.sum()
+    fitr.lift = None
     out = {k: v / draws for k, v in out.items()}
     for q in fitr.parts:
         if q.name in ("walk_cs", "walk_gs"):
@@ -535,11 +555,18 @@ def publish(key, name, fold):
 
 
 def run(key, name, fold, rounds=8, probes=4, start=None):
+    """Size a lab variant on a fold's training deliveries. `start`: the sizes of an earlier run (its .json; the .pkl beside it is where the
+    first fit starts)."""
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
     from models.intl.config import FORMATS
     from models.intl.fit import build_design
     f, w, idx, hl, lam, W, blocks = lab.training(key, name, fold)
+    if start:
+        near = Path(start).with_suffix(".pkl")
+        start = json.loads(Path(start).read_text())
+        if near.exists():
+            W, blocks = (pickle.loads(near.read_bytes())[k] for k in ("W", "blocks"))
     D, X = build_design(f, idx, FORMATS[key], lam)
     W0 = None if W is None else warm_start(W, blocks, D.blocks, D.p)[0]
     out = folds.BASE / f"priors_{key}_{name}_{fold}.json"
@@ -565,5 +592,4 @@ if __name__ == "__main__":
     if a.publish:
         print("wrote", publish(a.key, a.variant, a.fold))
     else:
-        start = json.loads(open(a.start).read()) if a.start else None
-        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, start)[2].round(3).to_string(index=False))
+        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start)[2].round(3).to_string(index=False))

@@ -87,6 +87,7 @@ class Fmt:
     # defaults keep the ODI build and the backtest folds as they were
     debut_prior: str = ""        # unrated men's prior from real debutants' age and other-format mix: "bat" (batters) or "both"
     sub_unrated: bool = False    # export blended bowling subtypes for unrated bowlers (sim_params.sub_unrated)
+    captain: bool = False        # fit the captain's choice of bowler for the simulator (sim_params.captain, models/intl/captain.py)
     shock_file: str = ""         # held-out shock sizes in static/ (live build only; never in a backtest fold)
 
     @property
@@ -132,7 +133,7 @@ ODI = Fmt(
     early_bf=15, exp_edges=(0, 120, 500, 1500, 4000, 8000), role_overs=(3.0, 7.0),
     pool_since="2022-11-01", ref_since="2023-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
-    default_lam=dict(LAM_COMMON, rules=1.0), default_half_life=5.0,
+    default_lam=dict(LAM_COMMON, rules=1.0), default_half_life=5.0, captain=True,
 )
 TEST = Fmt(
     key="test", name="Test cricket", zip_name="tests_male_json.zip", match_type="Test", n_inn=4, max_overs=0,
@@ -143,7 +144,7 @@ TEST = Fmt(
     pool_since="2022-11-01", ref_since="2022-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
     default_lam=dict(LAM_COMMON), default_half_life=6.0,
-    debut_prior="both", sub_unrated=True, shock_file="shocks_test.json",
+    debut_prior="both", sub_unrated=True, captain=True, shock_file="shocks_test.json",
 )
 FORMATS = {"odi": ODI, "test": TEST}
 

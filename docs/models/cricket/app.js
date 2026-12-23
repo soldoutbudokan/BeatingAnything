@@ -85,17 +85,18 @@ CK.groundPlan = (plan, from, to) => {
   return q;
 };
 const ODI_NEED = [10, 30, 10];
-CK.checkPlan = (plan, order) => {
+/** what is wrong with a plan. usual: its numbers are usual overs that the simulated captain starts from (sim_params.captain) and each
+    phase is scaled to its overs, so they need not add up; else an ODI plan is whole overs that must fill fifty */
+CK.checkPlan = (plan, order, usual) => {
   const tot = CK.PH.map(k => plan.reduce((s, x) => s + (+x[k] || 0), 0)), errs = [];
   const active = plan.filter(x => planTotal(x) > 0);
   active.forEach(x => { if (!order.includes(x.id)) errs.push(`${CK.pname(x.id)} is not in the XI`); });
-  if (isTest) {
-    CK.PH.forEach((k, i) => { if (plan.filter(x => +x[k] > 0).length < 2) errs.push(`${CK.PH_LABEL[i].toLowerCase()} needs at least two bowlers with a share`); });
-  } else {
+  if (isTest || usual) CK.PH.forEach((k, i) => { if (plan.filter(x => +x[k] > 0).length < 2) errs.push(`${CK.PH_LABEL[i].toLowerCase()} needs at least two bowlers with a share`); });
+  else {
     active.forEach(x => { if (planTotal(x) > 10) errs.push(`${CK.pname(x.id)} has ${planTotal(x)} overs (max 10)`); });
     tot.forEach((v, i) => { if (v !== ODI_NEED[i]) errs.push(`${CK.PH_LABEL[i].toLowerCase()} has ${v} of ${ODI_NEED[i]} overs`); });
-    if (active.length < 5) errs.push('at least 5 bowlers are needed');
   }
+  if (!isTest && active.length < 5) errs.push('at least 5 bowlers are needed');
   return { tot, errs };
 };
 /** engine roles for a player the simulator has no rating for */
