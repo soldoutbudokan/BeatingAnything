@@ -12,7 +12,7 @@ from multiprocessing import Pool
 import numpy as np
 import pandas as pd
 
-from models.intl.config import BOWLER_WICKETS, FORMATS
+from models.intl.config import BOWLER_WICKETS, FORMATS, OTHER_WICKETS
 from models.ipl.ingest import canon_venue
 
 # %% host country of each ground
@@ -88,6 +88,27 @@ def _pp_type(pps, o, b):
     return 0
 
 
+def starters(sheet, came_in, took_part=()):
+    """The team sheet with the eleven who started first. Cricsheet lists a side's substitutes (supersubs of 2005-06, men in for a concussed or ill
+    player since 2019) anywhere among the names; everything downstream takes the first eleven as the side a forecast would have been given.
+    Where a sheet holds twelve and the file does not say who came in, one who took no part goes last."""
+    out = [p for p in sheet if p not in came_in]
+    while len(out) > 11 and any(p not in took_part for p in out[:11]) and out[11] in took_part:
+        out.append(out.pop(max(k for k, p in enumerate(out[:11]) if p not in took_part)))
+    return out + [p for p in sheet if p in came_in]
+
+
+def full_terms(inns, chase, reduced, max_legal):
+    """{innings: whether it was played on fifty-over terms}. In a match shortened later the first innings was, when it had its 300 balls or the side
+    was all out after more overs than the chase was given (so nobody had cut the match to that length before it began); the chase was, when it was
+    set over fifty overs. inns: the innings so far; chase: the overs given for it, None if it was never set."""
+    if not reduced:
+        return {i["inn"]: True for i in inns}
+    one = inns[0]
+    first = one["legal"] >= max_legal or one["wkts"] >= 10 and (chase is None or chase * 6 >= max_legal or one["legal"] > 6 * chase)
+    return {1: first, 2: first and chase is not None and chase * 6 >= max_legal}
+
+
 def parse_match(name):
     fmt = _FMT
     d = json.loads(_ZIP.read(name))
@@ -107,10 +128,10 @@ def parse_match(name):
     toss = info.get("toss", {})
     dates = info["dates"]
     max_legal = fmt.max_overs * 6
-    rows, inn_meta = [], []
+    rows, inn_meta, came_in = [], [], []
     agg = {t: 0 for t in teams}       # runs so far in the match per team
     m_legal = 0                       # legal balls bowled in the match
-    reduced = False
+    reduced, chase = False, None
     first_total, first_legal, first_wk = None, max_legal, 10
     inn_no = 0
     for inn in d.get("innings", []):
@@ -133,14 +154,16 @@ def parse_match(name):
                 target = first_total + 1
         if fmt.key == "test" and inn_no == 4:
             target = agg[bowl_team] - agg[team] + 1
+        pen = inn.get("penalty_runs", {})    # given to the side batting before or after its innings, off no delivery
         lead0 = agg[team] - agg[bowl_team]   # batting side's lead before this innings
-        score = wk = legal = 0
+        score, wk, legal = pen.get("pre", 0), 0, 0
         bf, brun, order, bowl_legal = {}, {}, {}, {}
         for ov in inn.get("overs", []):
             o = ov["over"]
             lb_in_over = 0
             for dl in ov["deliveries"]:
                 bat, ns, bowl = dl["batter"], dl["non_striker"], dl["bowler"]
+                came_in += [r["in"] for r in dl.get("replacements", {}).get("match", [])]
                 for p in (bat, ns):
                     if p not in order:
                         order[p] = len(order) + 1
@@ -158,7 +181,7 @@ def parse_match(name):
                     cls = "noball"
                 elif any(k in BOWLER_WICKETS for k in kinds):
                     cls = "wicket"
-                elif "run out" in kinds:
+                elif any(k in OTHER_WICKETS for k in kinds):
                     cls = "runout"
                 elif byes:
                     cls = "byes"
@@ -183,10 +206,13 @@ def parse_match(name):
                     lb_in_over += 1
                     m_legal += 1
                     bowl_legal[bowl] = bowl_legal.get(bowl, 0) + 1
+        score += pen.get("post", 0)
         agg[team] += score
         follow_on = bool(inn_no == 3 and inn_meta and inn_meta[-1]["team"] == team)
         inn_meta.append(dict(inn=inn_no, team=team, runs=score, wkts=wk, legal=legal, declared=bool(inn.get("declared")),
                              follow_on=follow_on, absent=len(inn.get("absent_hurt", []))))
+        if fmt.key == "odi" and inn_no == 2:
+            chase = float(inn["target"].get("overs", fmt.max_overs)) if inn.get("target") else None
         if inn_no == 1:
             first_total, first_legal, first_wk = score, legal, wk
     if not rows:
@@ -196,12 +222,14 @@ def parse_match(name):
         if result in ("win", "tie") and inn_no >= 2 and first_legal <= max_legal - 6 and first_wk < 9:
             reduced = True
         reduced = reduced or bool(method) or result not in ("win", "tie")
+    whole = full_terms(inn_meta, chase, reduced, max_legal) if fmt.key == "odi" else {}
     cols = ["inn", "bat_team", "bowl_team", "over", "ball_in_over", "legal_before", "m_legal_before", "batter",
             "non_striker", "bowler", "cls", "runs_bat", "runs_extras", "runs_total", "wides", "noballs", "byes",
             "wicket_kind", "player_out", "wkts_before", "score_before", "bf_before", "brun_before", "bat_pos", "ns_pos",
             "ns_bf_before", "target", "lead_before", "bowl_legal_before", "pp_type"]
     df = pd.DataFrame(rows, columns=cols)
     df["match_id"] = mid
+    df["whole"] = df["inn"].map(whole).fillna(True).astype(bool)
     venue_raw, city = info.get("venue", ""), info.get("city", "") or ""
     venue = canon_venue(venue_raw, city)
     meta = dict(match_id=mid, date=dates[0], last_date=dates[-1], n_days=len(dates), season=str(info.get("season", dates[0][:4])),
@@ -209,7 +237,9 @@ def parse_match(name):
                 country=country_of(venue, city), team1=teams[0], team2=teams[1], toss_winner=toss.get("winner", ""),
                 toss_decision=toss.get("decision", ""), winner=winner, result=result, method=method, reduced=bool(reduced),
                 m_legal=m_legal, innings=json.dumps(inn_meta),
-                players=json.dumps({t: [pid(p) for p in ps] for t, ps in info.get("players", {}).items()}))
+                players=json.dumps({t: [pid(p) for p in starters(ps, came_in, {n for i in d["innings"] for ov in i.get("overs", [])
+                                                                               for dl in ov["deliveries"] for n in (dl["batter"], dl["non_striker"], dl["bowler"])})]
+                                    for t, ps in info.get("players", {}).items()}))
     return df, meta
 
 

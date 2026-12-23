@@ -17,7 +17,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl import config, team
+from models.intl import config, orders, team, workload
 from models.intl.backtest import folds, odi, simulate
 from models.intl.config import FORMATS, REGION
 from models.intl.team import FRESH_DAYS, REGION_MONTHS, usual_xi
@@ -37,16 +37,15 @@ def sheets(m, t):
 
 
 def pick(rule, past, region, date, known, key, bowlers=()):
-    """(eleven ids, match ids they rest on) a rule gives for a match on `date` in `region` from the sheets `past`, all up
-    to the day `known`."""
+    """The eleven a rule gives for a match on `date` in `region` from the sheets `past`, all up to the day `known`."""
     last = past.iloc[-1]
     if rule == "region":
         r = past[(past["region"] == region) & (past["date"] >= known - pd.DateOffset(months=REGION_MONTHS))]
         row = r.iloc[-1] if len(r) else last
-        return list(row["xi"]), [row["match_id"]]
+        return list(row["xi"])
     if rule == "last" or (date - last["date"]).days <= FRESH_DAYS[key]:
-        return list(last["xi"]), [last["match_id"]]
-    return usual_xi(list(past["xi"]), bowlers, team.BOWLS[key][1] if bowlers else 0), list(past["match_id"][-3:])
+        return list(last["xi"])
+    return usual_xi(list(past["xi"]), bowlers, team.BOWLS[key][1] if bowlers else 0)
 
 
 # %% names
@@ -63,7 +62,7 @@ def names(key, since="2010-01-01"):
                 continue
             past = x.iloc[:i]
             rows.append(dict(side=t, match_id=r["match_id"], date=r["date"], gap=(r["date"] - past["date"].iloc[-1]).days,
-                             **{k: len(set(r["xi"]) & set(pick(k, past, r["region"], r["date"], r["date"], key)[0])) for k in RULES}))
+                             **{k: len(set(r["xi"]) & set(pick(k, past, r["region"], r["date"], r["date"], key))) for k in RULES}))
     return pd.DataFrame(rows)
 
 
@@ -77,34 +76,15 @@ def names_table(d):
 
 
 # %% priced
-def usual_order(first, xi, t, date):
-    """Batting order: mean place over each man's last ten innings for the side before `date`; a man yet to bat goes late."""
-    x = first[(first["bat_team"] == t) & (first["date"] < date) & first["batter"].isin(xi)]
-    pos = x.groupby("batter")["bat_pos"].apply(lambda s: s.tail(10).mean())
-    return sorted(xi, key=lambda p: pos.get(p, 10.5))
-
-
-def side_spec(key, t, xi, first, date, usage, bowled, sp, spin):
-    """A side for the simulator from a predicted eleven, or None without enough bowlers."""
-    order = usual_order(first, xi, t, date)
-    if key == "odi":
-        plan = odi.projected_plan(order, usage, bowled)
-        size = {x["id"]: x["pp"] + x["mid"] + x["death"] for x in plan}
-        front, reg = 7, 3
-    else:
-        q = {p: usage[p] for p in order if usage.get(p) and sum(usage[p]) > 0}
-        q.update({p: [0.2, 0.2, 0.2] for p in order if p in bowled and p not in q})
-        plan = team.share_plan(q) if len(q) >= 3 else []
-        size = {p: sum(v) / 3 for p, v in q.items()}
-        front, reg = 0.17, 0.07
-    if not plan:
+def side_spec(key, t, xi, slots, date, usage, sp, spin):
+    """A side for the simulator from a predicted eleven, or None without enough bowlers. usage: what the side's own men usually bowl; anyone
+    else bowls what his record in all cricket points to."""
+    order = slots.order(t, date, xi)
+    q = {p: usage.get(p) or workload.expected(workload.on_record().work(p, date, key), k + 1, spin.get(p, False), key) for k, p in enumerate(order)}
+    plan = odi.usual_overs_plan(q, "captain" not in sp) if key == "odi" else team.plan_of(FORMATS[key], q)
+    if len(plan) < 2:
         return None
-    roles = {}
-    for k, p in enumerate(order):
-        if p not in sp["batters"] or (p in size and p not in sp["bowlers"]):
-            o = size.get(p, 0)
-            roles[p] = {"bat": config.BAT_SLOT_ROLE[k], "bowl": f"{'spin' if spin.get(p, False) else 'pace'}_{'front' if o >= front else 'reg' if o >= reg else 'part'}"}
-    return {"name": t, "order": order, "plan": plan, "roles": roles}
+    return {"name": t, "order": order, "plan": plan, "roles": simulate.new_men(sp, order, {x["id"] for x in plan}, spin, lambda p: {})}
 
 
 def fold_paths(key, fold):
@@ -124,9 +104,7 @@ def price_fold(key, fold, ahead, rules=("region", "expected"), n=2000, procs=3):
         usage = {t: {s["id"]: s["usage"] for s in d["squad"] if s["usage"]} for t, d in team.build(key).items()}
     proc = folds.LIVE / key
     m = pd.read_parquet(proc / "matches.parquet").sort_values(["date", "match_id"]).reset_index(drop=True)
-    f = pd.read_parquet(proc / "frame.parquet", columns=["match_id", "date", "inn", "bat_team", "batter", "bowler", "bat_pos", "legal"])
-    first = f.drop_duplicates(["match_id", "inn", "batter"]).assign(bat_team=lambda x: x["bat_team"].astype(str))
-    bowled = {str(k): set(g) for k, g in f[f["legal"]].drop_duplicates(["match_id", "bowler"]).groupby("match_id")["bowler"]}
+    slots = orders.slots(key)
     spin = pd.read_parquet(proc / "styles.parquet")["bowl_group"].eq("spin").to_dict()
     lo, hi = folds.window(fold)
     floor = team.BOWLS[key][0] * (3 if key == "test" else 1)
@@ -144,8 +122,8 @@ def price_fold(key, fold, ahead, rules=("region", "expected"), n=2000, procs=3):
                 if len(past) < 5:
                     break
                 use = usage.get(t, {})
-                xi, src = pick(rule, past, REGION.get(r.country, "other"), r.date, known, key, {p for p, u in use.items() if sum(u) >= floor})
-                z = side_spec(key, t, xi, first, r.date, use, set().union(*(bowled.get(i, set()) for i in src)), sp, spin)
+                xi = pick(rule, past, REGION.get(r.country, "other"), r.date, known, key, {p for p, u in use.items() if sum(u) >= floor})
+                z = side_spec(key, t, xi, slots, known + pd.Timedelta(days=1), use, sp, spin)
                 if z is None:
                     break
                 sd[t] = z

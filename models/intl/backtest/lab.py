@@ -146,16 +146,17 @@ def known_roles(b, cuts, which):
 
 
 def frame(key, which="new"):
-    """The deliveries with the roles of `which` ("old" or "new")."""
+    """The deliveries of innings on full terms with the roles of `which` ("old" or "new"), and (known_bat, known_bowl) with those a forecast
+    would have given the two men. Roles count every match, as in prep.build."""
     from models.intl import prep
-    f = pd.read_parquet(folds.LIVE / key / "frame.parquet")
-    f = f[~f["reduced"]].reset_index(drop=True)
-    cuts = config.FORMATS[key].role_overs
-    f = f.assign(**(old_roles(f, cuts) if which == "old" else {**prep.bat_roles(f), **prep.bowl_roles(f, cuts)}))
+    from models.intl.fit import full
+    f, cuts = pd.read_parquet(folds.LIVE / key / "frame.parquet"), config.FORMATS[key].role_overs
+    known = known_roles(f, cuts, which)
+    f = f.assign(**(old_roles(f, cuts) if which == "old" else known), known_bat=known["role_bat_row"], known_bowl=known["role_bowl_row"])
     f = f.assign(**prep.crease(f))
     if "night" not in f:
         f["night"] = f["match_id"].astype(str).isin(prep.night_matches(f.drop_duplicates("match_id"))).to_numpy()
-    return f
+    return full(f)
 
 
 def outside(f, key, name, cut):
@@ -249,22 +250,19 @@ def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
 
 
 def fold_rows(f, key, fold):
-    """The deliveries as a walk-forward fold sees them: how many overs a Test has room for is read off the fold's own matches (the
-    tuning folds keep the table of all Tests, so that variants fitted before and after 22 December 2026 stay comparable)."""
-    if key != "test" or fold not in folds.CUTS:
+    """The deliveries as a walk-forward fold sees them: how many overs a Test has room for is read off the matches before the cut-off, and
+    nobody knows yet when those after it end."""
+    if key != "test":
         return f
     from models.intl import prep
-    m = pd.read_parquet(folds.LIVE / key / "matches.parquet")
-    return f.assign(**prep.time_left(f, m, prep.overs_available(m[m["date"] < folds.cut_of(fold)])))
+    m, cut = pd.read_parquet(folds.LIVE / key / "matches.parquet"), folds.cut_of(fold)
+    return f.assign(**prep.time_left(f, m, prep.overs_available(m[m["date"] < cut]), (f["date"] >= cut).to_numpy()))
 
 
 def held_out_rows(f, cut, key, name):
     """The deliveries from the cut-off on, each man in the role his matches before that one gave him. Until 22 December 2026 the
     old roles were scored as they stood in the frame, with the overs of the match itself in them."""
-    test = f[f["date"] >= cut]
-    r = known_roles(f, config.FORMATS[key].role_overs, VARIANTS[name].get("frame", "new"))
-    late = (f["date"] >= cut).to_numpy()
-    test = test.assign(**{c: v[late] for c, v in r.items()})
+    test = f[f["date"] >= cut].assign(role_bat_row=lambda t: t["known_bat"], role_bowl_row=lambda t: t["known_bowl"])
     if "dom" in settings(key, name)[1]:   # records outside the format, as they stood at the cut-off
         test = records.frozen(test, records.load(folds.LIVE / key), key, cut)
     return test.reset_index(drop=True)

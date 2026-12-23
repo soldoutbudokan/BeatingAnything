@@ -23,15 +23,16 @@ import numpy as np
 import pandas as pd
 
 from models.intl import config
-from models.intl import plans as bowling_plans
+from models.intl import workload
 from models.intl.backtest import folds
-from models.intl.config import TYPES6
+from models.intl.config import FORMATS, TYPES6
+from models.intl.orders import eleven, order_seen, slots
+from models.intl.plans import RULE, Before
 from models.intl.prep import night_matches
-from models.intl.team import share_plan
+from models.intl.team import plan_of
 
 CLI = config.ROOT / "models" / "intl" / "sim_cli.js"
 QS = (5, 25, 50, 75, 95)
-FRONT, REGULAR = 0.17, 0.07     # share of the side's overs that makes an unrated man a front-line or a regular bowler
 
 
 # %% runner
@@ -66,59 +67,6 @@ def held_out(lo, hi, proc=None):
     return m, f[f["match_id"].isin(m["match_id"])], pd.read_parquet(proc / "styles.parquet")
 
 
-class Before:
-    """Each bowler's usual share of his side's overs on the morning of a Test, by the live build's rule (models/intl/plans.py):
-    team.usual_share, with the spin factors of the part of the world fitted on matches before the fold's cut-off."""
-
-    def __init__(self, cut=None, proc=None, table=None):
-        d = bowling_plans.table(proc) if table is None else table
-        f = bowling_plans.spin_factors(d, cut) if cut is not None else None
-        w = bowling_plans.weights(d, f)
-        self.known = {}
-        for m, t, p, u in zip(d["match_id"], d["side"], d["player"], w):
-            if u.sum() > 0:
-                self.known.setdefault((m, t), {})[p] = u.tolist()
-
-    def shares(self, match_id, side, order):
-        """{id: [new ball, middle, old ball]} for the men of `order` expected to bowl."""
-        q = self.known.get((match_id, side), {})
-        return {p: q[p] for p in order if p in q}
-
-
-class Slots:
-    """Each man's usual place in the batting order on the morning of a match, by the live build's rule (models/intl/team.py): his mean place over
-    his last ten first innings for the side. A man who has yet to bat has the place the match gave him, as a team sheet would show it."""
-
-    def __init__(self, f, last=10):
-        x = f.drop_duplicates(["match_id", "bat_team", "batter"])
-        x = x[x["inn"] == x.groupby(["match_id", "bat_team"], observed=True)["inn"].transform("min")]
-        x = x.sort_values(["date", "match_id"], kind="stable")
-        p = x.groupby(["bat_team", "batter"], observed=True, sort=False)["bat_pos"]
-        self.past = {}
-        for (t, b), g in x.assign(m=p.transform(lambda s: s.shift().rolling(last, min_periods=1).mean())).groupby(["bat_team", "batter"], observed=True, sort=False):
-            self.past[str(t), b] = g["date"].to_numpy(), g["m"].to_numpy(), float(g["bat_pos"].tail(last).mean())
-
-    def place(self, side, man, date):
-        """Before `date`; None if he has not batted in a first innings by then."""
-        if (side, man) not in self.past:
-            return None
-        d, m, now = self.past[side, man]
-        i = int(np.searchsorted(d, np.datetime64(date)))           # his first innings from that day on
-        v = m[i] if i < len(d) else now
-        return None if np.isnan(v) else float(v)
-
-    def order(self, side, date, seen):
-        """seen: the eleven in the order the match had them."""
-        place = {p: self.place(side, p, date) for p in seen}
-        key = {p: (k + 1.0 if place[p] is None else place[p], k) for k, p in enumerate(seen)}
-        return sorted(seen, key=lambda p: key[p])
-
-
-def slots(key, proc=None):
-    """The usual places of every man of a format."""
-    return Slots(pd.read_parquet(Path(proc or folds.LIVE / key) / "frame.parquet", columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]))
-
-
 def facts(styles, own=None):
     """What a man without a rating takes with him into the simulator: his batting hand, his bowling type, and what his age and his
     records in other cricket are worth (own: the fold's newcomers.json), as far as each is known."""
@@ -132,56 +80,38 @@ def newcomers(d):
     return json.loads(p.read_text())["men"] if p.exists() else {}
 
 
+def new_men(sp, order, bowls, spin, known):
+    """{man: what the simulator needs of one without a rating}: his roles by where he bats, as the fit has a newcomer's, and the facts known of him."""
+    return {p: {"bat": config.BAT_SLOT_ROLE[k], "bowl": workload.new_role(k + 1, spin.get(p, False)), **known(p)}
+            for k, p in enumerate(order) if p not in sp["batters"] or (p in bowls and p not in sp["bowlers"])}
+
+
 def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None, slots=None):
-    """Simulation jobs (pre-toss and toss-known) and one row of facts per match. before (Before): plans and the roles of
-    unrated bowlers from earlier matches; None: from the overs of the match itself. slots (Slots): batting orders from earlier matches; None: the
-    match's own. own: the fold's newcomers.json."""
+    """Simulation jobs (pre-toss and toss-known) and one row of facts per match. before (plans.Before): bowling plans from earlier matches;
+    None: from the overs of the match itself. slots (orders.Slots): batting orders from earlier matches; None: the match's own. own: the
+    fold's newcomers.json."""
     spin = styles["bowl_group"].eq("spin").to_dict()
     known = facts(styles, own)
     night = night_matches(m)
-    order_of = {k: g.sort_values(["inn", "bat_pos"])["batter"].tolist()
-                for k, g in f.drop_duplicates(["match_id", "bat_team", "batter"]).groupby(["match_id", "bat_team"], observed=True)}
-    lg = f[f["legal"]]
-    use = lg.groupby(["match_id", "bowl_team", "bowler", "phase"], observed=True).size().rename("b").reset_index()
-    use = use.merge(lg.groupby(["match_id", "bowl_team", "phase"], observed=True).size().rename("tb").reset_index(),
-                    on=["match_id", "bowl_team", "phase"])
-    allb = lg.groupby(["match_id", "bowl_team", "bowler"], observed=True).size().rename("b").reset_index()
-    allb = allb.merge(lg.groupby(["match_id", "bowl_team"], observed=True).size().rename("tb").reset_index(), on=["match_id", "bowl_team"])
-    share_all = {(a, str(b), c): x / y for a, b, c, x, y in zip(allb["match_id"], allb["bowl_team"], allb["bowler"], allb["b"], allb["tb"])}
+    seen, got = order_seen(f), workload.bowled(f, "test") if before is None else {}
     jobs, rows = [], []
     for r in m.itertuples():
-        inns, players = json.loads(r.innings), json.loads(r.players)
-        if len(inns) < 2 or any(len(players.get(t, [])) < 11 for t in (r.team1, r.team2)):
+        inns = json.loads(r.innings)
+        if len(inns) < 2 or any(len(eleven(r, t)) < 11 for t in (r.team1, r.team2)):
             continue
         a, b = (r.team2, r.team1) if r.team2 == r.country else (r.team1, r.team2)   # home side is A
         spec, unk = {}, 0
         for t in (a, b):
-            seen = order_of.get((r.match_id, t), [])
-            order = (seen + [p for p in players[t] if p not in seen])[:11]
-            order = slots.order(t, r.date, order) if slots else order
-            q = {}
-            if before is not None:
-                q = before.shares(r.match_id, t, order)
-            else:
-                u = use[(use["match_id"] == r.match_id) & (use["bowl_team"].astype(str) == t)]
-                for bw, g in u.groupby("bowler"):
-                    v = [0.0, 0.0, 0.0]
-                    for ph, bb, tb in zip(g["phase"], g["b"], g["tb"]):
-                        v[int(ph)] = bb / tb
-                    if bw in order:
-                        q[bw] = v
-            if len(q) < 2:
+            xi, here = eleven(r, t), seen.get((str(r.match_id), t), [])
+            order = slots.order(t, r.date, xi, here) if slots else [p for p in here if p in xi] + [p for p in xi if p not in here]
+            q = before.shares(r.match_id, t, order) if before is not None else {p: v for p, v in got.get((str(r.match_id), t), {}).items() if p in xi}
+            plan = plan_of(FORMATS["test"], q)
+            if len(plan) < 2:
                 spec = None
                 break
-            roles = {}
-            for k, p in enumerate(order):
-                if p not in sp["batters"] or (p in q and p not in sp["bowlers"]):
-                    sh = share_all.get((r.match_id, t, p), 0.0) if before is None else sum(q.get(p, [0.0])) / 3
-                    grp = "spin" if spin.get(p, False) else "pace"
-                    roles[p] = {"bat": config.BAT_SLOT_ROLE[k], "bowl": f"{grp}_{'front' if sh >= FRONT else ('reg' if sh >= REGULAR else 'part')}",
-                                **known(p)}
-                    unk += 1
-            spec[t] = {"name": t, "order": order, "plan": share_plan(q), "roles": roles}
+            roles = new_men(sp, order, {x["id"] for x in plan}, spin, known)
+            unk += len(roles)
+            spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles}
         if not spec:
             continue
         home = "A" if a == r.country else None
@@ -245,11 +175,11 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
         sp_path.write_text(json.dumps(sp, separators=(",", ":")))
     lo, hi = folds.window(fold, months)
     m, f, styles = held_out(lo, hi)
-    known = (Before(folds.cut_of(fold)), newcomers(d), slots("test")) if plans == "before" else (None, newcomers(d))
+    known = (Before("test", folds.cut_of(fold)), newcomers(d), slots("test")) if plans == "before" else (None, newcomers(d))
     jobs, rows = build_jobs(sp, m, f, styles, fold, n, *known)
     jobs = apply_job_edit(jobs, rows, fold, job_edit, variant)
     rows = collect(rows, run_jobs(sp_path, jobs, Path(cli), procs))
-    rows["variant"], rows["sim"], rows["plans"] = variant, name, plans
+    rows["variant"], rows["sim"], rows["plans"], rows["rule"] = variant, name, plans, RULE
     rows.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(rows)} matches simulated ({name}); unrated player slots {int(rows['unrated'].sum())}", flush=True)
     return rows

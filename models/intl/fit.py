@@ -600,10 +600,13 @@ def make_fitter(X, y, w, D, lam):
     return fitr
 
 
+def full(f):
+    """The deliveries of innings played on full terms (ingest.full_terms): an over means something else in a game cut short."""
+    return f[f["whole"] if "whole" in f else ~f["reduced"]].reset_index(drop=True)
+
+
 def load(key):
-    fmt = FORMATS[key]
-    f = pd.read_parquet(fmt.proc / "frame.parquet")
-    return f[~f["reduced"]].reset_index(drop=True)
+    return full(pd.read_parquet(FORMATS[key].proc / "frame.parquet"))
 
 
 def known_at(f, fmt, lam, date=None):

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 try:
-    from models.intl import config
+    from models.intl import config, orders
     from models.intl.backtest import folds, odi, scoring
 except ImportError:
     odi = None
@@ -165,14 +165,17 @@ class Jobs(unittest.TestCase):
         self.assertNotIn("In1", jobs[0]["A"]["roles"])                     # rated: his own rating stands
         self.assertNotIn("own", jobs[0]["B"]["roles"]["Ke0"])              # nothing known of him
 
-    def test_a_twelfth_name_on_the_sheet_goes_to_who_took_no_part(self):
+    def test_the_first_eleven_on_the_sheet_start(self):
+        """Ingest lists replacements last: one who bats or bowls gives nobody's place away."""
         m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India", n=12)])
         f = pd.DataFrame(balls(1, "2026-08-01", "India", "Kenya", 1, [11, 1, 2, 3, 4], batters=5)       # Ke11 is last on the sheet and bowled
                          + balls(1, "2026-08-01", "Kenya", "India", 2, range(5), batters=5))
         jobs, _ = odi.build_jobs(params(), m, f, self.styles, "h2026b", n=100)
         kenya = jobs[0]["B"]
-        self.assertEqual(kenya["order"], ["Ke4", "Ke3", "Ke2", "Ke1", "Ke0", "Ke5", "Ke6", "Ke7", "Ke8", "Ke9", "Ke11"])
-        self.assertIn("Ke11", [p["id"] for p in kenya["plan"]])
+        self.assertEqual(kenya["order"], ["Ke4", "Ke3", "Ke2", "Ke1", "Ke0", "Ke5", "Ke6", "Ke7", "Ke8", "Ke9", "Ke10"])
+        self.assertNotIn("Ke11", [p["id"] for p in kenya["plan"]])
+
+
         self.assertEqual(len(jobs[0]["A"]["order"]), 11)
 
     def test_collect_reads_both_runs_and_the_first_innings_of_the_side_that_batted_first(self):
@@ -415,12 +418,12 @@ class NothingAfterTheCut(unittest.TestCase):
         with self.assertRaises(Started):                                      # the day before is allowed: the fit starts
             fit("2025-06-30")
 
-    def simulate(self, before, plans="real", usage=None, shocks="insample"):
+    def simulate(self, before, plans="real", usual=None, shocks="insample"):
         """simulate_fold on one held-out match in which India used four bowlers; returns the jobs it would run."""
         m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India")])
         f = pd.DataFrame(balls(1, "2026-08-01", "India", "Kenya", 1, range(5)) + balls(1, "2026-08-01", "Kenya", "India", 2, range(4)))
         side = {"t1_mean": 250.0, "t1_sd": 50.0, "t1_q": [170, 215, 250, 285, 330]}
-        past = odi.simulate.Slots(pd.DataFrame({"match_id": 8, "date": pd.Timestamp("2026-05-01"), "inn": 1, "bat_team": "India",
+        past = orders.Slots(pd.DataFrame({"match_id": 8, "date": pd.Timestamp("2026-05-01"), "inn": 1, "bat_team": "India",
                                                 "batter": [f"In{k}" for k in range(11)], "bat_pos": range(1, 12)}))      # the other way round
         seen = {}
 
@@ -433,8 +436,8 @@ class NothingAfterTheCut(unittest.TestCase):
             Path(tmp, "sim_params.json").write_text(json.dumps(dict(params(), shock={"dir_r": [1.0]})))
             with mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), mock.patch.object(odi, "held_out", return_value=(m, f, pd.DataFrame({"bowl_group": [], "bowl_subtype": [], "bat_hand": []}))), \
                     mock.patch.object(pd, "read_parquet", return_value=before), mock.patch.object(pd.DataFrame, "to_parquet"), \
-                    mock.patch.object(odi, "fold_usage", return_value=usage), mock.patch.object(odi.simulate, "run_jobs", side_effect=run), \
-                    mock.patch.object(odi.simulate, "slots", return_value=past):
+                    mock.patch.object(odi, "Before", return_value=mock.Mock(shares=lambda i, t, order: {p: v for p, v in (usual or {}).items() if p in order})), \
+                    mock.patch.object(odi.simulate, "run_jobs", side_effect=run), mock.patch.object(odi, "slots", return_value=past):
                 rows = odi.simulate_fold("h2026b", plans=plans, shocks=shocks)
         return seen["jobs"], rows
 
@@ -482,16 +485,19 @@ class NothingAfterTheCut(unittest.TestCase):
         self.simulate(self.usual("In7"))
         self.assertEqual(self.params_used["shock"], {"dir_r": [1.0]})
 
-    def test_projected_plans_use_the_sides_usage_and_not_the_matchs(self):
-        usage = {"India": {f"In{k}": [2, 6, 2] for k in range(4, 9)}}
-        jobs, rows = self.simulate(self.usual("In7"), "projected", usage)
-        self.assertEqual({x["id"] for x in jobs["1"]["A"]["plan"]}, {f"In{k}" for k in range(4, 9)})   # In0-3 have no record
-        self.assertEqual(rows["projected"].tolist(), [2])                     # Kenya's five, all new, get the default overs
+    def test_plans_and_orders_come_from_earlier_matches(self):
+        usual = {**{f"In{k}": [2, 6, 2] for k in range(4, 9)}, **{f"Ke{k}": [2, 6, 2] for k in range(3)}}
+        jobs, rows = self.simulate(self.usual("In7"), "before", usual)
+        self.assertEqual({x["id"] for x in jobs["1"]["A"]["plan"]}, {f"In{k}" for k in range(4, 9)})   # not the four who bowled
+        self.assertEqual(rows["planned"].tolist(), [1])                       # three known bowlers are too few for Kenya: the match's own plan
         self.assertEqual({x["id"] for x in jobs["1"]["B"]["plan"]}, {f"Ke{k}" for k in range(5)})
-        own = self.simulate(self.usual("In7"))[0]["1"]                        # and the batting order from its earlier matches, if it has any
+        own, real = self.simulate(self.usual("In7"))                          # and the batting order from its earlier matches, if it has any
         self.assertEqual(jobs["1"]["A"]["order"], [f"In{k}" for k in range(11)])
-        self.assertNotEqual(own["A"]["order"], jobs["1"]["A"]["order"])
-        self.assertEqual(jobs["1"]["B"]["order"], own["B"]["order"])
+        self.assertNotEqual(own["1"]["A"]["order"], jobs["1"]["A"]["order"])
+        self.assertEqual(jobs["1"]["B"]["order"], own["1"]["B"]["order"])
+        self.assertEqual((rows["plans"].tolist(), real["plans"].tolist(), rows["rule"].tolist()), (["before"], ["real"], [odi.RULE]))
+        with self.assertRaises(ValueError):
+            self.simulate(self.usual("In7"), "projected")
 
 
 @unittest.skipIf(odi is None, "model dependencies not installed")

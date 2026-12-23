@@ -106,7 +106,7 @@ function rolesFor(ids, SP) {
     if (SP.batters[id] && SP.bowlers[id]) return;
     const p = CK.player(id), r = D.roles.get(id) || {};
     const slot = ['open', 'open', 'top', 'top', 'middle', 'middle', 'middle', 'lower', 'nine', 'tail', 'eleven'][Math.min(k, 10)];
-    out[id] = { bat: r.bat || (p && p.bat && p.bat.role) || slot, bowl: r.bowl || (p && p.bowl && p.bowl.role) || (p && p.bowl_group === 'spin' ? 'spin_part' : 'pace_part'), hand: r.hand || (p && p.bat_hand) || 'R' };
+    out[id] = { bat: r.bat || (p && p.bat && p.bat.role) || slot, bowl: r.bowl || (p && p.bowl && p.bowl.role) || (p && p.bowl_group === 'spin' ? 'spin_' : 'pace_') + (k < 5 ? 'part' : k < 7 ? 'reg' : 'front'), hand: r.hand || (p && p.bat_hand) || 'R' };
     if (r.sub) out[id].sub = r.sub;   // what he bowls, where the schedule build knew it
     if (r.own) out[id].own = r.own;   // what his age and his records in other cricket are worth
   });

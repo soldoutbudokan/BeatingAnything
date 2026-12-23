@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, PROC, TIERS
+from models.ipl.figures import raw_counts
 from models.ipl.ratings import IPL_RECENT, ROLES_BAT
 from models.ipl.sim import Params, bowling_schedule, sim_match, summarize
 from models.ipl.team import SHORT, build as build_teams, canon_team
@@ -342,18 +343,6 @@ def main():
         for pid in t["squad"]["id"]:
             cur_team[pid] = t["name"]
     # recent raw counts (all comps since 2024, and IPL career)
-    def raw_counts(d):
-        cls = d["cls"].astype(str)
-        faced = cls != "wide"
-        out = (cls == "wicket") | ((cls == "runout") & (d["player_out"] == d["batter"]))
-        brun = np.where(cls.isin(["r1", "r2", "r3", "r4", "r6", "noball", "runout"]), d["runs_bat"], 0)
-        b = pd.DataFrame({"id": d["batter"], "faced": faced, "runs": brun, "out": out, "m": d["match_id"]}).groupby("id").agg(
-            balls=("faced", "sum"), runs=("runs", "sum"), outs=("out", "sum"), inns=("m", "nunique"))
-        legal = ~cls.isin(["wide", "noball"])
-        w = pd.DataFrame({"id": d["bowler"], "legal": legal, "conc": d["runs_total"] - d["byes"], "wkt": cls == "wicket",
-                          "m": d["match_id"]}).groupby("id").agg(balls=("legal", "sum"), conc=("conc", "sum"),
-                                                                    wkts=("wkt", "sum"), inns=("m", "nunique"))
-        return b, w
     rc_b, rc_w = raw_counts(f[f["date"] >= "2024-01-01"])
     last_played = pd.concat([f.groupby("batter")["date"].max(), f.groupby("non_striker")["date"].max(),
                              f.groupby("bowler")["date"].max()]).groupby(level=0).max()
@@ -462,7 +451,7 @@ def main():
                                         "wpa_per_match": float(wp.loc[pid, "wpa"] / wp.loc[pid, "matches"]) if pid in wp.index else None}
             if pid in ic_w.index:
                 o = ic_w.loc[pid]
-                d["bowl"]["ipl_career"] = {"inns": int(o["inns"]), "balls": int(o["balls"]), "conc": int(o["conc"]),
+                d["bowl"]["ipl_career"] = {"inns": int(o["matches"]), "balls": int(o["balls"]), "conc": int(o["conc"]),
                                            "wkts": int(o["wkts"]), "econ": 6 * o["conc"] / max(o["balls"], 1)}
         season_ = int(next(iter(teams.values()))["season"])
         line = {"season": season_}
@@ -473,7 +462,7 @@ def main():
                         avg=o["runs"] / o["outs"] if o["outs"] else None)
         if pid in s26_w.index:
             o = s26_w.loc[pid]
-            line.update(bowl_inns=int(o["inns"]), wkts=int(o["wkts"]), overs=float(o["balls"]) / 6, conceded=int(o["conc"]),
+            line.update(bowl_inns=int(o["matches"]), wkts=int(o["wkts"]), overs=float(o["balls"]) / 6, conceded=int(o["conc"]),
                         econ=6 * o["conc"] / o["balls"] if o["balls"] else None)
         apps26 = sum(1 for t in teams.values() for _, r in t["squad"].iterrows() if r["id"] == pid)
         line["matches"] = int(next((r["apps"] for t in teams.values() for _, r in t["squad"].iterrows() if r["id"] == pid), 0)) if apps26 else 0

@@ -144,16 +144,16 @@ class ScheduleSubtype(unittest.TestCase):
         base = {"order": [f"p{k}" for k in range(10)] + ["bt"], "plan": [{"id": "p9", "nb": 50, "mid": 50, "old": 50},
                 {"id": "bt", "nb": 50, "mid": 50, "old": 50}], "date": "2026-01-01", "country": "India"}
         team = {"name": "India", "default": base, "last_match": "2026-01-01",
-                "squad": [{"id": p, "usage": [0.3, 0.3, 0.3] if p in ("p7", "p8", "p9", "bt") else None} for p in base["order"]]}
+                "squad": [{"id": p, "usage": [0.3, 0.3, 0.3] if p in ("p7", "p8", "p9", "bt") else [0.0, 0.0, 0.0]} for p in base["order"]]}
         ann = [{"cricinfo": str(100 + k), "name": f"N{k}", "pos": "Batter"} for k in range(11)]
         ids = {str(100 + k): p for k, p in enumerate(base["order"])}
         rated = {"bat": set(base["order"]), "bowl": {f"p{k}" for k in range(10)}}   # bt: rated batter, no bowling rating
         lu = lineup(FORMATS["test"], team, "2026-01-09", ann, ids, None, players(), rated)
-        self.assertEqual(lu["roles"]["bt"], {"bat": "eleven", "bowl": "spin_part", "sub": "LB"})
+        self.assertEqual(lu["roles"]["bt"], {"bat": "eleven", "bowl": "spin_front", "sub": "LB"})   # by where he bats, as the fit has a newcomer
         self.assertEqual(lu["source"], "announced XI")
         self.assertEqual(sorted(e["id"] for e in lu["plan"]), ["bt", "p7", "p8", "p9"])   # no extra plan entry for him
         odi = lineup(FORMATS["odi"], team, "2026-01-09", ann, ids, None, players(), rated)
-        self.assertEqual(odi["roles"], {})
+        self.assertEqual((odi["roles"], odi["method"]), ({}, "usual XI"))                  # four bowlers are too few for a plan
 
 
 # %% calibration offsets retired

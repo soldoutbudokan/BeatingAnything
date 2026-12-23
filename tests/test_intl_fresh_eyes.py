@@ -74,31 +74,6 @@ class MarginRating(unittest.TestCase):
 
 # %% the backtest's plans and folds
 class Before(unittest.TestCase):
-    def test_a_side_with_no_earlier_test_has_no_plan(self):
-        t = pd.DataFrame({"match_id": ["m1"], "side": ["X"], "player": ["p"], "date": [pd.Timestamp("2020-01-01")]})
-        old = simulate.bowling_plans.weights
-        simulate.bowling_plans.weights = lambda d, f=None: np.array([[0.3, 0.2, 0.1]])
-        try:
-            b = simulate.Before(table=t)
-        finally:
-            simulate.bowling_plans.weights = old
-        self.assertEqual(b.shares("m1", "X", ["q", "p"]), {"p": [0.3, 0.2, 0.1]})
-        self.assertEqual(b.shares("m1", "Y", ["p"]), {})
-        self.assertEqual(b.shares("m2", "X", ["p"]), {})
-
-    def test_batting_orders_come_from_earlier_matches(self):
-        """A man's place is the mean of his earlier first innings for that side; the match itself says nothing but where a newcomer bats."""
-        rows = [("m1", "2020-01-01", 1, "X", p, k) for k, p in enumerate("abcd", 1)] + [("m1", "2020-01-01", 3, "X", p, k) for k, p in enumerate("dcba", 1)]
-        rows += [("m2", "2020-02-01", 2, "X", p, k) for k, p in enumerate("bacd", 1)] + [("m2", "2020-02-01", 1, "Y", "a", 9)]
-        rows += [("m3", "2020-03-01", 1, "X", p, k) for k, p in enumerate("dnbac", 1)]
-        f = pd.DataFrame(rows, columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]))
-        s = simulate.Slots(f)
-        day = lambda m: pd.Timestamp(f"2020-0{m}-01")
-        self.assertEqual([s.place("X", "a", day(m)) for m in (1, 2, 3)], [None, 1.0, 1.5])
-        self.assertEqual((s.place("X", "a", day(4)), s.place("X", "n", day(3)), s.place("Y", "a", day(3))), ((1 + 2 + 4) / 3, None, 9.0))
-        self.assertEqual("".join(s.order("X", day(3), list("dnbac"))), "banc" + "d")
-        self.assertEqual("".join(s.order("X", day(1), list("cab"))), "cab")          # nobody has batted yet
-
     def test_unknown_plans_are_refused(self):
         with self.assertRaises(ValueError):
             simulate.simulate_fold("baseline", "h2023a", plans="tomorrow")

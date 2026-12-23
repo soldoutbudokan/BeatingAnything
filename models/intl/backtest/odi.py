@@ -3,7 +3,7 @@ ODI fit, ratings, simulation jobs and price table.
 
     python -m models.intl.backtest.odi fit [FOLD ...] [--variant odi_base] [--warm prev|none|VARIANT:FOLD] [--maxiter 600]
     python -m models.intl.backtest.odi rate VARIANT [FOLD ...] --from odi_base --fmt '{"sub_unrated": true}'
-    python -m models.intl.backtest.odi sim [FOLD ...] [--variant odi_base] [--name base] [--n 10000] [--plans projected]
+    python -m models.intl.backtest.odi sim [FOLD ...] [--variant odi_base] [--name base] [--n 10000] [--plans real]
                                                       [--shocks heldout]
     python -m models.intl.backtest.odi elo [FOLD ...]
     python -m models.intl.backtest.odi report [FOLD ...] [--variant odi_base] [--also odi_sub,odi_base:shock] [--out DIR]
@@ -12,10 +12,10 @@ A fold is fitted on deliveries before its cut-off (folds.CUTS) and scores the OD
 files live beside the Test folds: data/processed/intl/backtest/<variant>/<fold>/ (links to the fold's sliced ODI
 data, model.pkl, ratings.pkl, sim_params.json, meta.json, sim_<name>.parquet) and elo_odi.parquet.
 
-Each held-out ODI is simulated with the XIs that played, in the order they batted, and each bowler's overs by phase
-in that match scaled to 50 (a live forecast has none of these); pre-toss, and with the real side batting first.
---plans projected gives each side the live build's plan and batting order instead, from its earlier matches. --shocks heldout
-sizes the simulator's shocks on the other folds' held-out innings (all eight folds have to be fitted).
+Each held-out ODI is simulated with the XIs that played, pre-toss and with the real side batting first. Plans and batting orders come from
+earlier matches, as the live build's do; --plans real takes them from the match itself (the order they batted in, and each bowler's overs
+by phase scaled to 50), which no forecast can know. --shocks heldout sizes the simulator's shocks on the other folds' held-out innings
+(all eight folds have to be fitted).
 The forecast scored is P(A) + P(tie) / 2 against 1, 0 or 0.5. Side A is the home side, else Cricsheet's first.
 Declared in reports/cricket-odi-walkforward-declaration-2026-12-21.md.
 """
@@ -31,10 +31,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from models.intl import config, records
+from models.intl import config, records, workload
 from models.intl.backtest import elo as elo_mod
 from models.intl.backtest import folds, scoring, simulate
-from models.intl.team import NEW_OVERS, integer_plan, usual_plan
+from models.intl.orders import eleven, order_seen, slots
+from models.intl.plans import RULE, Before
+from models.intl.team import integer_plan, usual_plan
 
 VARIANT = "odi_base"
 # the adopted ODI settings (static/hyper_odi.json, December 2026), pinned so a later change to that file cannot
@@ -217,24 +219,13 @@ def bowling_plan(q, xi, usual=None, min_bowlers=5):
     return integer_plan(q) if q else []
 
 
-def projected_plan(xi, usage, bowled, whole=True):
-    """The live build's rule (schedule.plan_from_usage): usual overs by phase over the side's matches before the cut-off
-    (usage: {id: overs}), the eight who bowl most, whole overs that fill fifty, or (whole=False: the simulator's captain chooses) as
-    they are. bowled: who bowled in the match, read only to tell that an XI member with no record is a bowler. Empty with fewer
-    than five bowlers."""
-    q = {p: list(usage[p]) for p in xi if usage.get(p) and sum(usage[p]) >= 0.3}
-    q.update({p: list(NEW_OVERS) for p in xi if p in bowled and not usage.get(p)})
-    top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-    if len(top) < 5:
+def usual_overs_plan(q, whole=True):
+    """The live build's plan from usual overs {man: [3]}: the eight who bowl most, whole overs that fill fifty, or (whole=False: the
+    simulator's captain chooses) as they are. Empty with fewer than five bowlers."""
+    men = workload.attack(q, "odi")
+    if len(men) < 5:
         return []
-    return integer_plan({p: q[p] for p in top}) if whole else usual_plan({p: q[p] for p in top})
-
-
-def fold_usage(fold, variant=VARIANT, base=None):
-    """{side: {id: usual overs by phase}} as the live build would have had them at the fold's cut-off."""
-    from models.intl import team
-    with folds.using(formats(variant, fold, base)):
-        return {t: {s["id"]: s["usage"] for s in d["squad"] if s["usage"]} for t, d in team.build("odi").items()}
+    return integer_plan({p: q[p] for p in men}) if whole else usual_plan({p: q[p] for p in men})
 
 
 def held_out(lo, hi, proc=None):
@@ -247,53 +238,30 @@ def held_out(lo, hi, proc=None):
     return m, f[f["match_id"].isin(m["match_id"])], pd.read_parquet(proc / "styles.parquet")
 
 
-def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=None, slots=None):
-    """Simulation jobs (pre-toss and toss-known) and one row of facts per match. usage (fold_usage): plan each side's
-    overs from before the cut-off instead of the overs it bowled in the match. slots (simulate.Slots): batting orders from earlier matches; None: the
-    match's own. own: the fold's newcomers.json."""
+def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, before=None, own=None, slots=None):
+    """Simulation jobs (pre-toss and toss-known) and one row of facts per match. before (plans.Before): each side's plan from earlier matches
+    instead of the overs it bowled in the match (which usual, {man: overs by phase}, tops up). slots (orders.Slots): batting orders from
+    earlier matches; None: the match's own. own: the fold's newcomers.json."""
     spin = styles["bowl_group"].eq("spin").to_dict()
-    known = simulate.facts(styles, own)
-    order_of = {k: g.sort_values(["inn", "bat_pos"])["batter"].tolist()
-                for k, g in f.drop_duplicates(["match_id", "bat_team", "batter"]).groupby(["match_id", "bat_team"], observed=True)}
-    lg = f[f["legal"]]
-    use = lg.groupby(["match_id", "bowl_team", "bowler", "phase"], observed=True).size().rename("b").reset_index()
-    use["bowl_team"] = use["bowl_team"].astype(str)
+    known, seen, got = simulate.facts(styles, own), order_seen(f), workload.bowled(f.assign(whole=True), "odi")
     jobs, rows = [], []
     for r in m.itertuples():
-        inns, players = json.loads(r.innings), json.loads(r.players)
-        if len(inns) < 2 or any(len(players.get(t, [])) < 11 for t in (r.team1, r.team2)):
+        inns = json.loads(r.innings)
+        if len(inns) < 2 or any(len(eleven(r, t)) < 11 for t in (r.team1, r.team2)):
             continue
         a, b = (r.team2, r.team1) if r.team2 == r.country else (r.team1, r.team2)   # home side is A
-        spec, unk, projected = {}, 0, 0
+        spec, unk, planned = {}, 0, 0
         for t in (a, b):
-            seen = order_of.get((r.match_id, t), [])
-            order = seen + [p for p in players[t] if p not in seen]
-            u = use[(use["match_id"] == r.match_id) & (use["bowl_team"] == t)]
-            bowled = set(u["bowler"])
-            while len(order) > 11:      # a substitute's name is on the sheet too: leave out who neither batted nor bowled
-                spare = [p for p in order if p not in bowled and p not in seen] or [p for p in order if p not in bowled] or order
-                order.remove(spare[-1])
-            order = slots.order(t, r.date, order) if slots else order
-            q = {}
-            for bw, g in u.groupby("bowler", observed=True):
-                v = [0.0, 0.0, 0.0]
-                for ph, bb in zip(g["phase"], g["b"]):
-                    v[int(ph)] = bb / 6.0
-                q[bw] = v
-            plan = projected_plan(order, usage.get(t, {}), bowled, "captain" not in sp) if usage is not None else []
-            projected += bool(plan)
-            plan = plan or bowling_plan(q, order, usual)
+            xi, here = eleven(r, t), seen.get((str(r.match_id), t), [])
+            order = slots.order(t, r.date, xi, here) if slots else [p for p in here if p in xi] + [p for p in xi if p not in here]
+            plan = usual_overs_plan(before.shares(r.match_id, t, order), "captain" not in sp) if before is not None else []
+            planned += bool(plan)
+            plan = plan or bowling_plan({p: list(v) for p, v in got.get((str(r.match_id), t), {}).items()}, order, usual)
             if len(plan) < 2:
                 spec = None
                 break
-            overs = {x["id"]: x["pp"] + x["mid"] + x["death"] for x in plan}
-            roles = {}
-            for k, p in enumerate(order):
-                if p not in sp["batters"] or (p in overs and p not in sp["bowlers"]):
-                    o = overs.get(p, 0)
-                    grp = "spin" if spin.get(p, False) else "pace"
-                    roles[p] = {"bat": config.BAT_SLOT_ROLE[k], "bowl": f"{grp}_{'front' if o >= 7 else ('reg' if o >= 3 else 'part')}", **known(p)}
-                    unk += 1
+            roles = simulate.new_men(sp, order, {x["id"] for x in plan}, spin, known)
+            unk += len(roles)
             spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles}
         if not spec:
             continue
@@ -308,7 +276,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=Non
         rows.append({"match_id": mid, "date": r.date, "A": a, "B": b, "team1": r.team1, "team2": r.team2, "country": r.country,
                      "venue": r.venue, "event": getattr(r, "event", ""), "season": getattr(r, "season", ""), "home": home,
                      "first": first, "res": res, "y": outcome(res), "reduced": bool(r.reduced), "unrated": unk, "fold": fold,
-                     "projected": projected,
+                     "planned": planned,
                      "known_teams": int(a in sp["team_prior"]) + int(b in sp["team_prior"]),
                      "t1": float(inns[0]["runs"]), "t1_full": bool(inns[0].get("legal", 0) >= 300 or inns[0].get("wkts", 0) >= 10)})
     return jobs, pd.DataFrame(rows)
@@ -343,11 +311,12 @@ def held_out_shocks(fold, variant=VARIANT, base=None, fold_list=None):
     return {sizing.KEYS[a]: sizing.chol(s["S"][a]) for a in sizing.AXES}, s
 
 
-def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="real",
+def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="before",
                   shocks="insample"):
     """Simulate a fold's held-out ODIs with ratings frozen at the cut-off. Writes <variant>/<fold>/sim_<name>.parquet.
-    plans: the match's "real" overs and batting orders, or "projected": overs from before the cut-off, orders from earlier
-    matches. shocks: the fold's own "insample" sizes, or "heldout" from the other folds' held-out innings."""
+    plans: overs and batting orders from earlier matches ("before"), or the match's own ("real"). shocks: the fold's own "insample" sizes, or "heldout" from the other folds' held-out innings."""
+    if plans not in ("before", "real"):
+        raise ValueError(f"unknown plans: {plans}")
     d = folds.fold_dir(variant, fold, base)
     out = d / f"sim_{name}.parquet"
     if out.exists() and not force:
@@ -365,13 +334,13 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     m, f, styles = held_out(lo, hi)
     before = pd.read_parquet(folds.data_dir(fold, "odi", base) / "frame.parquet", columns=["match_id", "date", "bowler", "phase", "legal"])
     assert before["date"].max() < lo
-    usage = fold_usage(fold, variant, base) if plans == "projected" else None
-    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage, simulate.newcomers(d), simulate.slots("odi") if usage is not None else None)
+    known = (Before("odi", folds.cut_of(fold)), simulate.newcomers(d), slots("odi")) if plans == "before" else (None, simulate.newcomers(d))
+    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), *known)
     rows = collect(rows, simulate.run_jobs(sp_path, jobs, Path(cli), procs))
-    rows["variant"], rows["sim"] = variant, name
+    rows["variant"], rows["sim"], rows["plans"], rows["rule"] = variant, name, plans, RULE
     rows.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(rows)} of {len(m)} ODIs simulated ({name}); unrated player slots {int(rows['unrated'].sum())}"
-          + (f"; projected plans {int(rows['projected'].sum())} of {2 * len(rows)}" if usage is not None else ""), flush=True)
+          + (f"; planned from earlier matches {int(rows['planned'].sum())} of {2 * len(rows)}" if plans == "before" else ""), flush=True)
     return rows
 
 
@@ -712,7 +681,7 @@ def main(argv=None):
     ap.add_argument("--also", default="")
     ap.add_argument("--prices", default="", help="more price tables, separated by commas")
     ap.add_argument("--out", default=str(OUT))
-    ap.add_argument("--plans", choices=["real", "projected"], default="real")
+    ap.add_argument("--plans", choices=["before", "real"], default="before")
     ap.add_argument("--shocks", choices=["insample", "heldout"], default="insample")
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)

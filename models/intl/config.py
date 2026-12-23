@@ -23,6 +23,7 @@ CLASSES = ["wide", "noball", "byes", "wicket", "runout", "r0", "r1", "r2", "r3",
 K = len(CLASSES)
 REF = CLASSES.index("r0")
 BOWLER_WICKETS = {"bowled", "caught", "lbw", "stumped", "caught and bowled", "hit wicket"}
+OTHER_WICKETS = {"run out", "obstructing the field", "handled the ball", "hit the ball twice", "timed out"}     # nobody's wicket: the class `runout`
 SUBTYPES = ["pace_R", "pace_L", "OB", "LB", "SLA", "SLW", "pace_U", "spin_U"]
 TYPES6 = SUBTYPES[:6]
 AGE_EDGES = [0, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]

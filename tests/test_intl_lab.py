@@ -243,7 +243,9 @@ class Export(unittest.TestCase):
             np.testing.assert_allclose(cov(s[k]), v * np.eye(n), atol=2e-3, err_msg=k)
         self.assertEqual(s["side"], [])
         s = ratings.swing_vectors(self.model("test", **{**m, "swings": list(C)}))
-        self.assertEqual(set(s), {"match", "side", "inn", "late", "stage", "late_stage", "short", "bat", "bowl", "spell"})
+        self.assertEqual(set(s), {"match", "side", "inn", "late", "stage", "late_stage", "short", "bat", "bat_doubt", "bowl", "spell"})
+        np.testing.assert_allclose(cov(s["bat"]), .05 * np.eye(n), atol=2e-3)                   # what is not known of a man lasts the whole Test
+        np.testing.assert_allclose(cov(s["bat_doubt"]), .01 * np.eye(n), atol=2e-3)
         np.testing.assert_allclose(cov(s["late_stage"]), .10 * np.eye(n), atol=2e-3)
         np.testing.assert_allclose(cov(s["side"]), .035 * np.eye(n), atol=2e-3)
         self.assertIsNone(ratings.swing_vectors(self.model(**{**m, "swings": []})))

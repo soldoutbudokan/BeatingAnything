@@ -215,6 +215,80 @@ class SimOptions(unittest.TestCase):
             self.assertGreater(named(d).sum(), 10, list(tables))
             pd.testing.assert_series_equal(byes, named(d), check_names=False, obj=str(list(tables)))
 
+    def test_who_faces_after_a_wicket(self):
+        """sim_params.extras.strike: the chance that the man who comes in faces the next ball; without it he takes the place of the man who is out."""
+        p, job = simcheck.synthetic_params("odi"), dict(simcheck.fixtures("odi")[0], n=60)
+        job["opts"] = dict(job["opts"], diag="balls")
+
+        def faces(**strike):
+            q = dict(p, extras=dict(p["extras"], **({"strike": strike} if strike else {})))
+            d = pd.DataFrame([[*x[:9], x[20]] for x in simcheck.run_cli(q, [job], hists=[])["home"]["diag"]["balls"]],
+                             columns=["inn", "over", "stk", "nst", "bowler", "legal", "cls", "bat", "runs", "gone"])
+            i = ((d["inn"] != d["inn"].shift()) | (d["legal"] < d["legal"].shift())).cumsum()
+            down, n = d["gone"].gt(0).groupby(i).cumsum(), d.shift(-1)
+            at = d["gone"].gt(0) & (n["over"] == d["over"]) & (i == i.shift(-1))
+            pd.testing.assert_series_equal(d["gone"], d["cls"].map({3: 1, 4: 2}).fillna(0).astype(d["gone"].dtype), check_names=False)
+            new = (n["stk"] == down + 1)[at]                               # the first two are 0 and 1, so the man after the first wicket is 2
+            return new[d["cls"].eq(3)[at]], new[d["cls"].eq(4)[at]]
+        evens = [[0.5, 0.5]] * 3
+        caught, ran = faces(wicket=1.0, runout=[[0.0, 0.0]] * 3)
+        self.assertGreater(len(caught), 300)
+        self.assertGreater(len(ran), 10)
+        self.assertTrue(caught.all() and not ran.any())
+        caught, ran = faces(wicket=0.0, runout=[[1.0, 1.0]] * 3)
+        self.assertTrue(ran.all() and not caught.any())
+        self.assertAlmostEqual(faces(wicket=0.8, runout=evens)[0].mean(), 0.8, delta=0.07)
+        self.assertTrue(faces()[0].all())
+
+    def test_wides_and_no_balls_take_wickets(self):
+        """sim_params.extras.lost: [stumped, run out] off a wide, off a no-ball. A stumping is one run and the bowler's, and never off a free hit."""
+        p, job = simcheck.synthetic_params("odi"), dict(simcheck.fixtures("odi")[0], n=60)
+        job["opts"] = dict(job["opts"], diag="balls")
+
+        def balls(q, key="balls"):
+            r = simcheck.run_cli(q, [job], hists=["A.players", "B.players"])["home"]
+            d = pd.DataFrame([[*x[:9], x[20]] for x in r["diag"]["balls"]], columns=["inn", "over", "stk", "nst", "bowler", "legal", "cls", "bat", "runs", "gone"])
+            wk = sum(k * n for t in "AB" for v in r["hists"][t + ".players"].values() for k, n in enumerate(v["w1"]))
+            return d, r["summary"], wk
+        lost = lambda **x: dict(p, extras=dict(p["extras"], lost={"wide": [0.0, 0.0], "noball": [0.0, 0.0], **x}))
+        d, s, wk = balls(lost(wide=[1.0, 0.0]))
+        wide, free = d["cls"].eq(0), d["cls"].shift().eq(1) & d["cls"].eq(0)
+        self.assertTrue(d.loc[wide & ~free, "gone"].eq(1).mean() > 0.97)     # but for the odd wide after a wide off a free hit
+        self.assertTrue(d.loc[free, "gone"].eq(0).all())
+        self.assertTrue(d.loc[wide & d["gone"].eq(1), "runs"].eq(1).all())
+        self.assertEqual(wk, d["gone"].eq(1).sum())                          # the bowler's wickets
+        d, s, wk = balls(lost(noball=[0.0, 1.0]))
+        self.assertTrue(d.loc[d["cls"].eq(1), "gone"].eq(2).all())
+        self.assertEqual(wk, d["cls"].eq(3).sum())                           # nobody's
+
+    def test_the_doubt_about_a_man_lasts_the_match(self):
+        """sim_params.swings.bat_doubt and bowl_doubt are drawn once a match: a man's chances then move together in his side's two innings. What
+        he has from bat and bowl, his day, is new in each."""
+        p, runs = simcheck.synthetic_params("test"), [0.0] * 11
+        runs[10] = 1.0                                                    # sixes alone, read off the chances of each delivery
+        job = dict(simcheck.fixtures("test")[0], n=60)
+        job["opts"] = dict(job["opts"], diag="balls", batFirst="A", overs=450)
+        p["shock"] = dict(p["shock"], L_match=[[0, 0], [0, 0]], L_inn=[[0, 0], [0, 0]])
+
+        def together(man, **kinds):
+            """The correlation between a man's average log-odds of a six in the first and in the third innings, and the spread of either."""
+            r = simcheck.run_cli(dict(p, swings=dict(dict(match=[], side=[], inn=[], bat=[], bowl=[]), **kinds)), [job], hists=[])["home"]
+            b = pd.DataFrame(r["diag"]["balls"]).iloc[:, [0, 2, 4, 14, 19]]
+            b.columns = ["inn", "bat", "bowl", "dot", "six"]
+            b["m"] = (b["inn"].diff() < 0).cumsum()
+            v = np.log(b["six"] / b["dot"]).groupby([b["m"], b["inn"], b[man]]).agg(["mean", "size"])
+            v = v.loc[v["size"] >= 12, "mean"]
+            t = (v - v.groupby(level=[1, 2]).transform("mean")).unstack("inn")[[1, 3]].dropna()
+            self.assertGreater(len(t), 100)
+            return t[1].corr(t[3]), t[1].std()
+        for man in ("bat", "bowl"):
+            day, doubt = together(man, **{man: [runs]}), together(man, **dict(dict(bat_doubt=[], bowl_doubt=[]), **{man + "_doubt": [runs]}))
+            self.assertLess(abs(day[0]), 0.3)
+            self.assertGreater(doubt[0], 0.65)
+            self.assertAlmostEqual(doubt[1] / day[1], 1.0, delta=0.2)      # one innings alone swings as much either way
+        both = together("bat", bat=[runs], bat_doubt=[runs], bowl_doubt=[])
+        self.assertAlmostEqual(both[0], 0.5, delta=0.25)                   # his day comes on top of it
+
     def test_free_hit_and_last_ball(self):
         """The two ODI terms touch only the balls they name."""
         p = simcheck.synthetic_params("odi")

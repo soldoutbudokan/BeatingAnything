@@ -10,12 +10,12 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl import plans
+from models.intl import plans, workload
 from models.intl.config import FORMATS, FULL_MEMBERS, REGION, ROLES_BAT, ROLES_BOWL, TYPES6
-from models.intl.fit import load
 from models.intl.ratings import load_people
 from models.intl.simrun import run_jobs
 from models.intl.team import FRESH_DAYS, build as build_teams
+from models.ipl.figures import raw_counts
 
 RATING_SIMS = 3000
 
@@ -36,21 +36,6 @@ def rnd(x, d=3):
 
 def dump(fmt, name, obj, d=3):
     (fmt.export / name).write_text(json.dumps(rnd(obj, d), separators=(",", ":"), allow_nan=False))
-
-
-def raw_counts(d):
-    cls = d["cls"].astype(str)
-    faced = cls != "wide"
-    out = (cls == "wicket") | ((cls == "runout") & (d["player_out"] == d["batter"]))
-    brun = np.where(cls.isin(["r1", "r2", "r3", "r4", "r6", "noball", "runout"]), d["runs_bat"], 0)
-    key = d["match_id"].astype(str) + "|" + d["inn"].astype(str)
-    b = pd.DataFrame({"id": d["batter"], "faced": faced, "runs": brun, "out": out, "k": key}).groupby("id").agg(
-        balls=("faced", "sum"), runs=("runs", "sum"), outs=("out", "sum"), inns=("k", "nunique"))
-    legal = ~cls.isin(["wide", "noball"])
-    w = pd.DataFrame({"id": d["bowler"], "legal": legal, "conc": d["runs_total"] - d["byes"], "wkt": cls == "wicket",
-                      "m": d["match_id"]}).groupby("id").agg(balls=("legal", "sum"), conc=("conc", "sum"), wkts=("wkt", "sum"),
-                                                              matches=("m", "nunique"))
-    return b, w
 
 
 def team_spec(t, lineup=None):
@@ -93,7 +78,7 @@ def team_ratings(fmt, teams):
 
 def main(key):
     fmt = FORMATS[key]
-    f = load(key)
+    f = pd.read_parquet(fmt.proc / "frame.parquet")      # the men's figures are over every match, those shortened by rain too
     styles = pd.read_parquet(fmt.proc / "styles.parquet")
     with open(fmt.proc / "ratings.pkl", "rb") as fh:
         R = pickle.load(fh)
@@ -136,6 +121,7 @@ def main(key):
     for pid in pool:
         st = styles.loc[pid] if pid in styles.index else None
         dob = None if st is None or pd.isna(st["dob"]) else st["dob"]
+        place = cb["pos"].get(pid)
         d = {"id": pid, "name": names.get(pid, pid), "short_name": short.get(pid, pid), "team": cur_team.get(pid),
              "bat_hand": None if st is None or pd.isna(st["bat_hand"]) else st["bat_hand"],
              "bowl_type": None if st is None or pd.isna(st["bowl_type"]) else st["bowl_type"],
@@ -144,7 +130,10 @@ def main(key):
              "style_inferred": bool(st["style_inferred"]) if st is not None else False,
              "age": None if dob is None else round((proj - dob).days / 365.25, 1),
              "last_played": str(last_played[pid].date()) if pid in last_played.index else None,
-             "in_squad": pid in squad_ids}
+             "in_squad": pid in squad_ids,
+             # what he is expected to bowl for a side that has not picked him lately (models/intl/workload.py)
+             "usage": workload.expected(workload.on_record().work(pid, proj, key), 11 if pd.isna(place) else round(place),
+                                        st is not None and st["bowl_group"] == "spin", key).round(3).tolist()}
         if pid in bat.index:
             b = bat.loc[pid]
             blk = {s: {k: b[f"{s}_{k}"] for k in BK} for s in ("all", "p0", "p1", "p2", "pace", "spin", "home", "away")}

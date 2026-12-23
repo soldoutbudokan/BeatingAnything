@@ -20,14 +20,14 @@ import numba as nb
 import numpy as np
 import pandas as pd
 
-from models.intl.config import FORMATS
+from models.intl import workload
+from models.intl.config import BOWLER_WICKETS, FORMATS, OTHER_WICKETS
 
 FIRST = {"odi": "2004-01-01", "test": "2008-01-01"}
 HALF_LIFE = {"odi": 2.0, "test": 4.0}          # years; chosen on the overs of 2015 to 2018
 RIDGE = 1.0
-MOST = 8                                       # men in a plan
+MOST = workload.MEN                            # men in a plan
 PHASES = {"odi": (10, 40), "test": (20, 55)}   # overs at which the second and third phases start (Tests: of the ball's age)
-LEAST = {"odi": 0.3, "test": 0.0}              # usual overs, or share of the overs, that make a man a candidate
 WHOLE = {"odi": np.array([10.0, 30.0, 10.0]), "test": np.full(3, 1 / 3)}      # what his shares of the phases make in all: overs, or a share
 FACTS = ["man", "sh", "sh0", "sh2", "tot", "used", "gap", "L", "wk", "conc", "lw", "lc", "spin", "o", "inn", "rr", "wt", "fell", "clock", "turn", "lefts"]
 TURN = {"OB": 1, "SLW": 1, "LB": 2, "SLA": 2}   # 1: turns in to a right-hander, 2: away from him; 0 for pace and unknown spin
@@ -96,55 +96,14 @@ def _enough(used, j, cap, left):
 
 def usual(key, factors=None):
     """{(match, side): {man: [three phases' usual overs a match (ODIs) or share of the overs (Tests)]}} as known before each match."""
-    fmt = FORMATS[key]
-    proc = fmt.proc
+    d = workload.table(key, FIRST[key])
+    w = workload.weights(d)
     if key == "test":
         from models.intl import plans
-        d = plans.table(first=FIRST["test"])
         w = plans.weights(d, factors)
-        ok = w.sum(1) > 0
-        out = {}
-        for i, t, p, v in zip(d["match_id"][ok].astype(str), d["side"][ok], d["player"][ok], w[ok]):
-            out.setdefault((i, t), {})[p] = v
-        return out
-    from models.intl.team import NEW_OVERS, USAGE_HALF_LIFE, USAGE_MATCHES, fallback_usage
-    m = pd.read_parquet(proc / "matches.parquet").sort_values(["date", "match_id"])
-    f = pd.read_parquet(proc / "frame.parquet", columns=["match_id", "bowl_team", "bowler", "phase", "legal"])
-    n = f[f["legal"]].groupby(["match_id", "bowl_team", "bowler", "phase"], observed=True).size().rename("n").reset_index()
-    got = {}
-    for i, t, p, ph, k in n.itertuples(index=False):
-        got.setdefault((str(i), str(t)), {}).setdefault(p, np.zeros(3))[int(ph)] = k / 6.0
-    tests = pd.read_parquet(FORMATS["test"].proc / "frame.parquet", columns=["match_id", "bowler", "legal", "date"])
-    tests = tests[tests["legal"]].groupby(["bowler", "match_id"], observed=True).agg(n=("legal", "size"), date=("date", "first")).reset_index()
-    tests = {p: (g["date"].to_numpy(), g["n"].to_numpy() / 6.0) for p, g in tests.sort_values("date").groupby("bowler", observed=True)}
-    spin = pd.read_parquet(proc / "styles.parquet")["bowl_group"].eq("spin").to_dict()
-    side, out = {}, {}
-    for r in m.itertuples():
-        for t, xi in json.loads(r.players).items():
-            xi, mine = xi[:11], got.get((str(r.match_id), t), {})
-            if len(xi) < 11 or not mine:
-                continue
-            u = {}
-            for k, (names, ov) in enumerate(reversed(side.get(t, [])[-USAGE_MATCHES:])):
-                w = 0.5 ** (k / USAGE_HALF_LIFE)
-                for p in names:
-                    a = u.setdefault(p, [0.0, np.zeros(3)])
-                    a[0], a[1] = a[0] + w, a[1] + w * ov.get(p, 0.0)
-            q = {}
-            for p in set(xi) | set(mine):
-                if p in u:                      # picked lately: what he bowled, and nothing if he did not
-                    if u[p][1].sum() > 0:
-                        q[p] = u[p][1] / u[p][0]
-                    continue
-                o, v = tests.get(p), None
-                if o is not None:
-                    z = (o[0] < np.datetime64(r.date)) & (o[0] >= np.datetime64(r.date - pd.DateOffset(months=36)))
-                    v = fallback_usage(fmt, float(o[1][z].mean()) if z.any() else None, bool(spin.get(p, False)))
-                if v is not None or p in mine:  # the team sheet says that a newcomer is a bowler; here his bowling does
-                    q[p] = np.array(NEW_OVERS if v is None else v, float)
-            out[(str(r.match_id), t)] = q
-            if not r.reduced:
-                side.setdefault(t, []).append((xi, mine))
+    out = {}
+    for i, t, p, v in zip(d["match_id"], d["side"], d["player"], w):
+        out.setdefault((i, t), {})[p] = v
     return out
 
 
@@ -152,12 +111,12 @@ def overs(key):
     """One row an over since FIRST: who bowled it, what it cost him and the side, his wickets, all that fell, the overs of the match before it,
     and how many of the two batters were left-handed when it began."""
     proc = FORMATS[key].proc
-    cols = ["match_id", "date", "inn", "over", "bowl_team", "bowler", "batter", "non_striker", "legal", "runs_total", "cls"] + (["reduced"] if key == "odi" else ["m_legal_before"])
+    cols = ["match_id", "date", "inn", "over", "bowl_team", "bowler", "batter", "non_striker", "legal", "runs_total", "cls", "wicket_kind"] + (["whole"] if key == "odi" else ["m_legal_before"])
     left = pd.read_parquet(proc / "styles.parquet")["bat_hand"].eq("L").to_dict()
     f = pd.read_parquet(proc / "frame.parquet", columns=cols)
-    f = f[(f["date"] >= FIRST[key]) & (~f["reduced"] if key == "odi" else True)]
-    c = f["cls"].astype(str)
-    f = f.assign(match_id=f["match_id"].astype(str), wk=c.eq("wicket"), falls=c.isin(["wicket", "runout"]), conc=f["runs_total"].where(~c.eq("byes"), 0), clock=f["m_legal_before"] / 6.0 if key == "test" else 0.0)
+    f = f[(f["date"] >= FIRST[key]) & (f["whole"] if key == "odi" else True)]
+    c, kind = f["cls"].astype(str), f["wicket_kind"].astype(str)
+    f = f.assign(match_id=f["match_id"].astype(str), wk=kind.isin(BOWLER_WICKETS), falls=kind.isin(BOWLER_WICKETS | OTHER_WICKETS), conc=f["runs_total"].where(~c.eq("byes"), 0), clock=f["m_legal_before"] / 6.0 if key == "test" else 0.0)
     g = f.groupby(["match_id", "inn", "over"], sort=False)
     v = g.agg(date=("date", "first"), side=("bowl_team", "first"), bowler=("bowler", "first"), runs=("runs_total", "sum"), conc=("conc", "sum"),
               wk=("wk", "sum"), falls=("falls", "sum"), clock=("clock", "first"), striker=("batter", "first"), partner=("non_striker", "first")).reset_index()
@@ -179,8 +138,8 @@ def table(key, factors=None, use=None, ov=None):
     men, bowler = np.zeros(len(first), np.int64), np.full(len(ov), -1)
     names, who = ov[["match_id", "side"]].to_numpy(), ov["bowler"].to_numpy()
     for k, (a, z) in enumerate(zip(first, last)):
-        q = {p: v for p, v in use[tuple(names[a])].items() if sum(v) > LEAST[key]}
-        ids = sorted(q, key=lambda p: (-sum(q[p]), p))[:MOST]
+        q = use[tuple(names[a])]
+        ids = workload.attack(q, key)
         men[k] = len(ids)
         if not ids:
             continue

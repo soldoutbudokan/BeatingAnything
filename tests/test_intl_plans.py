@@ -1,4 +1,4 @@
-"""Who bowls how much in a Test (models/intl/plans.py, team.usual_share), men without a rating, and roles from earlier matches."""
+"""How much spin a Test side bowls where (models/intl/plans.py), the plan of an announced XI, men without a rating, and roles from earlier matches."""
 import json
 import tempfile
 import unittest
@@ -9,56 +9,10 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from models.intl import config, plans, players_espn, prep, schedule, team
+from models.intl import config, plans, players_espn, prep, schedule, team, workload
 from models.intl.config import FORMATS, ROLES_BAT
 
 TEST = FORMATS["test"]
-
-
-class UsualShare(unittest.TestCase):
-    """What the side gave him, else his own last Tests, else his one-day overs, else a newcomer's share."""
-
-    def test_the_sides_own_record_comes_first(self):
-        self.assertEqual(team.usual_share([0.3, 0.2, 0.1], [0.1] * 3, 10.0, False, 9), [0.3, 0.2, 0.1])
-
-    def test_a_man_picked_and_not_used_gets_nothing_whatever_he_bowls_in_odis(self):
-        self.assertIsNone(team.usual_share([0.0] * 3, [0.2] * 3, 10.0, False, 9))
-
-    def test_a_man_the_side_has_not_picked_lately_keeps_his_own_share(self):
-        self.assertEqual(team.usual_share(None, [0.2, 0.1, 0.3], 1.0, True, 7), [0.2, 0.1, 0.3])
-
-    def test_his_one_day_overs_stand_in_when_he_has_not_bowled_in_a_test(self):
-        self.assertEqual(team.usual_share(None, None, 9.0, False, 9), team.fallback_usage(TEST, 9.0, False))
-        self.assertEqual(team.usual_share(None, [0.0] * 3, 9.0, True, 9), team.fallback_usage(TEST, 9.0, True))
-
-    def test_only_a_newcomer_low_in_the_order_is_taken_for_a_bowler(self):
-        self.assertEqual(team.usual_share(None, None, None, False, 8), [team.NEW_BOWLER] * 3)
-        self.assertIsNone(team.usual_share(None, None, None, False, 7))
-        self.assertIsNone(team.usual_share(None, [0.0] * 3, None, False, 8))   # a keeper with Tests behind him
-
-
-class OwnShares(unittest.TestCase):
-    def setUp(self):
-        xi = [f"p{i}" for i in range(11)]
-        self.m = pd.DataFrame({"match_id": ["m1", "m2"], "date": pd.to_datetime(["2020-01-01", "2024-01-01"]),
-                               "players": [json.dumps({"X": xi, "Y": [f"q{i}" for i in range(11)]}), json.dumps({"X": xi[1:] + ["new"]})]})
-        lg = pd.DataFrame([("m1", "X", "p0", 0, 60), ("m1", "X", "p1", 0, 60), ("m2", "X", "p1", 0, 90), ("m2", "X", "new", 0, 30)],
-                          columns=["match_id", "bowl_team", "bowler", "phase", "n"])
-        lg = lg.loc[lg.index.repeat(lg["n"])].drop(columns="n")
-        self.by_match, self.team_ph = team.phase_balls(lg)
-
-    def test_mean_over_his_own_matches_with_blanks_counted(self):
-        s = team.own_shares(self.m, self.by_match, self.team_ph)
-        np.testing.assert_allclose(s["p0"], [0.5, 0, 0])
-        np.testing.assert_allclose(s["p1"], [(0.5 + 0.75) / 2, 0, 0])
-        np.testing.assert_allclose(s["p2"], [0, 0, 0])
-        np.testing.assert_allclose(s["new"], [0.25, 0, 0])
-        self.assertNotIn("q0", s)      # his side's bowling is not in the data
-
-    def test_men_who_stopped_before_since_are_left_out(self):
-        s = team.own_shares(self.m, self.by_match, self.team_ph, since=pd.Timestamp("2023-01-01"))
-        self.assertNotIn("p0", s)
-        self.assertIn("p1", s)
 
 
 class Ground(unittest.TestCase):
@@ -91,9 +45,8 @@ def made_up_table(factor, n=300, seed=1):
         w = u * np.where(np.arange(6) < 3, factor, 1.0)
         b = np.stack([r.multinomial(300, w / w.sum()) for _ in range(3)], 1)
         for k in range(6):
-            rows.append((f"m{i}", pd.Timestamp("2012-01-01") + pd.Timedelta(days=7 * i), "X", f"p{k}", k < 3, "asia", True, k + 6, None, *[u[k]] * 3, *[np.nan] * 3, *b[k]))
-    cols = ["match_id", "date", "side", "player", "spin", "region", "home", "slot", "odi_overs"]
-    return pd.DataFrame(rows, columns=cols + [c + str(k) for c in "uob" for k in range(3)])
+            rows.append((f"m{i}", pd.Timestamp("2012-01-01") + pd.Timedelta(days=7 * i), "X", f"p{k}", k < 3, "asia", True, k + 6, 4.0, *[u[k]] * 6, *b[k]))
+    return pd.DataFrame(rows, columns=["match_id", "date", "side", "player", "spin", "region", "home", "slot", "w"] + [c + str(k) for c in "ueb" for k in range(3)])
 
 
 class SpinFactors(unittest.TestCase):
@@ -116,18 +69,21 @@ class SpinFactors(unittest.TestCase):
         np.testing.assert_allclose(b[:3], a[:3] * [2.0, 3.0, 4.0])
         np.testing.assert_allclose(b[3:6], a[3:6])
 
-    def test_score_counts_overs_given_to_the_wrong_man(self):
-        d = made_up_table(1.0, n=1)
-        y = d[["b0", "b1", "b2"]].to_numpy(float)
-        d[["b0", "b1", "b2"]] = 0.0
-        d.loc[0, ["b0", "b1", "b2"]] = 100.0
-        none = np.zeros((6, 3))
-        right, wrong = none.copy(), none.copy()
-        right[0], wrong[5] = 1.0, 1.0
-        self.assertAlmostEqual(plans.score(d, right)["wrong"], 0.0)
-        self.assertAlmostEqual(plans.score(d, wrong)["wrong"], 1.0)
-        self.assertAlmostEqual(plans.score(d, wrong)["spin_error"], 1.0)
-        self.assertEqual(y.shape, (6, 3))
+
+class Before(unittest.TestCase):
+    def test_a_side_with_no_earlier_test_has_no_plan(self):
+        d = made_up_table(1.0, n=2)
+        b = plans.Before("odi", d=d)
+        self.assertEqual(list(b.shares("m1", "X", ["p3", "q", "p0"])), ["p3", "p0"])
+        np.testing.assert_allclose(b.shares("m1", "X", ["p3"])["p3"], plans.weights(d)[9])
+        self.assertEqual(b.shares("m1", "Y", ["p3"]), {})
+        self.assertEqual(b.shares("m7", "X", ["p3"]), {})
+
+    def test_a_tests_spinners_are_moved_by_the_matches_before_the_cut(self):
+        d = made_up_table(1.5)
+        f = plans.spin_factors(d, "2015-01-01")
+        np.testing.assert_allclose(plans.Before("test", "2015-01-01", d=d).shares("m299", "X", ["p1"])["p1"], plans.weights(d, f)[299 * 6 + 1])
+        self.assertGreater(f["asia"]["home"][0], 1.3)
 
 
 class AnnouncedPlan(unittest.TestCase):
@@ -135,28 +91,30 @@ class AnnouncedPlan(unittest.TestCase):
 
     def setUp(self):
         self.order = [f"p{i}" for i in range(7)] + ["n8", "p8", "p9", "p10"]
-        self.team = {"name": "X", "squad": [{"id": p, "usage": [0.3, 0.3, 0.3]} for p in ("p8", "p9")] + [{"id": "p6", "usage": [0.0] * 3}],
-                     "others": {"p10": [0.25] * 3, "p5": [0.0] * 3}}
+        self.team = {"name": "X", "squad": [{"id": p, "usage": [0.3, 0.3, 0.3]} for p in ("p8", "p9")] + [{"id": f"p{k}", "usage": [0.0] * 3} for k in range(7)]}
+        self.players = {"p10": {"usage": [0.25] * 3}}
 
     def shares(self, **k):
-        return {e["id"]: e["mid"] for e in schedule.plan_from_usage(TEST, self.team, self.order, lambda p: False, **k)}
+        q = schedule.usual_bowling(TEST, self.team, self.order, self.players, spin=lambda p: False, **k)
+        return {e["id"]: e["mid"] for e in team.plan_of(TEST, q)}
 
     def test_newcomers_share_the_overs_with_the_men_the_side_knows(self):
-        s = self.shares(bowls={"n8": True})
+        s, new = self.shares(sheet={"n8": 11}), workload.expected((0.0, 0), 11, False, "test")[1]
         self.assertEqual(set(s), {"p8", "p9", "p10", "n8"})
-        self.assertAlmostEqual(s["n8"], 100 * 0.2 / 1.05, places=1)
+        self.assertAlmostEqual(s["n8"], 100 * new / (0.85 + new), places=1)
         self.assertAlmostEqual(sum(s.values()), 100.0, places=0)
 
     def test_a_new_keeper_at_eight_does_not_bowl(self):
-        self.assertNotIn("n8", self.shares(bowls={"n8": False}))
+        self.assertIn("n8", self.shares())                       # nothing known but that he bats at eight
+        self.assertNotIn("n8", self.shares(sheet={"n8": 1}))
 
     def test_a_new_all_rounder_high_in_the_order_does(self):
         self.order[4], self.order[7] = "n8", "p4"
-        self.assertIn("n8", self.shares(bowls={"n8": True}))
+        self.assertIn("n8", self.shares(sheet={"n8": 7}))
 
-    def test_one_day_overs_stand_in_for_a_man_without_a_test(self):
-        self.assertAlmostEqual(self.shares(bowls={"n8": True}, odi_overs={"p3": 5.0})["p3"],
-                               100 * team.fallback_usage(TEST, 5.0, False)[1] / (1.05 + team.fallback_usage(TEST, 5.0, False)[1]), places=1)
+    def test_his_record_in_other_cricket_beats_the_word_on_the_sheet(self):
+        self.assertGreater(self.shares(work={"n8": [18.0, 20]}, sheet={"n8": 1})["n8"], 15)
+        self.assertNotIn("n8", self.shares(work={"n8": [0.0, 20]}, sheet={"n8": 11}))
 
 
 class PlayerPages(unittest.TestCase):
@@ -180,7 +138,7 @@ class PlayerPages(unittest.TestCase):
     def test_an_announced_newcomer_bowls_as_his_page_says(self):
         xi = [{"cricinfo": str(i), "name": f"p{i}", "pos": "BT" if i < 7 else "Bowler"} for i in range(11)]
         ids = {str(i): f"p{i}" for i in range(10)}
-        t = {"name": "X", "last_match": "2026-12-01", "default": {"order": [], "plan": []}, "others": {},
+        t = {"name": "X", "last_match": "2026-12-01", "default": {"order": [], "plan": []},
              "squad": [{"id": f"p{i}", "usage": [0.3] * 3} for i in (7, 8, 9)]}
         rated = {"bat": {f"p{i}" for i in range(10)}, "bowl": {f"p{i}" for i in range(10)}}
         lu = schedule.lineup(TEST, t, "2026-12-26", xi, ids, None, {}, rated, lambda c: {"hand": "L", "group": "spin", "sub": "SLA"})

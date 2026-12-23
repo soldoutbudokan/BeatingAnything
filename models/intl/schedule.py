@@ -24,9 +24,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from beating.power import get_json
-from models.intl import elo_blend
+from models.intl import elo_blend, workload
 from models.intl.config import BAT_SLOT_ROLE, FORMATS, UTC_OFFSET
-from models.intl.team import NEW_OVERS, expected_lineup, odi_plan, share_plan, usual_share, with_ground
+from models.intl.team import expected_lineup, plan_of, share_plan, with_ground
 from models.ipl.ingest import canon_venue
 
 API = "https://site.api.espn.com/apis/site/v2/sports/cricket"
@@ -214,23 +214,18 @@ def map_venue(fx, by_id, by_city, country):
     return by_city.get((fx["city"].lower(), country))
 
 
-def plan_from_usage(fmt, team, xi, spin=None, odi_overs=None, bowls=None):
-    """Bowling plan for an XI in batting order from the side's usage table in teams.json. Tests: team.usual_share, with a man's
-    overs a match in ODIs (odi_overs), whether he bowls spin (a function of his id) and, for a newcomer, whether the team sheet
-    says he bowls (bowls, {id: bool}) in place of a guess from where he bats."""
-    use = {s["id"]: s["usage"] for s in team["squad"] if s.get("usage")}
-    if fmt.key == "test":
-        others, bowls, q = team.get("others", {}), bowls or {}, {}
-        for k, p in enumerate(xi):
-            slot = k + 1 if p not in bowls else 11 if bowls[p] else 1
-            u = usual_share(use.get(p), others.get(p), (odi_overs or {}).get(p), bool(spin and spin(p)), slot)
-            if u:
-                q[p] = u
-        return share_plan(q) if q else []
-    q = {p: use[p] for p in xi if p in use and sum(use[p]) > 0}
-    q = {p: u for p, u in q.items() if sum(u) >= 0.3}
-    top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-    return odi_plan(fmt, {p: q[p] for p in top}) if top else []
+def usual_bowling(fmt, team, xi, players=None, work=None, sheet=None, spin=None):
+    """{man: [3]}: what every man of an XI in batting order usually bowls. For the side, from its squad in teams.json; for one it has not
+    picked lately, what his record in all cricket points to (players.json, or work, {id: [work, matches]}, for men without a rating); for
+    one with no record, what goes with his place in the order, or with the place that the team sheet's word for him stands for (sheet)."""
+    use, q = {s["id"]: s["usage"] for s in team["squad"] if s.get("usage")}, {}
+    for k, p in enumerate(xi):
+        q[p] = use.get(p) or ((players or {}).get(p) or {}).get("usage")
+        if q[p] is None:
+            done = (work or {}).get(p, (0.0, 0))
+            place = (sheet or {}).get(p, k + 1) if not done[1] else k + 1
+            q[p] = workload.expected(done, place, bool(spin and spin(p)), fmt.key).tolist()
+    return q
 
 
 def plan_on_ground(plan, spin, factors, region, home):
@@ -338,11 +333,12 @@ def swap_plan(fmt, base_plan, picks, team, players):
     q = {e["id"]: [float(e.get(c, 0) or 0) for c in cols] for e in base_plan}
     use = {s["id"]: s["usage"] for s in team.get("squad", []) if s.get("usage")}
     scale = 100.0 if fmt.key == "test" else 1.0
+    usual = lambda p: use.get(p) or (players.get(p) or {}).get("usage")
     for v, x in picks:
         old = q.pop(v["out"], None)
         if v["kind"] == "bat" or old is None:
-            u = use.get(x["id"])
-            if u and sum(u) > 0:
+            u = usual(x["id"])
+            if u and workload.attack({x["id"]: u}, fmt.key):
                 q[x["id"]] = [scale * a for a in u]
             continue
         by_ph = [o * e for o, e in zip(old, E)]
@@ -356,11 +352,7 @@ def swap_plan(fmt, base_plan, picks, team, players):
             a = balls / (balls + MIX_BALLS)
             prior = [a * m / sum(mix) + (1 - a) * p for m, p in zip(mix, prior)]
         q[x["id"]] = [overs * m / e for m, e in zip(prior, E)]
-    if fmt.key == "odi":
-        q = {p: u for p, u in q.items() if sum(u) >= 0.3}
-        top = sorted(q, key=lambda p: -sum(q[p]))[:8]
-        return odi_plan(fmt, {p: q[p] for p in top}) if top else []
-    return share_plan(q) if q else []
+    return plan_of(fmt, {p: [a / scale for a in u] for p, u in q.items()})
 
 
 def assemble(fmt, team, base, picks, players, rated):
@@ -382,8 +374,8 @@ def assemble(fmt, team, base, picks, players, rated):
             continue
         brole = (p.get("bowl") or {}).get("role")
         if not brole:
-            g = x["group"] or ("pace" if v["kind"] == "bat" else v["kind"])
-            brole = "pace_part" if v["kind"] == "bat" else f"{g}_front" if x["pos"] == "BL" else f"{g}_reg"
+            g = x["group"] or p.get("bowl_group") or ("pace" if v["kind"] == "bat" else v["kind"])
+            brole = workload.new_role(order.index(x["id"]) + 1, g == "spin")
         r = {"bat": (p.get("bat") or {}).get("role") or BAT_SLOT_ROLE[min(order.index(x["id"]), 10)],
              "bowl": brole}
         if p.get("bat_hand") in ("L", "R"):
@@ -477,13 +469,16 @@ def basis(base):
             else f"usual XI (most picked over the side's last matches, to {base['date']})")
 
 
-def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=None, odi_overs=None):
+SHEET_PLACE = {"bowl": 11, "allround": 7}   # what a team sheet's word for a man says about his bowling, as a place in the order; others: 1
+
+
+def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=None, work=None):
     """Announced XI when the feed has one for this side; else the XI the side is expected to pick for a match on `date`
     (models/intl/team.py), changed to fit the announced squad when there is one. ask: gives the facts of a man without a
-    rating from his cricinfo id (facts); odi_overs: {id: overs a match in ODIs}, for the plan of a Test side."""
+    rating from his cricinfo id (facts); work: {id: [work, matches]}, what men without a rating have bowled in all cricket (newcomers.json)."""
     base = expected_lineup(team, date, fmt.key)
     if ann:
-        order, names, roles, new = [], {}, {}, set()
+        order, names, roles, sheet = [], {}, {}, {}
         for k, p in enumerate(ann):
             pid = ids.get(p["cricinfo"])
             if pid is None or (rated and pid not in rated["bat"] and pid not in rated["bowl"]):   # a man we know may have no rating
@@ -492,24 +487,16 @@ def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=
                 x = ask(p["cricinfo"]) if ask else {}
                 group = x.get("group") or (players or {}).get(pid, {}).get("bowl_group") or "pace"
                 pos = p["pos"].lower()
-                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": group + ("_front" if "bowl" in pos else "_reg" if "allround" in pos else "_part")}
+                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": workload.new_role(k + 1, group == "spin")}
                 roles[pid].update({a: x[a] for a in ("hand", "sub") if x.get(a) and (a == "hand" or fmt.sub_unrated and x[a] in REAL_SUBS)})
-                new.add(pid)
-            elif rated and pid not in rated["bowl"]:   # rated batter only: bowls (if at all) as a part-timer of his group
-                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": f"{(players or {}).get(pid, {}).get('bowl_group') or 'pace'}_part"}
+                sheet[pid] = next((v for w, v in SHEET_PLACE.items() if w in pos), 1)
+            elif rated and pid not in rated["bowl"]:   # rated batter only
+                roles[pid] = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": workload.new_role(k + 1, (players or {}).get(pid, {}).get("bowl_group") == "spin")}
             if pid in roles and known_sub(fmt, players, pid):
                 roles[pid]["sub"] = known_sub(fmt, players, pid)
             names[pid] = p["name"]
             order.append(pid)
-        new_bowls = {p: not roles[p]["bowl"].endswith("_part") for p in new}
-        plan = plan_from_usage(fmt, team, order, spin_test(players, roles), odi_overs, new_bowls)
-        have = {p["id"] for p in plan}
-        extra = [p for p in order if new_bowls.get(p) and p not in have] if fmt.key == "odi" else []
-        if fmt.key == "odi" and (extra or len(plan) < 5):   # again, with a usual 8 overs for each unrated bowler
-            use = {s["id"]: s["usage"] for s in team["squad"] if s.get("usage")}
-            q = {p: use[p] for p in order if p in use and sum(use[p]) >= 0.3}
-            q.update({p: NEW_OVERS for p in extra})
-            plan = odi_plan(fmt, q) if q else []
+        plan = plan_of(fmt, usual_bowling(fmt, team, order, players, work, sheet, spin_test(players, roles)))
         if len(plan) >= (5 if fmt.key == "odi" else 3):
             return {"order": order, "plan": plan, "roles": roles, "names": names, "source": "announced XI",
                     "method": "announced XI"}
@@ -522,14 +509,6 @@ def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=
 
 
 # %% build
-
-
-def one_day_overs():
-    """{id: overs a match for his ODI side}, from the ODI export's squads: what a man without a Test might bowl in one."""
-    p = FORMATS["odi"].export / "teams.json"
-    if not p.exists():
-        return {}
-    return {s["id"]: sum(s["usage"]) for t in json.loads(p.read_text())["teams"] for s in t["squad"] if s.get("usage")}
 
 
 def mix_variants(r, proj, res):
@@ -556,7 +535,6 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
     fetch = fetch or announced
     tj = json.loads((ex / "teams.json").read_text())
     teams = {t["name"]: t for t in tj["teams"]}
-    odi_overs = one_day_overs() if key == "test" else {}
     venues = json.loads((ex / "venues.json").read_text())["venues"]
     ids = json.loads((ex / "ids.json").read_text())["cricinfo"]
     sp = json.loads((ex / "sim_params.json").read_text())
@@ -596,7 +574,7 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
         ann = fetch(fx) if near else {}
         sq = ann.get("squad", {}) if squads else {}
         xi = ann.get("xi", {}) if soon else {}
-        r["lineups"] = {s: lineup(fmt, teams[t], fx["date"], xi.get(t), ids, sq.get(t), players, rated, ask, odi_overs) for s, t in (("A", a), ("B", b))}
+        r["lineups"] = {s: lineup(fmt, teams[t], fx["date"], xi.get(t), ids, sq.get(t), players, rated, ask, new.get("work")) for s, t in (("A", a), ("B", b))}
         if tj.get("spin_factors"):   # Tests: how much spin sides bowl in this part of the world
             for s, t in (("A", a), ("B", b)):
                 for lu in (r["lineups"][s], *(x["lineup"] for x in r["lineups"][s].get("alternates", []))):

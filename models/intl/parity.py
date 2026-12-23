@@ -86,7 +86,7 @@ def frame(key, jobs, results, sp, M, overs):
     b = pd.concat(rows, ignore_index=True)
     b["cls"] = np.asarray(CLASSES)[b["c"]]
     b["legal"] = ~b["cls"].isin(["wide", "noball"])
-    out = b["cls"].isin(["wicket", "runout"]).astype(int)
+    out = pd.Series(np.concatenate([np.asarray(r["diag"]["balls"], float)[:, 9 + len(CLASSES)] for r in results]) > 0, b.index).astype(int)     # off a wide too
     before = lambda v, by: v.groupby([b[c] for c in by]).cumsum() - v
     side = ["match_id", "inn"]
     b["wkts_before"], b["score_before"] = before(out, side), before(b["runs_total"], side)

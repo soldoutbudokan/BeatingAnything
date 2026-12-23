@@ -12,9 +12,9 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl import prep, records
-from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
-                                NEED4_EDGES, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
+from models.intl import prep, records, workload
+from models.intl.config import (AGE_LABELS, BOWLER_WICKETS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
+                                NEED4_EDGES, OTHER_WICKETS, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
                                 RRR_LABELS, SCORE1_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.intl.fit import (LOW_ORDER, MARKS, RW_BLOCKS, SINCE_EDGES, SINCE_END, SPELL_GAP, XF_LEVELS, build_design, known_at, load,
                              own_edge, pair_group, pair_rows, step_defs)
@@ -169,7 +169,8 @@ def last_played(key):
 
 def current_covariates(f, fmt, styles, proj_date, known=None):
     """Each player's prior covariates today: role over his last ten innings / matches, experience bucket,
-    latest team, age at the projection date, the other format's record."""
+    latest team, age at the projection date, the other format's record. f: every delivery, those of shortened matches too, as
+    prep.build counts them."""
     first = f.drop_duplicates(["match_id", "inn", "batter"])
     pos = first.groupby("batter")["bat_pos"].apply(lambda s: s.tail(ROLE_INNINGS).mean())
     cb = pd.DataFrame({"pos": pos})
@@ -261,9 +262,10 @@ def debutants(fmt, f, side, since=None):
 
 
 def newcomers(M, f, styles, proj_date, rated):
-    """{"men": {id: {"bat": [...], "bowl": [...]}}, "cricinfo": {cricinfo id: id}}: the age and record terms of every man seen lately in
-    any cricket who has no rating in the format. The simulator puts them in place of the average newcomer's inside the priors
-    (sim_params.newcomer). A man whose birth date nobody gives keeps the average newcomer's age."""
+    """{"men": {id: {"bat": [...], "bowl": [...]}}, "work": {id: [work, matches]}, "cricinfo": {cricinfo id: id}}: the age and record
+    terms of every man seen lately in any cricket who has no rating in the format, and how much he has bowled (models/intl/workload.py). The
+    simulator puts the terms in place of the average newcomer's inside the priors (sim_params.newcomer). A man whose birth date nobody
+    gives keeps the average newcomer's age."""
     known, na = Outside(M.fmt, styles, proj_date, M.m.get("known")), len(AGE_LABELS)
     ids = [p for p in known.men() if p not in rated]
     facts = prep.known_facts(pd.Index(ids).difference(styles.index))
@@ -281,7 +283,9 @@ def newcomers(M, f, styles, proj_date, rated):
         out.append(t)
     people = pd.read_csv(PEOPLE, usecols=["identifier", "key_cricinfo"], dtype=str).dropna()
     people = people[people["identifier"].isin(ids)]
+    work = {p: workload.on_record().work(p, proj_date, M.fmt.key) for p in ids}
     return {"men": {p: {"bat": r3(a), "bowl": r3(b)} for p, a, b in zip(ids, *out)},
+            "work": {p: [round(s, 2), n] for p, (s, n) in work.items() if n},
             "cricinfo": dict(zip(people["key_cricinfo"], people["identifier"]))}
 
 
@@ -289,7 +293,8 @@ def folded_players(M, f, styles, proj_date, debut_prior=False):
     """Projection logit vectors per batter / bowler: individual deviation (decayed after long inactivity) plus the
     prior mean at today's covariates. Splits are decayed the same way."""
     fmt = M.fmt
-    cb, cw = current_covariates(f, fmt, styles, proj_date, M.m.get("known"))
+    cb, cw = current_covariates(pd.read_parquet(fmt.proc / "frame.parquet", columns=["match_id", "inn", "batter", "bat_pos", "cls", "bat_team", "legal", "bowler", "bowl_team"]),
+                                fmt, styles, proj_date, M.m.get("known"))
     lp = last_played(fmt.key)
     ref = pd.Timestamp(M.m["ref_date"])
     na = len(AGE_LABELS)
@@ -473,7 +478,29 @@ class Ref:
 # %% metrics from class probabilities
 
 
+NEW_MAN_FACES = pd.Timestamp("2022-10-01")      # the law since then: after a catch the new man faces, whether the batters had crossed or not
+
+
+def strike_shares(f, date):
+    """The chance that the man who comes in, not the one who stayed, faces the next ball of the over: after a bowler's wicket (matches before
+    `date`; certain under the law of October 2022), and after a run-out by the runs completed (none, one, more) and who was out ([striker,
+    partner]), pulled towards evens by ten run-outs."""
+    d = f[["match_id", "inn", "over", "batter", "non_striker", "player_out", "wicket_kind", "runs_total", "wides", "noballs"]]
+    kind, n = d["wicket_kind"].astype(str), d.shift(-1)
+    here = (d["match_id"] == n["match_id"]) & (d["inn"] == n["inn"]) & (d["over"] == n["over"])
+    ours, theirs = (here & kind.isin(s) for s in (BOWLER_WICKETS, OTHER_WICKETS))
+    first = d["player_out"].astype(str) == d["batter"].astype(str)
+    new = n["batter"].astype(str) != np.where(first, d["non_striker"].astype(str), d["batter"].astype(str))
+    ran = (d["runs_total"] - (d["wides"] > 0) - (d["noballs"] > 0)).clip(0, 2)
+    cell = lambda r, who: new[theirs & (ran == r) & (first == who)]
+    law = pd.Timestamp(date) >= NEW_MAN_FACES or not ours.any()
+    return {"wicket": 1.0 if law else round(float(new[ours].mean()), 4),
+            "runout": [[round((float(c.sum()) + 5) / (len(c) + 10), 4) for c in (cell(r, True), cell(r, False))] for r in range(3)]}
+
+
 def extras_dists(f, since):
+    """(what a wide, a no-ball, byes and a run out bring in matches since `since`, for the simulator; the means of each). lost: the share of all
+    wides and no-balls in f that also took a wicket, [stumped, run out]: one wide in 350 in ODIs."""
     r = f[f["date"] >= since]
     cls = r["cls"].astype(str)
 
@@ -488,7 +515,9 @@ def extras_dists(f, since):
     ro = r[cls == "runout"]
     ror = dist(ro["runs_bat"].clip(upper=3), [0, 1, 2, 3], 0)
     q = float((ro["player_out"] == ro["batter"]).mean())
-    ex = {"wide_runs": wide, "nb_bat": nb, "bye_runs": bye, "runout_runs": ror, "runout_striker": q}
+    kind = {c: f.loc[f["cls"].astype(str) == c, "wicket_kind"].astype(str) for c in ("wide", "noball")}
+    lost = {c: [round(float(k.isin(s).mean()), 6) if len(k) else 0.0 for s in (BOWLER_WICKETS, OTHER_WICKETS)] for c, k in kind.items()}
+    ex = {"wide_runs": wide, "nb_bat": nb, "bye_runs": bye, "runout_runs": ror, "runout_striker": q, "lost": lost}
     mean = lambda d: float(np.dot(d["v"], d["p"]) / np.sum(d["p"]))
     return ex, {"wide_mean": mean(wide), "nb_bat_mean": mean(nb), "ro_runs_mean": mean(ror), "runout_striker": q,
                 "bye_mean": mean(bye)}
@@ -860,7 +889,10 @@ def swing_vectors(M, least=1e-4):
     C_ = {k: np.asarray(M.m["priors"]["ridge_" + b], float) if b in M.m["swings"] else np.zeros((K - 1, K - 1)) for k, b in SWINGS.items()
           if k not in ("late", *PASSING) or b in M.m["swings"]}
     for k, c in (M.m.get("doubt") or {}).items():
-        C_[k] = C_[k] + np.asarray(c, float)
+        if M.fmt.key == "test" and k in ("bat", "bowl"):
+            C_[k + "_doubt"] = np.asarray(c, float)       # the same in both his innings, so drawn once a match
+        else:
+            C_[k] = C_[k] + np.asarray(c, float)
     if M.fmt.key == "odi":
         C_["inn"], C_["side"] = C_["inn"] + C_["side"], np.zeros((K - 1, K - 1))
     out = {}
@@ -1094,7 +1126,7 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
         "batter_priors": {r: r3(v) for r, v in pri_b.items()}, "bowler_priors": {r: r3(v) for r, v in pri_w.items()},
         "team_prior": {t: {"bat": r3(M.blk("bat_team")[i] + tb_[t]), "bowl": r3(M.blk("bowl_team")[i] + tw_[t])}
                        for t, i in M.pos["teams"].items()},
-        "extras": ex,
+        "extras": {**ex, "strike": strike_shares(f, proj_date)},
         "shock": {"dir_r": r3(shock["dir_r"], 4), "dir_w": r3(shock["dir_w"], 4), "L_match": r3(shock["L_match"], 4),
                   "L_inn": r3(shock["L_inn"], 4)},
         "conditions": build_conditions(M, venues, shock),

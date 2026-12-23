@@ -104,6 +104,8 @@
       P.ex[k] = { v: d.v, cp: cp };
     });
     P.qRoStriker = raw.extras.runout_striker;
+    P.lost = raw.extras.lost ? { 0: raw.extras.lost.wide, 1: raw.extras.lost.noball } : null;   // optional: [stumped, run out] off a wide, off a no-ball
+    P.strike = raw.extras.strike || null;    // optional: the chance that the new man faces the next ball, since the batters may have crossed
     var sh = raw.shock || {};
     P.dirR = sh.dir_r || ZERO; P.dirW = sh.dir_w || ZERO;
     P.Lm = sh.L_match || [[0, 0], [0, 0]]; P.Li = sh.L_inn || [[0, 0], [0, 0]];
@@ -113,7 +115,7 @@
     P.sw = null;
     if (raw.swings) {
       P.sw = {};
-      ['match', 'side', 'inn', 'bat', 'bowl'].concat(['late', 'stage', 'late_stage', 'short', 'spell'].filter(function (k) { return raw.swings[k]; })).forEach(function (k) {
+      ['match', 'side', 'inn', 'bat', 'bowl'].concat(['late', 'stage', 'late_stage', 'short', 'spell', 'bat_doubt', 'bowl_doubt'].filter(function (k) { return raw.swings[k]; })).forEach(function (k) {
         var a = raw.swings[k] || [];
         P.sw[k] = { n: a.length, v: Float64Array.from([].concat.apply([], a)) };
       });
@@ -499,7 +501,9 @@
     var dB = x.days ? x.days.bat : null, dW = x.days ? x.days.bowl : null;   // every man's own day, drawn when he comes in or on
     var stage = dB && (inn0 > 1 && P.sw.late_stage || P.sw.stage), dS = stage ? x.days.stage : null;   // these last some overs only
     var dH = dB && P.sw.short ? x.days.short : null, dP = dB && P.sw.spell ? x.days.spell : null;
-    if (dB) { for (k = 0; k < Math.min(nb, 2); k++) swing(rng, P.sw.bat, dB, k * NC); x.days.on.fill(0); x.days.at.fill(-99); }
+    var dD = dB && x.doubt;      // what the fit does not know of each man, the same in both innings: his swing comes on top
+    if (dD) { dB.set(dD.bat); dW.set(dD.bowl); }
+    if (dB) { for (k = 0; k < Math.min(nb, 2); k++) swing(rng, P.sw.bat, dB, k * NC, dD); x.days.on.fill(0); x.days.at.fill(-99); }
     var score = 0, wk = 0, legal = 0, stk = 0, nst = 1, nxt = 2, free = false, done = '';
     var since = -1, nSince = P.since ? P.raw.since_edges.length : 0;   // deliveries since a wicket last fell, -1 up to the first
     var fow1 = -1, fours = 0, sixes = 0, extras = 0, pp = 0;
@@ -545,7 +549,7 @@
       var spin = S.spin[j], ovb = bl(P.overEdges, o);
       for (c = 0; c < NC; c++) ovAdd[c] = x.shock[c] + x.innAdd[c];
       if (dW) {
-        if (!x.days.on[j]) { x.days.on[j] = 1; swing(rng, P.sw.bowl, dW, j * NC); }
+        if (!x.days.on[j]) { x.days.on[j] = 1; swing(rng, P.sw.bowl, dW, j * NC, dD); }
         for (c = 0; c < NC; c++) ovAdd[c] += dW[j * NC + c];
         if (dS) { if (o % P.raw.stage_overs === 0) swing(rng, stage, dS, 0); for (c = 0; c < NC; c++) ovAdd[c] += dS[c]; }
         if (dH) { if (o % P.raw.short_overs === 0) swing(rng, P.sw.short, dH, 0); for (c = 0; c < NC; c++) ovAdd[c] += dH[c]; }
@@ -625,9 +629,10 @@
         for (c = 0; c < NC; c++) { pr[c] = Math.exp(lg[c] - mx); tot2 += pr[c]; }
         var u = rng() * tot2, cls = NC - 1, acc = 0;
         for (c = 0; c < NC; c++) { acc += pr[c]; if (u < acc) { cls = c; break; } }
-        var runs = 0, batr = BAT_RUNS[cls], ran = batr, conc = 0, isl = cls > NOBALL;
+        var runs = 0, batr = BAT_RUNS[cls], ran = batr, conc = 0, isl = cls > NOBALL, gone = cls === WICKET ? 1 : (cls === RUNOUT ? 2 : 0);
+        if (P.lost && !isl) { var lq = rng(), lp = P.lost[cls]; gone = lq < lp[0] ? (free && !isTest ? 0 : 1) : (lq < lp[0] + lp[1] ? 2 : 0); }   // no stumping off a free hit
         var batScoring = cls >= R0 || cls === NOBALL || cls === RUNOUT;
-        if (cls === WIDE) { var wr = draw(exW, rng()); runs = wr; conc = wr; ran = wr === 5 ? 0 : wr - 1; }
+        if (cls === WIDE) { var wr = draw(exW, rng()); if (gone === 1) wr = 1; runs = wr; conc = wr; ran = wr === 5 ? 0 : wr - 1; }
         else if (cls === NOBALL) { var nbr = draw(exN, rng()); batr = nbr; ran = (nbr === 4 || nbr === 6) ? 0 : nbr; runs = 1 + nbr; conc = 1 + nbr; }
         else if (cls === BYES) { var byr = draw(exB, rng()); runs = byr; ran = byr === 4 ? 0 : byr; }
         else if (cls === RUNOUT) { var ror = draw(exR, rng()); batr = ror; ran = ror; }
@@ -639,25 +644,28 @@
         }
         if (isl) { I.bBalls[j]++; legal++; lio++; if (isTest) M.balls++; }
         I.bRuns[j] += conc;
-        if (cls === WICKET) I.bWk[j]++;
+        if (gone === 1) I.bWk[j]++;
         if (cls <= BYES) extras += (cls === NOBALL ? 1 : runs);
         score += runs;
         free = cls === NOBALL ? true : (isl ? false : free);
         if (since >= 0) since++;
-        if (x.log) x.log.push([x.inn, o, stk, nst, j, legal - (isl ? 1 : 0), cls, batr, runs].concat(Array.prototype.map.call(pr, function (v) { return v / tot2; })));   // diagnostics only
+        if (x.log) x.log.push([x.inn, o, stk, nst, j, legal - (isl ? 1 : 0), cls, batr, runs].concat(Array.prototype.map.call(pr, function (v) { return v / tot2; }), [gone]));   // diagnostics only
         var faced = stk;
         if (ran % 2 === 1) { var t0 = stk; stk = nst; nst = t0; }
-        if (cls === WICKET || cls === RUNOUT) {
+        if (gone) {
           var victim = faced;
-          if (cls === RUNOUT && rng() >= P.qRoStriker) victim = (stk === faced) ? nst : stk;
+          if (gone === 2 && rng() >= P.qRoStriker) victim = (stk === faced) ? nst : stk;
           I.out[victim] = 1; since = 0;
           if (fow1 < 0) fow1 = score;
           if (I.fowB) { I.fowB[wk] = legal; I.fowR[wk] = score; }   // diagnostics only
           wk++;
           if (nxt < nb) {
-            if (stk === victim) stk = nxt; else nst = nxt;
+            if (P.strike) {
+              var stay = stk === victim ? nst : stk, faces = gone === 1 ? P.strike.wicket : P.strike.runout[Math.min(ran, 2)][victim === faced ? 0 : 1];
+              if (faces >= 1 || rng() < faces) { stk = nxt; nst = stay; } else { stk = stay; nst = nxt; }
+            } else if (stk === victim) stk = nxt; else nst = nxt;
             I.batted[nxt] = 1;
-            if (dB) swing(rng, P.sw.bat, dB, nxt * NC);
+            if (dB) swing(rng, P.sw.bat, dB, nxt * NC, dD);
           }
           nxt++;
           if (wk >= nb - 1) done = 'allout';
@@ -781,6 +789,7 @@
     var W = P.sw, sM = null, sS = null, days = null;    // swings of the match, of either side's batting, and of the men
     var overs = P.captain ? newOvers(nwMax) : null;
     if (W) { sM = new Float64Array(NC); sS = { A: new Float64Array(NC), B: new Float64Array(NC) }; days = newDays(nwMax); }
+    var men = W && W.bat_doubt ? { A: newDays(nwMax), B: newDays(nwMax) } : null;     // by the side that bats
     for (var s = 0; s < n; s++) {
       var first = opts.batFirst === 'A' || opts.batFirst === 'B' ? opts.batFirst : (s < n / 2 ? 'A' : 'B');
       var second = first === 'A' ? 'B' : 'A';
@@ -790,6 +799,10 @@
         zs = { A: [Ls[0][0] * t1, Ls[1][0] * t1 + Ls[1][1] * t2], B: [Ls[0][0] * t3, Ls[1][0] * t3 + Ls[1][1] * t4] };
       }
       if (W) { swing(rng, W.match, sM, 0); swing(rng, W.side, sS.A, 0); swing(rng, W.side, sS.B, 0); }
+      if (men) for (var bs in men) {
+        for (var h = 0; h < NBAT; h++) swing(rng, W.bat_doubt, men[bs].bat, h * NC);
+        for (h = 0; h < C.sides[bs].nw; h++) swing(rng, W.bowl_doubt, men[bs].bowl, h * NC);
+      }
       var M = { balls: 0, avail: 0 };
       if (isTest) {
         M.avail = opts.overs != null ? +opts.overs : C.avail[Math.min(C.avail.length - 1, Math.floor(rng() * C.avail.length))] + (+opts.oversAdj || 0);
@@ -825,7 +838,7 @@
         var b0 = M.balls;
         var late = k > late0 ? C.V.late : null, ci = C.cond.inn[k - 1];
         for (c = 0; c < NC; c++) innAdd[c] = (late ? late[c] : 0) + ci[c];
-        playInnings(P, S, rng, I, { inn: k, target: target, shock: shock, innAdd: innAdd, lead0: agg[batting] - agg[fielding], M: M, days: days, overs: overs, log: dg && dg.balls });
+        playInnings(P, S, rng, I, { inn: k, target: target, shock: shock, innAdd: innAdd, lead0: agg[batting] - agg[fielding], M: M, days: days, doubt: men && men[batting], overs: overs, log: dg && dg.balls });
         if (dg) { dg.fowB.push(Array.prototype.slice.call(I.fowB, 0, I.wk)); dg.fowR.push(Array.prototype.slice.call(I.fowR, 0, I.wk)); }
         if (dg) dg.inn.push([k, batting === 'A' ? 1 : 0, I.score, I.wk, I.legal, ['allout', 'declared', 'target', 'time', 'overs'].indexOf(I.end),
                              target === null ? -1 : target, agg[batting] - agg[fielding], b0]);

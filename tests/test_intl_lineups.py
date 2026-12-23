@@ -52,15 +52,15 @@ class Backtest(unittest.TestCase):
 
     def test_the_old_rule_reaches_back_to_the_region(self):
         p, d = self.past(), pd.Timestamp("2021-08-01")
-        self.assertEqual(lineups.pick("region", p, "asia", d, d, "odi")[1], ["2"])
-        self.assertEqual(lineups.pick("region", p, "other", d, d, "odi")[1], ["4"])
+        self.assertEqual(lineups.pick("region", p, "asia", d, d, "odi"), list(p["xi"][1]))
+        self.assertEqual(lineups.pick("region", p, "other", d, d, "odi"), A)
         late = pd.Timestamp("2023-02-01")                                   # the regional XI is over two years old
-        self.assertEqual(lineups.pick("region", p, "asia", late, late, "odi")[1], ["4"])
+        self.assertEqual(lineups.pick("region", p, "asia", late, late, "odi"), A)
 
     def test_the_new_rule(self):
         p = self.past()
-        self.assertEqual(lineups.pick("expected", p, "asia", pd.Timestamp("2021-06-10"), None, "odi")[1], ["4"])
-        self.assertEqual(set(lineups.pick("expected", p, "asia", pd.Timestamp("2021-08-01"), None, "odi")[0]), set(A))
+        self.assertEqual(lineups.pick("expected", p, "asia", pd.Timestamp("2021-06-10"), None, "odi"), A)
+        self.assertEqual(set(lineups.pick("expected", p, "asia", pd.Timestamp("2021-08-01"), None, "odi")), set(A))
 
     def test_sheets_and_names(self):
         ps = lambda xi: json.dumps({"India": xi, "England": [f"e{i}" for i in range(11)]})

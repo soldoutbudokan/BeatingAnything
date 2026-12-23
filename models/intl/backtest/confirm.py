@@ -6,7 +6,13 @@
     python -m models.intl.backtest.confirm context odi      what else was declared to be read, and decides nothing: totals, draws, weights beside
                                                             Elo, kinds of match, the ODIs with a price
 
-The old model's fits are the lab's "base" on the data the new one reads, so both price the same deliveries. Written to
+The old model's fits are the lab's "base" on the data the new one reads, so both price the same deliveries. Its matches are simulated again
+with the batting orders, bowling plans and new men's roles the new one gets, all from earlier matches by one rule (plans.RULE):
+
+    python -m models.intl.backtest sim adopted <the sixteen folds> --name same --params lofo16      Tests
+    python -m models.intl.backtest.odi sim <the sixteen folds> --name same                          ODIs
+
+Written to
 data/backtest/<format>/: sized_balls.csv and sized_matches.csv (one row a match), sized_misses.csv (runs and wickets said and made, by
 kind of delivery) and sized.json (the declared results, and the context).
 """
@@ -19,10 +25,12 @@ import numpy as np
 import pandas as pd
 
 from models.intl import config
-from models.intl.backtest import folds, lab, odi, report, scoring
+from models.intl.backtest import folds, lab, odi, report, scoring, simulate
 from models.intl.config import FORMATS, FULL_MEMBERS
+from models.intl.plans import RULE
 
 NEW = {"test": "sized", "odi": "odi_sized"}
+OLD = {"test": ("adopted", "same"), "odi": (odi.VARIANT, "same")}      # the old model's matches: (variant, simulation)
 KIN = {"test": "size4", "odi": "osize3"}      # the lab's variant with the same terms: whose view of the held-out men is used
 OUT = config.ROOT / "data" / "backtest"
 ORDER = sorted(folds.CUTS, key=folds.CUTS.get)
@@ -95,17 +103,28 @@ def balls(key, fl=ORDER):
 
 
 # %% matches
+def same_footing(key, fl):
+    """Refuse to compare runs that got their line-ups by different rules, or in which a match is priced by one model only."""
+    load = (lambda v, s: simulate.load_sims(v, s, fl)) if key == "test" else (lambda v, s: odi.load_sims(fl, v, s))
+    new, old = load(NEW[key], "base"), load(*OLD[key])
+    rules = {tuple(r) for d in (new, old) for r in d.reindex(columns=["plans", "rule"]).drop_duplicates().itertuples(index=False)}
+    if len(rules) != 1 or set(rules) != {("before", RULE)}:
+        raise RuntimeError(f"the two models got their orders and plans by {sorted(map(str, rules))}, not all by {RULE} from earlier matches")
+    if set(new["match_id"]) != set(old["match_id"]):
+        raise RuntimeError(f"{len(set(new['match_id']) ^ set(old['match_id']))} matches are priced by one of the two models only")
+
+
 def matches(key, fl=ORDER):
     """Two-way log loss, new minus old, of the simulator alone and as published (half Elo on the log-odds: every Test, and ODIs with an associate)."""
+    same_footing(key, fl)
     if key == "test":
-        d = report.frame([f"{NEW[key]}:base", "adopted:pre16"], fl)
+        new, old = f"{NEW[key]}:base", ":".join(OLD[key])
+        d = report.frame([new, old], fl)
         d = d[d["res"].isin(["A", "B"])]
-        d = d.assign(y=(d["res"] == "A").astype(float), new=scoring.two_way(d[f"{NEW[key]}:base_A"], d[f"{NEW[key]}:base_B"]),
-                     old=scoring.two_way(d["adopted:pre16_A"], d["adopted:pre16_B"]))
+        d = d.assign(y=(d["res"] == "A").astype(float), new=scoring.two_way(d[f"{new}_A"], d[f"{new}_B"]), old=scoring.two_way(d[f"{old}_A"], d[f"{old}_B"]))
         half = np.ones(len(d), bool)
     else:
-        d = odi.frame(fl, NEW[key], "base", also=[("old", odi.VARIANT, "proj")])
-        d = d.dropna(subset=["f_pre_old"]).rename(columns={"f_pre": "new", "f_pre_old": "old"})
+        d = odi.frame(fl, NEW[key], "base", also=[("old", *OLD[key])]).rename(columns={"f_pre": "new", "f_pre_old": "old"})
         half = ~(d["A"].isin(FULL_MEMBERS) & d["B"].isin(FULL_MEMBERS)).to_numpy()
     y, r = d["y"].to_numpy(), {"matches": len(d)}
     for tag in ("old", "new"):
@@ -133,7 +152,7 @@ def beside(cols, y, fold):
 
 
 def context_test(fl=ORDER):
-    new, old = f"{NEW['test']}:base", "adopted:pre16"
+    new, old = f"{NEW['test']}:base", ":".join(OLD["test"])
     d = report.frame([new, old], fl)
     res, r = d["res"].to_numpy(), {"matches": len(d)}
     k = np.isin(res, ["A", "B"])
@@ -152,8 +171,8 @@ def context_test(fl=ORDER):
 
 
 def context_odi(fl=ORDER):
-    d = odi.frame(fl, NEW["odi"], "base", prices=pd.read_csv(odi.PRICES, dtype={"match_id": str}), also=[("old", odi.VARIANT, "proj")])
-    d = d.dropna(subset=["f_pre_old"]).reset_index(drop=True).rename(columns={"f_pre": "f_pre_new"})
+    d = odi.frame(fl, NEW["odi"], "base", prices=pd.read_csv(odi.PRICES, dtype={"match_id": str}), also=[("old", *OLD["odi"])])
+    d = d.rename(columns={"f_pre": "f_pre_new"})
     y, full = d["y"].to_numpy(), d["A"].isin(FULL_MEMBERS).astype(int) + d["B"].isin(FULL_MEMBERS).astype(int)
     loss = {t: odi.ll_each(d[f"f_pre_{t}"], y) for t in ("new", "old")}
     loss["elo"] = odi.ll_each(d["elo_cut_A"], y)
@@ -163,7 +182,7 @@ def context_odi(fl=ORDER):
         r["kinds"].append({"matches of": name, "n": int(q.sum()), **{t: float(v[q].mean()) for t, v in loss.items()},
                            "new_minus_old": {k: v for k, v in scoring.paired_bootstrap(loss["new"][q], loss["old"][q]).items() if k != "p_a_better"}})
     dec = y != 0.5
-    for tag, v, nm in (("new", NEW["odi"], "base"), ("old", odi.VARIANT, "proj")):
+    for tag, v, nm in (("new", NEW["odi"], "base"), ("old", *OLD["odi"])):
         sims = odi.load_sims(fl, v, nm)
         sims = sims[sims["match_id"].isin(set(d["match_id"]))]
         both = sims["A"].isin(FULL_MEMBERS) & sims["B"].isin(FULL_MEMBERS)

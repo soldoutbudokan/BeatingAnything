@@ -136,8 +136,8 @@ async function match(panel, sheet) {
       if (had && pn && pn.bowl && pn.bowl.role && !/part/.test(pn.bowl.role)) had.id = n;
       else {
         plan = plan.filter(x => x.id !== o);
-        const use = (sqn && sqn.usage) || (t.others || {})[n], f = CK.groundFactor(n, { country: s.country, home: s.home === (k === 'a' ? 'A' : 'B') });
-        if (use && use.some(v => v > 0) && !plan.some(x => x.id === n)) { const r = { id: n }; CK.PH.forEach((q, i) => { r[q] = isTest ? +(100 * use[i] * f[i]).toFixed(1) : SP.captain ? +use[i].toFixed(1) : Math.round(use[i]); }); if (CK.PH.some(q => r[q] > 0)) plan.push(r); }
+        const use = (sqn && sqn.usage) || (pn && pn.usage), f = CK.groundFactor(n, { country: s.country, home: s.home === (k === 'a' ? 'A' : 'B') });
+        if (use && (isTest ? Math.max(...use) >= 0.01 : use[0] + use[1] + use[2] >= 0.3) && !plan.some(x => x.id === n)) { const r = { id: n }; CK.PH.forEach((q, i) => { r[q] = isTest ? +(100 * use[i] * f[i]).toFixed(1) : SP.captain ? +use[i].toFixed(1) : Math.round(use[i]); }); if (CK.PH.some(q => r[q] > 0)) plan.push(r); }
       }
       put({ order, plan });
     } });
