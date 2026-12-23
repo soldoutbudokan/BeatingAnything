@@ -10,65 +10,98 @@ import pandas as pd
 
 from models.intl.config import FORMATS
 
-SINCE = "2010-01-01"
+SINCE = "2010-01-01"           # for the follow-on and the spells; declarations are few, so they are read off every Test there is
 MAX_SPELL = 25
+MEN = ("nineties", "hundred", "fell")          # a man at the crease near a hundred (or two), or just past it; a wicket in the over
+FACTS = {1: ("one", "score", "score400", "score550", "wickets", "overs", "left") + MEN,
+         2: ("one", "lead", "lead0", "wickets", "overs", "left") + MEN,
+         3: ("one", "lead", "lead200", "wickets", "left", "asked", "easy") + MEN}
 
 
+# %% declarations
 def over_states(f):
-    """State at the start of every over (= the end of the one before) of innings 1-3, plus each declared
-    innings' closing state, labelled 1."""
-    f = f[f["inn"] <= 3]
-    g = f.groupby(["match_id", "inn"], sort=False)
+    """State at the start of every over (= the end of the one before) of innings 1-3, and each innings' closing state, as two tables."""
+    f = f[f["inn"] <= 3].reset_index(drop=True)
     first = f[f["legal_before"] % 6 == 0].drop_duplicates(["match_id", "inn", "over"])
-    first = first[first["over"] >= 1]
-    s = pd.DataFrame({"match_id": first["match_id"].to_numpy(), "inn": first["inn"].to_numpy(),
-                      "score": first["score_before"].to_numpy(), "lead": first["lead_before"].to_numpy(),
-                      "wk": first["wkts_before"].to_numpy(), "ov": first["over"].to_numpy().astype(float),
-                      "rem": first["rem_ov"].to_numpy(), "y": 0})
-    last = g.tail(1)
-    e = pd.DataFrame({"match_id": last["match_id"].to_numpy(), "inn": last["inn"].to_numpy(),
-                      "score": (last["score_before"] + last["runs_total"]).to_numpy(),
-                      "lead": (last["lead_before"] + last["runs_total"]).to_numpy(),
-                      "wk": last["wkts_before"].to_numpy(), "ov": (last["over"] + 1).to_numpy().astype(float),
-                      "rem": (last["rem_ov"] - 1.0 / 6).clip(lower=0.5).to_numpy(), "y": 1})
-    return s, e
+    last = f.drop_duplicates(["match_id", "inn"], keep="last")
+    out = f["cls"].astype(str).isin(["wicket", "runout"]).to_numpy()
+    began = first.set_index(["match_id", "inn", "over"])["wkts_before"]        # wickets down as each over began
+
+    def partner(x):
+        """The runs the man at the other end had made by then."""
+        a = pd.DataFrame({"t": f.index, "man": f["batter"].astype(str), "key": f["match_id"].astype(str) + "|" + f["inn"].astype(str),
+                          "runs": f["brun_before"].to_numpy(float) + f["runs_bat"].to_numpy(float)})
+        q = pd.DataFrame({"t": x.index, "man": x["non_striker"].astype(str), "key": x["match_id"].astype(str) + "|" + x["inn"].astype(str)})
+        return pd.merge_asof(q, a, on="t", by=["key", "man"], allow_exact_matches=False)["runs"].fillna(0.0).to_numpy()
+
+    def table(x, end):
+        r, w = (x["runs_total"].to_numpy(), out[x.index].astype(int)) if end else (0, 0)
+        over = pd.MultiIndex.from_arrays([x["match_id"], x["inn"], x["over"] - (0 if end else 1)])        # the one just bowled
+        at = began.reindex(over).fillna(0).to_numpy()
+        return pd.DataFrame({"match_id": x["match_id"].to_numpy(), "inn": x["inn"].to_numpy(), "score": x["score_before"].to_numpy() + r,
+                             "lead": x["lead_before"].to_numpy() + r, "wk": x["wkts_before"].to_numpy() + w,
+                             "ov": x["over"].to_numpy() + (1.0 if end else 0.0),
+                             "rem": np.maximum(x["rem_ov"].to_numpy() - (1.0 / 6 if end else 0.0), 0.5),
+                             "r1": np.where(w == 1, 0.0, x["brun_before"].to_numpy(float) + (x["runs_bat"].to_numpy(float) if end else 0.0)),
+                             "r2": partner(x), "fell": (x["wkts_before"].to_numpy() + w > at).astype(float), "y": int(end)})
+    return table(first[first["over"] >= 1], False), table(last, True)
 
 
-def decl_features(inn, score, lead, wk, ov, rem):
-    """Feature vector of the declaration model (mirrored in sim.js: declFeatures)."""
-    if inn == 1:
-        return [1.0, score / 100.0, max(score - 400.0, 0.0) / 100.0, float(wk), ov / 50.0, rem / 90.0]
-    if inn == 2:
-        return [1.0, lead / 100.0, max(lead, 0.0) / 100.0, float(wk), ov / 50.0, rem / 90.0]
-    return [1.0, lead / 100.0, max(lead - 200.0, 0.0) / 100.0, float(wk), rem / 90.0, min(lead / max(rem, 1.0), 12.0)]
+def decl_facts(inn, score, lead, wk, ov, rem, r1, r2, fell):
+    """What the declaration model goes by, in the order of FACTS (mirrored in sim.js: declFacts). wk: wickets down; ov: overs of the innings;
+    rem: overs left in the match; r1, r2: runs of the two men in; fell: a wicket in the over just bowled. Numbers or arrays."""
+    near = lambda r: (r % 100 >= 85) & (r > 80)
+    past = lambda r: (r % 100 < 6) & (r >= 100)
+    rate = np.clip(lead / np.maximum(rem - 2, 1), 0, 12)          # what the other side would need an over; two overs go on the change
+    q = {"one": 1.0, "score": score / 100, "score400": np.maximum(score - 400, 0) / 100, "score550": np.maximum(score - 550, 0) / 100,
+         "lead": lead / 100, "lead0": np.maximum(lead, 0) / 100, "lead200": np.maximum(lead - 200, 0) / 100, "wickets": wk, "overs": ov / 50,
+         "left": rem / 90, "asked": np.clip(rate - 3, 0, 4), "easy": np.maximum(3 - rate, 0),
+         "nineties": near(r1) | near(r2), "hundred": past(r1) | past(r2), "fell": fell}
+    n = np.broadcast(score, lead, wk, ov, rem, r1, r2, fell).shape
+    return np.stack([np.broadcast_to(np.asarray(q[k], float), n) for k in FACTS[inn]], -1)
 
 
+def logistic_fit(X, y, C):
+    """Ridge logistic regression in standard units (the constant is free). Returns the coefficients on the facts as they are."""
+    from sklearn.linear_model import LogisticRegression
+    mu, sd = X.mean(0), X.std(0)
+    keep = sd > 1e-9
+    clf = LogisticRegression(C=C, max_iter=5000).fit((X[:, keep] - mu[keep]) / sd[keep], y)
+    b = np.zeros(X.shape[1])
+    b[keep] = clf.coef_[0] / sd[keep]
+    b[0] = clf.intercept_[0] - (b[keep] * mu[keep]).sum()
+    return b
+
+
+def declarations(f, declared, C=10.0):
+    """f: deliveries; declared: {(match, innings)} closed by the captain. The chance at the end of an over that he closes the innings: the weights
+    of FACTS by innings, and what they add up to. In the third innings only a side in front is asked."""
+    s, e = over_states(f)
+    d = pd.concat([s, e[[(a, b) in declared for a, b in zip(e["match_id"], e["inn"])]]], ignore_index=True)
+    d = d[(d["inn"] < 3) | (d["lead"] > 0)]
+    out, rate = {}, {}
+    for inn in (1, 2, 3):
+        q = d[d["inn"] == inn]
+        X, y = decl_facts(inn, *(q[c].to_numpy(float) for c in ("score", "lead", "wk", "ov", "rem", "r1", "r2", "fell"))), q["y"].to_numpy()
+        b = logistic_fit(X, y, C)
+        out[str(inn)] = {k: round(float(v), 4) for k, v in zip(FACTS[inn], b)}
+        rate[str(inn)] = {"innings": int(q["match_id"].nunique()), "declared": int(y.sum()), "expected": round(float((1 / (1 + np.exp(-X @ b))).sum()), 1)}
+    return out, rate
+
+
+# %% all of it
 def fit(key="test"):
     from sklearn.linear_model import LogisticRegression
     fmt = FORMATS[key]
     f = pd.read_parquet(fmt.proc / "frame.parquet",
-                        columns=["match_id", "date", "inn", "over", "legal_before", "score_before", "lead_before",
-                                 "wkts_before", "runs_total", "rem_ov", "bowler", "bowl_spin", "legal"])
+                        columns=["match_id", "date", "inn", "over", "legal_before", "score_before", "lead_before", "wkts_before", "runs_total",
+                                 "runs_bat", "brun_before", "batter", "non_striker", "cls", "rem_ov", "bowler", "bowl_spin", "legal"])
     m = pd.read_parquet(fmt.proc / "matches.parquet")
+    declared = {(r.match_id, x["inn"]) for r in m.itertuples() for x in json.loads(r.innings) if x.get("declared")}
+    out = {}
+    out["declare"], out["decl_rate"] = declarations(f, declared)
     f = f[f["date"] >= SINCE]
     m = m[m["date"] >= SINCE]
-    meta = {}
-    for r in m.itertuples():
-        for x in json.loads(r.innings):
-            meta[(r.match_id, x["inn"])] = x
-    s, e = over_states(f)
-    declared = np.array([meta.get((a, b), {}).get("declared", False) for a, b in zip(e["match_id"], e["inn"])])
-    e = e[declared]
-    d = pd.concat([s, e], ignore_index=True)
-    out = {"decl": {}, "decl_rate": {}}
-    for inn in (1, 2, 3):
-        di = d[d["inn"] == inn]
-        X = np.array([decl_features(inn, *r) for r in zip(di["score"], di["lead"], di["wk"], di["ov"], di["rem"])])
-        clf = LogisticRegression(C=10.0, fit_intercept=False, max_iter=2000).fit(X, di["y"])
-        out["decl"][str(inn)] = [round(float(c), 4) for c in clf.coef_[0]]
-        n_inn = di.drop_duplicates("match_id").shape[0]
-        out["decl_rate"][str(inn)] = {"innings": int(n_inn), "declared": int(di["y"].sum()),
-                                      "expected": round(float(clf.predict_proba(X)[:, 1].sum()), 1)}
     # ---- follow-on: sides 200+ ahead after both first innings
     rows = []
     for r in m.itertuples():

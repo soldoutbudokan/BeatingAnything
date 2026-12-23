@@ -149,10 +149,11 @@ TEST = Fmt(
 FORMATS = {"odi": ODI, "test": TEST}
 
 
-def sized(terms, priors):
+def sized(terms, priors, **more):
     """Settings of a fit whose priors are sized: the terms it has (their numbers are not read) and which static/priors_<name>.json
-    holds the covariance of each part (models/intl/priors.py)."""
-    return {**dict.fromkeys(terms, 1.0), "priors": priors}
+    holds the covariance of each part (models/intl/priors.py). more: what is not a penalty (stage_overs)."""
+    return {**dict.fromkeys(terms, 1.0), **more, "priors": priors}
+
 
 # ODI chase pressure: required run rate buckets (2nd innings)
 RRR_EDGES = [-1e9, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 10.0, 12.0, 15.0, 1e9]
@@ -160,6 +161,7 @@ RRR_LABELS = ["<3.5", "3.5-4.5", "4.5-5.5", "5.5-6.5", "6.5-7.5", "7.5-8.5", "8.
 # Test match situation buckets
 MO_EDGES = [0, 30, 60, 90, 135, 180, 225, 270, 315, 360]          # overs already bowled in the match (pitch wear)
 LEAD3_EDGES = [-1e9, -100, 0, 100, 200, 300, 400, 1e9]            # 3rd innings: batting side's lead
+SETUP_LEAD, SETUP_LEFT = [0, 100, 200, 300, 400], [60, 120, 200]   # 3rd innings: its lead by the overs left in the match
 SCORE1_EDGES = [-1e9, 250, 350, 450, 550, 1e9]                    # 1st innings: runs on the board
 LEAD2_EDGES = [-1e9, -200, -50, 50, 150, 1e9]                     # 2nd innings: batting side's lead
 NEED4_EDGES = [-1e9, 25, 75, 150, 250, 350, 450, 1e9]             # 4th innings: runs still needed

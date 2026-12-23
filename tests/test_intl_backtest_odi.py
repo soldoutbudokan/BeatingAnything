@@ -420,6 +420,8 @@ class NothingAfterTheCut(unittest.TestCase):
         m = pd.DataFrame([match(1, "2026-08-01", "India", "Kenya", "India", "India")])
         f = pd.DataFrame(balls(1, "2026-08-01", "India", "Kenya", 1, range(5)) + balls(1, "2026-08-01", "Kenya", "India", 2, range(4)))
         side = {"t1_mean": 250.0, "t1_sd": 50.0, "t1_q": [170, 215, 250, 285, 330]}
+        past = odi.simulate.Slots(pd.DataFrame({"match_id": 8, "date": pd.Timestamp("2026-05-01"), "inn": 1, "bat_team": "India",
+                                                "batter": [f"In{k}" for k in range(11)], "bat_pos": range(1, 12)}))      # the other way round
         seen = {}
 
         def run(params_path, jobs, cli, procs):
@@ -431,7 +433,8 @@ class NothingAfterTheCut(unittest.TestCase):
             Path(tmp, "sim_params.json").write_text(json.dumps(dict(params(), shock={"dir_r": [1.0]})))
             with mock.patch.object(folds, "fold_dir", return_value=Path(tmp)), mock.patch.object(odi, "held_out", return_value=(m, f, pd.DataFrame({"bowl_group": [], "bowl_subtype": [], "bat_hand": []}))), \
                     mock.patch.object(pd, "read_parquet", return_value=before), mock.patch.object(pd.DataFrame, "to_parquet"), \
-                    mock.patch.object(odi, "fold_usage", return_value=usage), mock.patch.object(odi.simulate, "run_jobs", side_effect=run):
+                    mock.patch.object(odi, "fold_usage", return_value=usage), mock.patch.object(odi.simulate, "run_jobs", side_effect=run), \
+                    mock.patch.object(odi.simulate, "slots", return_value=past):
                 rows = odi.simulate_fold("h2026b", plans=plans, shocks=shocks)
         return seen["jobs"], rows
 
@@ -485,6 +488,10 @@ class NothingAfterTheCut(unittest.TestCase):
         self.assertEqual({x["id"] for x in jobs["1"]["A"]["plan"]}, {f"In{k}" for k in range(4, 9)})   # In0-3 have no record
         self.assertEqual(rows["projected"].tolist(), [2])                     # Kenya's five, all new, get the default overs
         self.assertEqual({x["id"] for x in jobs["1"]["B"]["plan"]}, {f"Ke{k}" for k in range(5)})
+        own = self.simulate(self.usual("In7"))[0]["1"]                        # and the batting order from its earlier matches, if it has any
+        self.assertEqual(jobs["1"]["A"]["order"], [f"In{k}" for k in range(11)])
+        self.assertNotEqual(own["A"]["order"], jobs["1"]["A"]["order"])
+        self.assertEqual(jobs["1"]["B"]["order"], own["B"]["order"])
 
 
 @unittest.skipIf(odi is None, "model dependencies not installed")

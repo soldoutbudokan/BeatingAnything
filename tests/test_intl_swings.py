@@ -143,6 +143,29 @@ class Swings(unittest.TestCase):
         self.assertGreater(np.linalg.eigvalsh(I).min(), -1e-8)
         self.assertTrue((pinned > 0).all() and (pinned < D.n[:, None]).all())
 
+    def test_the_belief_does_not_hold_the_sizes_down(self):
+        """What a kind's outcomes are believed to do moves with its size, so the belief costs about as much at a quarter of the sizes as at four
+        times them, and never less than nothing. (Until 23 December 2026 it lacked a term, and the search took every larger size for worse.)"""
+        f, y = matches(np.random.default_rng(4), 30, 90, {"re_inn": spread(0.2)})
+        D = swings.Matches(np.tile(BASE, (len(f), 1)), y, f["match_id"].astype(str), f["inn"], units(f, "re_match", "re_inn"))
+        C, cost = {"re_match": spread(0.1, 0.2), "re_inn": spread(0.2)}, []
+        for q in (0.25, 1.0, 4.0):
+            nll, penalised, _ = swings.step(D, {b: q * c for b, c in C.items()})
+            cost.append(penalised - nll)
+        self.assertGreaterEqual(min(cost), 0.0)
+        self.assertLess(max(cost) - min(cost), 60.0)                           # over 600 without that term
+
+    def test_new_kinds_start_from_their_relations(self):
+        c = np.eye(10).tolist()
+        pri = {"ridge_re_inn": c, "ridge_re_bowl": c, "ridge_bat": c}
+        blocks = dict.fromkeys(("re_inn", "re_late", "re_stage", "re_bowl", "re_spell", "bat"))
+        q = {b: np.asarray(x)[0, 0] for b, x in swings.started(pri, blocks).items()}
+        self.assertEqual({b: round(x, 9) for b, x in q.items()}, {"ridge_re_inn": 0.3, "ridge_re_late": 0.3, "ridge_re_stage": 0.6, "ridge_re_bowl": 1.0,
+                                                                  "ridge_re_spell": 0.5, "ridge_bat": 1.0})
+        self.assertEqual(pri["ridge_re_inn"], c)                               # what was handed in stays as it was
+        full = swings.started(pri, blocks)
+        self.assertEqual(swings.started(full, blocks), full)                   # and sizes that are there are left alone
+
     def test_known_sizes_come_back(self):
         rng = np.random.default_rng(11)
         C = {"re_match": spread(.35, .20, .25), "re_inn": spread(.2, .3), "re_bat": spread(.45, .3)}

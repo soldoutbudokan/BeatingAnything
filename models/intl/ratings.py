@@ -15,9 +15,9 @@ import pandas as pd
 from models.intl import prep, records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
-                                RRR_LABELS, SCORE1_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
-from models.intl.fit import (LOW_ORDER, MARKS, SINCE_EDGES, SINCE_END, XF_LEVELS, build_design, known_at, load, own_edge, pair_group,
-                             pair_rows, step_defs)
+                                RRR_LABELS, SCORE1_EDGES, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
+from models.intl.fit import (LOW_ORDER, MARKS, RW_BLOCKS, SINCE_EDGES, SINCE_END, SPELL_GAP, XF_LEVELS, build_design, known_at, load,
+                             own_edge, pair_group, pair_rows, step_defs)
 from models.intl.subtypes import SUB_GROUPS, SUB_YEARS, add_sub_unrated, sub_shares  # noqa: F401  (re-exported)
 from models.intl.prep import ROLE_INNINGS, age_bucket, bat_role, xfmt_current
 
@@ -843,18 +843,20 @@ def shock_rows(M, f, holdout=False):
 
 
 # the simulator's draws -> the fit's swings
-SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "late": "re_late", "bat": "re_bat", "bowl": "re_bowl"}
+SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "late": "re_late", "stage": "re_stage", "late_stage": "re_lstage", "short": "re_short",
+          "bat": "re_bat", "bowl": "re_bowl", "spell": "re_spell"}
+PASSING = ("stage", "late_stage", "short", "spell")       # drawn again in the course of an innings
 
 
 def swing_vectors(M, least=1e-4):
     """{draw: [11-vectors]} for the simulator (sim_params.swings) from the covariances the fit had for its swings, plus what it does not
     know of a match, a side and a man (priors.doubt): each draw's principal axes times their standard deviations. None for a fit without
-    them. A side bats once in an ODI: its swing goes with the innings'. `late` is there only where the late innings have swings of their own:
-    without it the simulator draws `inn` for them too."""
+    them. A side bats once in an ODI: its swing goes with the innings'. `late` and the swings that pass are there only if the fit had them:
+    without `late` the simulator draws `inn` for the late innings too."""
     if M.m.get("given") is None or not M.m.get("swings"):
         return None
     C_ = {k: np.asarray(M.m["priors"]["ridge_" + b], float) if b in M.m["swings"] else np.zeros((K - 1, K - 1)) for k, b in SWINGS.items()
-          if k != "late" or b in M.m["swings"]}
+          if k not in ("late", *PASSING) or b in M.m["swings"]}
     for k, c in (M.m.get("doubt") or {}).items():
         C_[k] = C_[k] + np.asarray(c, float)
     if M.fmt.key == "odi":
@@ -1011,12 +1013,20 @@ def build_conditions(M, venues, shock):
 # %% sim params export
 
 
+def base_rates(M):
+    """(innings, block of overs, wickets down, 11) log-odds; the shape of an ODI innings as the latest year has it."""
+    ni, nb = M.fmt.n_inn, M.fmt.n_ovb
+    out = (M.blk("io")[:, None, :] + M.blk("cell").reshape(ni * nb, 10, K)).reshape(ni, nb, 10, K)
+    if "gs_ov" in M.blocks:
+        out = out + M.blk("gs_ov")[-RW_BLOCKS["gs_ov"]:][np.asarray(M.fmt.over_edges) // 5][None, :, None, :]
+    return out
+
+
 def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, styles, proj_date, swings=None):
     fmt = M.fmt
     key = fmt.key
     ni, nb = fmt.n_inn, fmt.n_ovb
-    io, cell, ipw = M.blk("io"), M.blk("cell"), M.blk("ipw")
-    base = (io[:, None, :] + cell.reshape(ni * nb, 10, K)).reshape(ni, nb, 10, K)
+    base, ipw = base_rates(M), M.blk("ipw")
     z = [0.0] * K
     sub_ph = M.blk("sub_ph")
     env = {}
@@ -1079,14 +1089,18 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
         params["shock"]["L_side"] = r3(shock["L_side"], 4)
     if swings:              # the fit's own, in place of the shocks on two axes
         params["swings"] = swings
+        params.update({**{f"{k}_overs": int(M.lam[f"{k}_overs"]) for k in ("stage", "short") if k in swings},
+                       **({"spell_gap": SPELL_GAP} if "spell" in swings else {})})
         params["shock"].update({k: [[0.0, 0.0], [0.0, 0.0]] for k in params["shock"] if k.startswith("L_")})
     if "dn" in M.blocks:    # day-night matches: every delivery, and spin on top
         params["night"] = {"all": r3(M.blk("dn")[0]), "spin": r3(M.blk("dn")[1])}
-    # after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over, the end and start of a day
-    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps"):
+    # after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over, the end and start of a day;
+    # the third innings' lead by the time left; spin by five overs
+    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "spin_ov"):
         if b in M.blocks:
             params[b] = r3(M.blk(b).ravel())
-    params.update({k: v for b, d in (("since", {"since_edges": SINCE_EDGES, "since_end": SINCE_END}), ("mark", {"mark_edges": MARKS}))
+    params.update({k: v for b, d in (("since", {"since_edges": SINCE_EDGES, "since_end": SINCE_END}), ("mark", {"mark_edges": MARKS}),
+                                    ("setup", {"setup_lead": SETUP_LEAD, "setup_left": SETUP_LEFT}))
                    if b in M.blocks for k, v in d.items()})
     if "own" in M.blocks:   # a side in its own kind of conditions against one that is not; signed like the home edge
         params["own"] = {"edge": r3(M.blk("own")[0]), "edge_spin": r3(M.blk("own")[1]), "asia": sorted(t for t, r in REGION.items() if r == "asia")}

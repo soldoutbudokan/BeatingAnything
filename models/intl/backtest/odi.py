@@ -14,7 +14,7 @@ data, model.pkl, ratings.pkl, sim_params.json, meta.json, sim_<name>.parquet) an
 
 Each held-out ODI is simulated with the XIs that played, in the order they batted, and each bowler's overs by phase
 in that match scaled to 50 (a live forecast has none of these); pre-toss, and with the real side batting first.
---plans projected gives each side the live build's plan instead, from its overs before the cut-off. --shocks heldout
+--plans projected gives each side the live build's plan and batting order instead, from its earlier matches. --shocks heldout
 sizes the simulator's shocks on the other folds' held-out innings (all eight folds have to be fitted).
 The forecast scored is P(A) + P(tie) / 2 against 1, 0 or 0.5. Side A is the home side, else Cricsheet's first.
 Declared in reports/cricket-odi-walkforward-declaration-2026-12-21.md.
@@ -45,9 +45,10 @@ LAM = dict(l0=1.0, cov=2.0, cell=30.0, comp=5.0, cs=200.0, rw=3000, gs=20.0, ven
 # December 2026's second model (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part D): every prior sized by marginal likelihood
 # (static/priors_odi.json, on deliveries before 2019), the terms it has, and what its ratings do with men who have no record
 TERMS = ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split", "team",
-         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "rm", "ri", "rbat", "rbowl")
+         "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "spin_ov", "gs_ov", "rm", "ri", "rsh", "rbat", "rbowl",
+         "rsp")
 SPECS = {VARIANT: dict(half_life=HALF_LIFE, lam=LAM, fmt={}),
-         "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi"), fmt={"debut_prior": "both", "sub_unrated": True, "captain": True})}
+         "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi", short_overs=5), fmt={"debut_prior": "both", "sub_unrated": True, "captain": True})}
 POOL_MONTHS, REF_MONTHS = 48, 46     # rated pool and reference deliveries behind the cut-off, as in the live ODI build
 N_SIMS = 10000
 MATCHES = folds.LIVE / "odi" / "matches.parquet"
@@ -246,9 +247,10 @@ def held_out(lo, hi, proc=None):
     return m, f[f["match_id"].isin(m["match_id"])], pd.read_parquet(proc / "styles.parquet")
 
 
-def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=None):
+def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=None, slots=None):
     """Simulation jobs (pre-toss and toss-known) and one row of facts per match. usage (fold_usage): plan each side's
-    overs from before the cut-off instead of the overs it bowled in the match. own: the fold's newcomers.json."""
+    overs from before the cut-off instead of the overs it bowled in the match. slots (simulate.Slots): batting orders from earlier matches; None: the
+    match's own. own: the fold's newcomers.json."""
     spin = styles["bowl_group"].eq("spin").to_dict()
     known = simulate.facts(styles, own)
     order_of = {k: g.sort_values(["inn", "bat_pos"])["batter"].tolist()
@@ -271,6 +273,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, usage=None, own=Non
             while len(order) > 11:      # a substitute's name is on the sheet too: leave out who neither batted nor bowled
                 spare = [p for p in order if p not in bowled and p not in seen] or [p for p in order if p not in bowled] or order
                 order.remove(spare[-1])
+            order = slots.order(t, r.date, order) if slots else order
             q = {}
             for bw, g in u.groupby("bowler", observed=True):
                 v = [0.0, 0.0, 0.0]
@@ -343,8 +346,8 @@ def held_out_shocks(fold, variant=VARIANT, base=None, fold_list=None):
 def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="real",
                   shocks="insample"):
     """Simulate a fold's held-out ODIs with ratings frozen at the cut-off. Writes <variant>/<fold>/sim_<name>.parquet.
-    plans: "real" overs of the match, or "projected" from before the cut-off. shocks: the fold's own "insample" sizes, or
-    "heldout" from the other folds' held-out innings."""
+    plans: the match's "real" overs and batting orders, or "projected": overs from before the cut-off, orders from earlier
+    matches. shocks: the fold's own "insample" sizes, or "heldout" from the other folds' held-out innings."""
     d = folds.fold_dir(variant, fold, base)
     out = d / f"sim_{name}.parquet"
     if out.exists() and not force:
@@ -363,7 +366,7 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     before = pd.read_parquet(folds.data_dir(fold, "odi", base) / "frame.parquet", columns=["match_id", "date", "bowler", "phase", "legal"])
     assert before["date"].max() < lo
     usage = fold_usage(fold, variant, base) if plans == "projected" else None
-    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage, simulate.newcomers(d))
+    jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), usage, simulate.newcomers(d), simulate.slots("odi") if usage is not None else None)
     rows = collect(rows, simulate.run_jobs(sp_path, jobs, Path(cli), procs))
     rows["variant"], rows["sim"] = variant, name
     rows.to_parquet(out, index=False)

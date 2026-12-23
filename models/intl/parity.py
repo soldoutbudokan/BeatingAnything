@@ -107,7 +107,7 @@ def frame(key, jobs, results, sp, M, overs):
         b["free_hit"] = prep.free_hits(b)
         b["pp_type"] = 0
     else:
-        rem = np.maximum(overs - b["m_legal_before"] / 6.0, 1.0)
+        b["rem_ov"] = rem = np.maximum(overs - b["m_legal_before"] / 6.0, 1.0)
         rr = ((b["target"] - b["score_before"]) / rem).fillna(0)
         b["rr4_b"] = np.where(b["inn"] == 4, prep.bucket(rr, RR4_EDGES) * 4 + prep.bucket(rem, REM4_EDGES), -1)
     b["bat_home"], b["bowl_home"] = b["bat_team"] == b["country"], b["bowl_team"] == b["country"]

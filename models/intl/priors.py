@@ -1,6 +1,6 @@
 """Priors of the ball model, sized from the training deliveries alone.
 
-    python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 4] [--start FILE]
+    python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 4] [--start FILE] [--hold]
     python -m models.intl.priors test size3crease h2019a --publish        (that run's sizes into static/priors_test.json, for the build)
 
 A coefficient row holds ten log-odds against a dot ball (wide ... six), one per outcome. Every block of rows (batters, grounds, a host's
@@ -14,7 +14,8 @@ overall level of its own (lam["lv"]): with every block drawn to zero, the base r
 
 This holds only with the swings that a match, a side's batting in it, an innings, or a man's own innings share in the fit (fit.RANDOM).
 Without them the balls of an innings pass for independent, and whole sides, grounds and years look far better known than they are. A forecast
-of one ball knows no swing, so `marginal` then fits the match situation again without them.
+of one ball knows no swing, so `marginal` then fits the match situation again without them. Their own sizes come from whole matches
+(models/intl/swings.py); --hold leaves them as they stand in FILE.
 
 Files: data/processed/intl/backtest/priors_<format>_<variant>_<fold>.json, {part: covariance}, and a .csv with every round's table.
 """
@@ -35,8 +36,8 @@ from models.intl.fit import DISMISSED, EXTRAS, RANDOM, RW_BLOCKS, RWFitter, pred
 from models.ipl.fit import FREE, REF, _softmax_grad, _xtg, _xw
 
 # what a ball's rates owe to the state of the match and to the kind of men facing each other, not to who or where they are
-SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo", "mo_spin", "lead3", "pos12", "need4", "rr4", "spell",
-             "tail", "sub", "sub_lhb", "sub_ph", "bat_role", "bowl_role")
+SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "ev", "spin_ov", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo",
+             "mo_spin", "lead3", "setup", "pos12", "need4", "rr4", "spell", "tail", "sub", "sub_lhb", "sub_ph", "bat_role", "bowl_role")
 KM = len(FREE)
 NAMES = [CLASSES[k] for k in FREE]
 GROUPS = [[k for k in range(KM) if k not in DISMISSED and k not in EXTRAS], DISMISSED, EXTRAS]   # runs, dismissals, extras
@@ -135,7 +136,7 @@ class PriorFitter(RWFitter):
     def __init__(self, X, y, w, D, lam, priors=None):
         super().__init__(X, y, w, D, lam)
         assert self.hub is None, "a Huber walk has no normal prior"
-        self.D, self.parts, self.lift = D, [], None
+        self.D, self.lam, self.parts, self.lift = D, lam, [], None
         prev, cur, _, blk = rw_walk(D.blocks)
         walked = np.zeros(self.p, bool)
         walked[cur] = True
@@ -500,9 +501,9 @@ def table(fitr, new, R, fit):
     return pd.DataFrame(rows)
 
 
-def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None):
-    """Covariances for every part of a design but the overall level and the parts of a few rows, which stay as they are. Returns
-    ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from."""
+def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None, hold=()):
+    """Covariances for every part of a design but the overall level, the parts of a few rows and those named in `hold`, which stay as they
+    are. Returns ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from."""
     last = {}
     for r in range(rounds):
         t = time.time()
@@ -513,7 +514,7 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
         H = f.row_curves(W, prior=False)
         new, fit = [], []
         for q, g in zip(f.parts, R):
-            if len(q.ix) < FEW:
+            if len(q.ix) < FEW or q.name in hold:
                 c, u = q.cov, np.full(KM, np.nan)
             else:
                 c = resize(q, W, H, g, pace=1.0 if r < 4 else 0.5)
@@ -522,7 +523,7 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
             fit.append(u)
         T = table(f, new, R, fit)
         priors = {q.name: np.round(c, 8).tolist() for q, c in zip(f.parts, new)}
-        m = T[T["pinned"] > 0.5 * KM]["moved"]
+        m = T[(T["pinned"] > 0.5 * KM) & ~T["part"].isin(hold)]["moved"]
         say(f"round {r + 1}: fit {res.nit} steps {tf:.0f}s, probes of {its} steps, {time.time() - t:.0f}s in all; loss {res.fun:.0f}; "
             f"spreads moved {100 * m.mean():.0f}% on average, {100 * m.max():.0f}% at most ({T.loc[m.idxmax(), 'part']})")
         if keep:
@@ -554,9 +555,9 @@ def publish(key, name, fold):
     return write_static(json.loads(p.read_text()), key, sized_on=f"deliveries before {folds.cut_of(fold).date()}", variant=name, rounds=rounds)
 
 
-def run(key, name, fold, rounds=8, probes=4, start=None):
+def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
     """Size a lab variant on a fold's training deliveries. `start`: the sizes of an earlier run (its .json; the .pkl beside it is where the
-    first fit starts)."""
+    first fit starts). hold: leave the swings' sizes as they are there."""
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
     from models.intl.config import FORMATS
@@ -578,7 +579,8 @@ def run(key, name, fold, rounds=8, probes=4, start=None):
         hist.append(T.assign(round=r + 1))
         pd.concat(hist).to_csv(out.with_suffix(".csv"), index=False)
     print(f"{key} {name}/{fold}: {len(f):,} deliveries, {D.p:,} rows", flush=True)
-    pri, W, T = size(X, f["y"].to_numpy(), w, D, lam, W0, start, rounds, probes, say=lambda s: print(f"{key} {name}/{fold} {s}", flush=True), keep=keep)
+    pri, W, T = size(X, f["y"].to_numpy(), w, D, lam, W0, start, rounds, probes, say=lambda s: print(f"{key} {name}/{fold} {s}", flush=True), keep=keep,
+                     hold=["ridge_" + b for b in RANDOM] if hold else ())
     out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))     # where the next fit can start
     return pri, W, T
 
@@ -587,9 +589,9 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("key"), a.add_argument("variant"), a.add_argument("fold")
     a.add_argument("--rounds", type=int, default=8), a.add_argument("--probes", type=int, default=4), a.add_argument("--start")
-    a.add_argument("--publish", action="store_true")
+    a.add_argument("--hold", action="store_true"), a.add_argument("--publish", action="store_true")
     a = a.parse_args()
     if a.publish:
         print("wrote", publish(a.key, a.variant, a.fold))
     else:
-        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start)[2].round(3).to_string(index=False))
+        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start, a.hold)[2].round(3).to_string(index=False))

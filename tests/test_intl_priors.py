@@ -291,6 +291,17 @@ class Recovery(OneThread):
         sd = np.sqrt(np.diag(np.array(pri["ridge_bat"])))
         self.assertTrue((sd < 0.45).all(), sd)
 
+    def test_a_part_can_be_held(self):
+        """Innings that swing by 0.25 and a prior ten times as tight, held there: it stays, and the men beside it are still sized."""
+        rng, n, K = np.random.default_rng(6), 6000, priors.KM
+        D = design(io=(1, "l0"), bat=(40, "bat"), re_inn=(40, "ri"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), rng.integers(0, 40, n), np.arange(n) * 40 // n, np.zeros(n, int)])
+        W = np.vstack([np.log(RATES[priors.FREE] / RATES[priors.REF])[None], rng.normal(0, 0.25, (80, K)), np.zeros((1, K))])
+        start = {b: (0.0006 * np.eye(K)).tolist() for b in ("ridge_bat", "ridge_re_inn")}
+        pri, _, T = priors.size(X, draw(X, W, rng), np.ones(n), D, {**LAM, "l0": 0.01}, priors=start, rounds=2, probes=2, say=lambda s: None, hold=["ridge_re_inn"])
+        self.assertEqual(pri["ridge_re_inn"], start["ridge_re_inn"])
+        self.assertGreater(np.trace(np.array(pri["ridge_bat"])), 2 * np.trace(np.array(start["ridge_bat"])))
+
     def test_a_large_spread_is_found_from_a_small_start(self):
         """60 grounds whose sixes differ by a factor e^0.6 either way, with a prior that starts at a twentieth of that."""
         rng, n, K = np.random.default_rng(9), 24000, priors.KM

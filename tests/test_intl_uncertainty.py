@@ -1,7 +1,9 @@
 """Stream 6 (simulator uncertainty): sim.js options are optional and bit-identical when absent; shock sizing
 from held-out residuals never looks ahead. Node-dependent tests skip without node; nothing needs the gitignored data."""
 # %% imports
+import json
 import shutil
+import subprocess
 import unittest
 
 import numpy as np
@@ -124,6 +126,44 @@ class SimOptions(unittest.TestCase):
         self.assertLess(abs(inn["ab"]), 0.08)
         self.assertGreater(run(bat=[wicket])["man"], 1.1 * plain["man"])
         self.assertGreater(run(bowl=[wicket])["bowler"], 1.05 * plain["bowler"])
+
+    def test_a_swing_that_passes_lasts_as_long_as_it_should(self):
+        """sim_params.swings.stage is drawn again every stage_overs overs of an innings, .short every short_overs, .spell when a bowler begins a
+        spell: with nothing else moving, the chances of a delivery differ between two stages or two spells and stay the same inside one."""
+        p, runs = simcheck.synthetic_params("test"), [0.0] * 11
+        runs[10] = 1.0                                                    # sixes alone, so that the size of the swing can be read off a delivery
+        job = dict(simcheck.fixtures("test")[0], n=6)
+        job["opts"] = dict(job["opts"], diag="balls", overs=450)
+        p["shock"] = dict(p["shock"], L_match=[[0, 0], [0, 0]], L_inn=[[0, 0], [0, 0]])
+
+        def balls(**swings):
+            q = dict(p, swings=dict(match=[], side=[], inn=[], bat=[], bowl=[], **swings), stage_overs=20, short_overs=5, spell_gap=3)
+            b = pd.DataFrame(simcheck.run_cli(q, [job], hists=[])["home"]["diag"]["balls"]).iloc[:, [0, 1, 4, 5, 14, 19]]
+            b.columns = ["inn", "over", "bowler", "legal", "dot", "six"]
+            b["i"] = ((b["inn"].diff() != 0) | (b["legal"].diff() < 0)).cumsum()
+            b["odds"] = np.log(b["six"] / b["dot"])
+            return b
+        moved = lambda b, by: b.groupby(by)["odds"].mean().groupby(level=0).std().mean()
+        with_, without = balls(stage=[runs]), balls()
+        self.assertGreater(moved(with_.assign(s=with_["over"] // 20), ["i", "s"]), 0.5)
+        self.assertLess(moved(without.assign(s=without["over"] // 20), ["i", "s"]), 0.3)
+        b = with_.assign(s=with_["over"] // 20, half=with_["over"] % 20 // 10).groupby(["i", "s", "half"])["odds"].mean().unstack()
+        self.assertGreater(b[0].corr(b[1]), 0.8)
+        b = balls(short=[runs])
+        self.assertGreater(moved(b.assign(s=b["over"] // 5), ["i", "s"]), 0.5)
+        self.assertLess(b.groupby(["i", b["over"] // 5])["odds"].std().mean(), 0.5 * b.groupby(["i", b["over"] // 20])["odds"].std().mean())
+        b = balls(stage=[], late_stage=[runs])                            # only the last two innings swing then
+        m = b.assign(s=b["over"] // 20).groupby(["inn", "i", "s"])["odds"].mean().groupby(level=[0, 1]).std().groupby(level=0).mean()
+        self.assertGreater(m.loc[3], 2 * m.loc[1])
+        b = balls(spell=[runs])
+        o = b.groupby(["i", "bowler", "over"], as_index=False)["odds"].mean()
+        gap = o.groupby(["i", "bowler"])["over"].diff()
+        o["spell"] = ((gap > 3) | gap.isna()).cumsum()
+        near = o.groupby("spell")["odds"]
+        self.assertLess(near.std().mean(), 0.5 * o.groupby(["i", "bowler"])["odds"].std().mean())
+        for k in ("stage", "short", "spell"):                              # how long it lasts has to be said
+            with self.assertRaises(subprocess.CalledProcessError):
+                simcheck.run_cli(dict(p, swings={k: [runs]}), [job], hists=[])
 
     def test_the_terms_of_the_crease_act_where_they_should(self):
         """The tables for the balls after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over and
@@ -315,7 +355,6 @@ class Sizing(unittest.TestCase):
 
 
 def json_copy(x):
-    import json
     return json.loads(json.dumps(x))
 
 

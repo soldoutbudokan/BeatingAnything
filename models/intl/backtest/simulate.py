@@ -85,6 +85,40 @@ class Before:
         return {p: q[p] for p in order if p in q}
 
 
+class Slots:
+    """Each man's usual place in the batting order on the morning of a match, by the live build's rule (models/intl/team.py): his mean place over
+    his last ten first innings for the side. A man who has yet to bat has the place the match gave him, as a team sheet would show it."""
+
+    def __init__(self, f, last=10):
+        x = f.drop_duplicates(["match_id", "bat_team", "batter"])
+        x = x[x["inn"] == x.groupby(["match_id", "bat_team"], observed=True)["inn"].transform("min")]
+        x = x.sort_values(["date", "match_id"], kind="stable")
+        p = x.groupby(["bat_team", "batter"], observed=True, sort=False)["bat_pos"]
+        self.past = {}
+        for (t, b), g in x.assign(m=p.transform(lambda s: s.shift().rolling(last, min_periods=1).mean())).groupby(["bat_team", "batter"], observed=True, sort=False):
+            self.past[str(t), b] = g["date"].to_numpy(), g["m"].to_numpy(), float(g["bat_pos"].tail(last).mean())
+
+    def place(self, side, man, date):
+        """Before `date`; None if he has not batted in a first innings by then."""
+        if (side, man) not in self.past:
+            return None
+        d, m, now = self.past[side, man]
+        i = int(np.searchsorted(d, np.datetime64(date)))           # his first innings from that day on
+        v = m[i] if i < len(d) else now
+        return None if np.isnan(v) else float(v)
+
+    def order(self, side, date, seen):
+        """seen: the eleven in the order the match had them."""
+        place = {p: self.place(side, p, date) for p in seen}
+        key = {p: (k + 1.0 if place[p] is None else place[p], k) for k, p in enumerate(seen)}
+        return sorted(seen, key=lambda p: key[p])
+
+
+def slots(key, proc=None):
+    """The usual places of every man of a format."""
+    return Slots(pd.read_parquet(Path(proc or folds.LIVE / key) / "frame.parquet", columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]))
+
+
 def facts(styles, own=None):
     """What a man without a rating takes with him into the simulator: his batting hand, his bowling type, and what his age and his
     records in other cricket are worth (own: the fold's newcomers.json), as far as each is known."""
@@ -98,9 +132,10 @@ def newcomers(d):
     return json.loads(p.read_text())["men"] if p.exists() else {}
 
 
-def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None):
+def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None, slots=None):
     """Simulation jobs (pre-toss and toss-known) and one row of facts per match. before (Before): plans and the roles of
-    unrated bowlers from earlier matches; None: from the overs of the match itself. own: the fold's newcomers.json."""
+    unrated bowlers from earlier matches; None: from the overs of the match itself. slots (Slots): batting orders from earlier matches; None: the
+    match's own. own: the fold's newcomers.json."""
     spin = styles["bowl_group"].eq("spin").to_dict()
     known = facts(styles, own)
     night = night_matches(m)
@@ -123,6 +158,7 @@ def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None):
         for t in (a, b):
             seen = order_of.get((r.match_id, t), [])
             order = (seen + [p for p in players[t] if p not in seen])[:11]
+            order = slots.order(t, r.date, order) if slots else order
             q = {}
             if before is not None:
                 q = before.shares(r.match_id, t, order)
@@ -192,8 +228,8 @@ def apply_job_edit(jobs, rows, fold, job_edit, variant=None):
 def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months=folds.MONTHS, base=None, procs=3, force=False,
                   job_edit=None, plans="before", params=None):
     """Simulate a fold's held-out Tests with the variant's sim parameters (edited by `edit` if given), per-match
-    options (job_edit) and the given simulator CLI. plans: "before" (from earlier matches) or "real" (the match's own
-    overs). params: start from the saved sim_params_<params>.json instead of the fold's own. Writes and returns
+    options (job_edit) and the given simulator CLI. plans: "before" (bowling plans and batting orders from earlier matches) or
+    "real" (the match's own). params: start from the saved sim_params_<params>.json instead of the fold's own. Writes and returns
     <variant>/<fold>/sim_<name>.parquet."""
     if plans not in ("before", "real"):
         raise ValueError(f"unknown plans: {plans}")
@@ -209,7 +245,8 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
         sp_path.write_text(json.dumps(sp, separators=(",", ":")))
     lo, hi = folds.window(fold, months)
     m, f, styles = held_out(lo, hi)
-    jobs, rows = build_jobs(sp, m, f, styles, fold, n, Before(folds.cut_of(fold)) if plans == "before" else None, newcomers(d))
+    known = (Before(folds.cut_of(fold)), newcomers(d), slots("test")) if plans == "before" else (None, newcomers(d))
+    jobs, rows = build_jobs(sp, m, f, styles, fold, n, *known)
     jobs = apply_job_edit(jobs, rows, fold, job_edit, variant)
     rows = collect(rows, run_jobs(sp_path, jobs, Path(cli), procs))
     rows["variant"], rows["sim"], rows["plans"] = variant, name, plans

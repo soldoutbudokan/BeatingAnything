@@ -9,9 +9,10 @@ from pathlib import Path
 import numpy as np
 
 from models.intl.config import FORMATS, REGION
-from models.intl.flow import decl_features
+from models.intl.flow import FACTS, decl_facts
 from models.intl.schedule import lineup, local_date, map_venue, norm_country, norm_team, venue_index
 from models.intl.team import integer_plan, share_plan
+from models.intl.uncertainty import simcheck
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -78,10 +79,53 @@ class ScheduleMapping(unittest.TestCase):
         self.assertEqual(lu["roles"]["espn:110"], {"bat": "eleven", "bowl": "pace_front"})
         self.assertIn("espn:110", [p["id"] for p in lu["plan"]])
 
-    def test_declaration_features_match_the_engine_layout(self):
-        for inn in (1, 2, 3):
-            self.assertEqual(len(decl_features(inn, 420.0, 180.0, 5, 110.0, 200.0)), 6)
-        self.assertEqual(decl_features(3, 0.0, 300.0, 4, 60.0, 50.0)[5], 6.0)   # runs an over the target would ask
+
+class Declarations(unittest.TestCase):
+    def test_facts_by_hand(self):
+        q = dict(zip(FACTS[3], decl_facts(3, 280.0, 340.0, 5, 70.0, 82.0, 96.0, 12.0, 1.0)))
+        self.assertAlmostEqual(q["asked"], 340 / 80 - 3)          # two overs go on the change of innings
+        self.assertEqual((q["easy"], q["lead"], q["lead200"], q["wickets"], q["nineties"], q["hundred"], q["fell"]), (0.0, 3.4, 1.4, 5.0, 1.0, 0.0, 1.0))
+        self.assertAlmostEqual(dict(zip(FACTS[3], decl_facts(3, 0.0, 150.0, 5, 70.0, 102.0, 0.0, 0.0, 0.0)))["easy"], 1.5)
+        q = dict(zip(FACTS[1], decl_facts(1, 580.0, 580.0, 6, 150.0, 300.0, 202.0, 45.0, 0.0)))
+        self.assertEqual((q["score"], q["score400"], q["nineties"], q["hundred"]), (5.8, 1.8, 0.0, 1.0))
+        self.assertAlmostEqual(q["score550"], 0.3)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_simulators_captain_sees_the_same_facts(self):
+        rng = np.random.default_rng(3)
+        n = 400
+        s = np.column_stack([rng.integers(1, 4, n), rng.integers(0, 700, n), rng.integers(-300, 650, n), rng.integers(0, 10, n), rng.integers(1, 200, n),
+                             rng.uniform(0.5, 400, n), rng.integers(0, 250, n), rng.integers(0, 120, n), rng.integers(0, 2, n)]).astype(float)
+        js = ("const Sim = require(process.argv[1]), fs = require('fs'); const s = JSON.parse(fs.readFileSync(0, 'utf8'));"
+              "console.log(JSON.stringify({names: Sim.DECLARE, facts: s.map(r => Sim.declFacts(...r))}));")
+        r = json.loads(subprocess.run(["node", "-e", js, str(ROOT / "docs/models/cricket/sim.js")], input=json.dumps(s.tolist()), capture_output=True,
+                                      text=True, check=True).stdout)
+        self.assertEqual({int(k): tuple(v) for k, v in r["names"].items()}, FACTS)
+        for row, got in zip(s, r["facts"]):
+            np.testing.assert_allclose(got, decl_facts(int(row[0]), *row[1:]), rtol=0, atol=1e-9)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_simulators_captain_goes_by_his_weights(self):
+        """One who only waits for a wicket: every declaration comes straight after one."""
+        params, job = simcheck.synthetic_params("test"), dict(simcheck.fixtures("test")[0], n=60)
+        never = {str(i): {k: 0.0 for k in FACTS[i]} | {"one": -60.0} for i in FACTS}
+        params["flow"] = {**params["flow"], "declare": {**never, "1": {**never["1"], "fell": 58.0}}}
+        r = simcheck.run_cli(params, [dict(job, opts=dict(job["opts"], batFirst="A", diag="balls"))], hists=[])["home"]["diag"]
+        closed = [x[5] == 1 for x in r["inn"] if x[0] == 1]          # how each first innings ended: 1, by a declaration
+        self.assertGreater(sum(closed), 20)
+        self.assertFalse(any(x[5] == 1 for x in r["inn"] if x[0] > 1))
+        fell, k = [], 0                                               # a wicket in the last over of each first innings?
+        while k < len(r["balls"]):
+            end = k
+            while end < len(r["balls"]) and r["balls"][end][0] == r["balls"][k][0]:
+                end += 1
+            if r["balls"][k][0] == 1:
+                fell.append(any(x[6] in (3, 4) for x in r["balls"][k:end] if x[1] == r["balls"][end - 1][1]))
+            k = end
+        self.assertTrue(all(w for w, c in zip(fell, closed) if c))
+        params["flow"]["declare"]["2"].pop("overs")
+        with self.assertRaises(subprocess.CalledProcessError):
+            simcheck.run_cli(params, [job], hists=[])
 
 
 @unittest.skipIf(RWFitter is None, "numba / scipy not installed")

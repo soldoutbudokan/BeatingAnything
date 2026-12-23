@@ -41,6 +41,9 @@
  * with the bat and his bowling in an innings differ from what the tables expect. Each is a list of 11-vectors of log-odds; a draw is
  * their sum, every vector times a standard normal of its own. The tables must then be those of a fit that had these swings. `late`, if
  * given, stands in for `inn` from the third innings on: late in a Test a side attacks or shuts up shop, and runs and wickets rise together.
+ * `stage`, `short` and `spell`, if given, are swings that pass: a new one for every sim_params.stage_overs overs of an innings, for every
+ * sim_params.short_overs overs, and for every spell a bowler begins (he is back in the same spell if he last bowled within
+ * sim_params.spell_gap overs); `late_stage` stands in for `stage` from the third innings on.
  * Every opts key, sim_params.shock.L_side, sub_unrated, night, own, free_hit, last_ball and swings are optional: left out, the output
  * is bit-identical for the same seed.
  *
@@ -110,19 +113,21 @@
     P.sw = null;
     if (raw.swings) {
       P.sw = {};
-      ['match', 'side', 'inn', 'bat', 'bowl'].forEach(function (k) {
+      ['match', 'side', 'inn', 'bat', 'bowl'].concat(['late', 'stage', 'late_stage', 'short', 'spell'].filter(function (k) { return raw.swings[k]; })).forEach(function (k) {
         var a = raw.swings[k] || [];
         P.sw[k] = { n: a.length, v: Float64Array.from([].concat.apply([], a)) };
       });
-      if (raw.swings.late) P.sw.late = { n: raw.swings.late.length, v: Float64Array.from([].concat.apply([], raw.swings.late)) };
+      [['stage', 'stage_overs'], ['short', 'short_overs'], ['spell', 'spell_gap']].forEach(function (k) {
+        if (P.sw[k[0]] && !(raw[k[1]] > 0)) throw new Error('sim_params: the swing "' + k[0] + '" needs ' + k[1]);
+      });
     }
     // optional tables: the deliveries after a wicket, who is in with whom in the lower order, the ball of the over, a man's own score,
-    // a bowler's first over, the end and the start of a day
-    ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps'].forEach(function (k) { P[k] = f64(raw[k]); });
+    // a bowler's first over, the end and the start of a day; Tests: the third innings' lead by the time left; ODIs: spin by five overs
+    ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps', 'setup', 'spin_ov'].forEach(function (k) { P[k] = f64(raw[k]); });
     P.captain = captainOf(raw.captain, P.isTest);
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
-      P.flow = raw.flow;
+      P.flow = raw.flow; P.declare = declareOf(raw.flow.declare);
       P.haz = { pace: raw.flow.spell_hazard.pace, spin: raw.flow.spell_hazard.spin };
       P.meanSpell = {};
       ['pace', 'spin'].forEach(function (t) {  // expected spell length under the hazard curve
@@ -438,6 +443,15 @@
              bBalls: new Int32Array(nw), bRuns: new Int32Array(nw), bWk: new Int32Array(nw) };
   }
 
+  /** what the captain keeps an eye on in an innings (nextBowler) */
+  function newOvers(nw) {
+    return { used: new Int32Array(nw), seen: new Int32Array(nw), L: new Int32Array(nw), lw: new Int32Array(nw), lc: new Int32Array(nw), u: new Float64Array(nw), prev: -1, fell: 0 };
+  }
+  /** the swings drawn inside an innings: every man's, the stage's, and every bowler's spell with the over he last bowled */
+  function newDays(nw) {
+    return { bat: new Float64Array(NBAT * NC), bowl: new Float64Array(nw * NC), on: new Uint8Array(nw), stage: new Float64Array(NC), short: new Float64Array(NC), spell: new Float64Array(nw * NC), at: new Int32Array(nw) };
+  }
+
   function declFeatures(inn, score, lead, wk, ov, rem) {  // mirrors models/intl/flow.py decl_features
     if (inn === 1) return [1, score / 100, Math.max(score - 400, 0) / 100, wk, ov / 50, rem / 90];
     if (inn === 2) return [1, lead / 100, Math.max(lead, 0) / 100, wk, ov / 50, rem / 90];
@@ -445,17 +459,47 @@
   }
   function logistic(coef, x) { var s = 0; for (var i = 0; i < coef.length; i++) s += coef[i] * x[i]; return 1 / (1 + Math.exp(-s)); }
 
+  // ---------------------------------------------------------------- what a captain goes by when he declares (sim_params.flow.declare)
+  var DECLARE = {   // mirrors models/intl/flow.py FACTS
+    1: ['one', 'score', 'score400', 'score550', 'wickets', 'overs', 'left', 'nineties', 'hundred', 'fell'],
+    2: ['one', 'lead', 'lead0', 'wickets', 'overs', 'left', 'nineties', 'hundred', 'fell'],
+    3: ['one', 'lead', 'lead200', 'wickets', 'left', 'asked', 'easy', 'nineties', 'hundred', 'fell']
+  };
+  /** The weights by innings, in the order of DECLARE; refuses a missing or an unknown fact. */
+  function declareOf(raw) {
+    if (!raw) return null;
+    var out = {};
+    [1, 2, 3].forEach(function (k) {
+      var w = raw[k], names = DECLARE[k];
+      if (Object.keys(w).length !== names.length || names.some(function (n) { return typeof w[n] !== 'number'; })) throw new Error('sim_params.flow.declare: innings ' + k + ' needs ' + names.join(', '));
+      out[k] = names.map(function (n) { return w[n]; });
+    });
+    return out;
+  }
+  function nearHundred(r) { return r > 80 && r % 100 >= 85; }
+  function pastHundred(r) { return r >= 100 && r % 100 < 6; }
+  /** wk: wickets down; ov: overs of the innings; rem: overs left in the match; r1, r2: runs of the two men in; fell: a wicket in the over just bowled */
+  function declFacts(inn, score, lead, wk, ov, rem, r1, r2, fell) {   // mirrors models/intl/flow.py decl_facts
+    var men = [nearHundred(r1) || nearHundred(r2) ? 1 : 0, pastHundred(r1) || pastHundred(r2) ? 1 : 0, fell ? 1 : 0];
+    if (inn === 1) return [1, score / 100, Math.max(score - 400, 0) / 100, Math.max(score - 550, 0) / 100, wk, ov / 50, rem / 90].concat(men);
+    if (inn === 2) return [1, lead / 100, Math.max(lead, 0) / 100, wk, ov / 50, rem / 90].concat(men);
+    var rate = Math.min(Math.max(lead / Math.max(rem - 2, 1), 0), 12);   // what the other side would need an over; two overs go on the change
+    return [1, lead / 100, Math.max(lead - 200, 0) / 100, wk, rem / 90, Math.min(Math.max(rate - 3, 0), 4), Math.max(3 - rate, 0)].concat(men);
+  }
+
   // ---------------------------------------------------------------- one innings
   var lg = new Float64Array(NC), pr = new Float64Array(NC), ovAdd = new Float64Array(NC), wgt = new Float64Array(16);
   /**
    * S: side tables; I: innings record (filled); x = {inn (1-based), target (number or null), shock (11-vector),
-   * innAdd (11-vector), lead0, M (Test match clock: {balls, avail}), days (with sim_params.swings: buffers for {bat, bowl}),
+   * innAdd (11-vector), lead0, M (Test match clock: {balls, avail}), days (with sim_params.swings: buffers for {bat, bowl, stage, short, spell}),
    * overs (with sim_params.captain: the buffers of nextBowler)}
    */
   function playInnings(P, S, rng, I, x) {
     var isTest = P.isTest, nb = S.nb, nw = S.nw, inn0 = x.inn - 1, c, k;
     var dB = x.days ? x.days.bat : null, dW = x.days ? x.days.bowl : null;   // every man's own day, drawn when he comes in or on
-    if (dB) { for (k = 0; k < Math.min(nb, 2); k++) swing(rng, P.sw.bat, dB, k * NC); x.days.on.fill(0); }
+    var stage = dB && (inn0 > 1 && P.sw.late_stage || P.sw.stage), dS = stage ? x.days.stage : null;   // these last some overs only
+    var dH = dB && P.sw.short ? x.days.short : null, dP = dB && P.sw.spell ? x.days.spell : null;
+    if (dB) { for (k = 0; k < Math.min(nb, 2); k++) swing(rng, P.sw.bat, dB, k * NC); x.days.on.fill(0); x.days.at.fill(-99); }
     var score = 0, wk = 0, legal = 0, stk = 0, nst = 1, nxt = 2, free = false, done = '';
     var since = -1, nSince = P.since ? P.raw.since_edges.length : 0;   // deliveries since a wicket last fell, -1 up to the first
     var fow1 = -1, fours = 0, sixes = 0, extras = 0, pp = 0;
@@ -464,15 +508,16 @@
     I.batted[0] = 1; if (nb > 1) I.batted[1] = 1;
     var tgt = x.target, M = x.M, lead0 = x.lead0 || 0;
     var endB0 = -1, endB1 = -1, endL0 = 0, endL1 = 0;
-    var T = P.captain && !S.sched ? x.overs : null, w0, r0, down0;     // the captain chooses, over by over
+    var T = P.captain && !S.sched ? x.overs : null, w0, r0, down0 = 0;     // the captain chooses, over by over
     if (T) { T.used.fill(0); T.seen.fill(-99); T.L.fill(0); T.lw.fill(0); T.lc.fill(0); T.prev = -1; T.fell = 0; }
     var exW = P.ex.wide_runs, exN = P.ex.nb_bat, exB = P.ex.bye_runs, exR = P.ex.runout_runs;
     var maxO = isTest ? 100000 : P.maxOvers, o = 0;
     for (; o < maxO && !done; o++) {
       if (isTest && M.balls >= M.avail * 6) { done = 'time'; break; }
       var ph = phaseOf(P, o), j;
+      down0 = wk;
       // ---- who bowls this over
-      if (T) { j = nextBowler(P, S, rng, I, T, o, x.inn, score, wk, isTest ? M.balls / 6 : 0, S.left[stk] + S.left[nst]); w0 = I.bWk[j]; r0 = I.bRuns[j]; down0 = wk; }
+      if (T) { j = nextBowler(P, S, rng, I, T, o, x.inn, score, wk, isTest ? M.balls / 6 : 0, S.left[stk] + S.left[nst]); w0 = I.bWk[j]; r0 = I.bRuns[j]; }
       else if (!isTest) j = S.sched[o];
       else {
         var e = o & 1, cur = e ? endB1 : endB0, len = e ? endL1 : endL0, other = e ? endB0 : endB1;
@@ -502,11 +547,19 @@
       if (dW) {
         if (!x.days.on[j]) { x.days.on[j] = 1; swing(rng, P.sw.bowl, dW, j * NC); }
         for (c = 0; c < NC; c++) ovAdd[c] += dW[j * NC + c];
+        if (dS) { if (o % P.raw.stage_overs === 0) swing(rng, stage, dS, 0); for (c = 0; c < NC; c++) ovAdd[c] += dS[c]; }
+        if (dH) { if (o % P.raw.short_overs === 0) swing(rng, P.sw.short, dH, 0); for (c = 0; c < NC; c++) ovAdd[c] += dH[c]; }
+        if (dP) {
+          if (o - x.days.at[j] > P.raw.spell_gap) swing(rng, P.sw.spell, dP, j * NC);
+          x.days.at[j] = o;
+          for (c = 0; c < NC; c++) ovAdd[c] += dP[j * NC + c];
+        }
       }
       if (isTest) {
         var mob = bl(P.raw.mo_edges, M.balls / 6) * NC, spb = (spin * P.raw.spell_edges.length + bl(P.raw.spell_edges, Math.floor(I.bBalls[j] / 6))) * NC;
         for (c = 0; c < NC; c++) ovAdd[c] += P.mo[mob + c] + (spin ? P.mo_spin[mob + c] : 0) + P.spell[spb + c];
       }
+      if (P.spin_ov && spin) { var soOff = Math.floor(o / 5) * NC; for (c = 0; c < NC; c++) ovAdd[c] += P.spin_ov[soOff + c]; }
       var lio = 0;
       for (var step = 0; step < 30 && !done && lio < 6; step++) {
         var wkc = wk < 9 ? wk : 9, sbf = I.balls[stk];
@@ -546,7 +599,13 @@
           var wkg = wk <= 3 ? 0 : (wk <= 6 ? 1 : 2), dOff, tbl;
           if (x.inn === 1) { tbl = P.pos12; dOff = (bk(P.raw.score1_edges, score) * 3 + wkg) * NC; }
           else if (x.inn === 2) { tbl = P.pos12; dOff = ((5 + bk(P.raw.lead2_edges, lead0 + score)) * 3 + wkg) * NC; }
-          else if (x.inn === 3) { tbl = P.lead3; dOff = (bk(P.raw.lead3_edges, lead0 + score) * 3 + wkg) * NC; }
+          else if (x.inn === 3) {
+            tbl = P.lead3; dOff = (bk(P.raw.lead3_edges, lead0 + score) * 3 + wkg) * NC;
+            if (P.setup) {
+              var suOff = (bk(P.raw.setup_lead, lead0 + score) * (P.raw.setup_left.length + 1) + bk(P.raw.setup_left, Math.max(M.avail - M.balls / 6, 1))) * NC;
+              for (c = 0; c < NC; c++) lg[c] += P.setup[suOff + c];
+            }
+          }
           else {
             tbl = P.need4; var need = tgt - score, remO = Math.max(M.avail - M.balls / 6, 1);
             dOff = (bk(P.raw.need4_edges, need) * 3 + wkg) * NC;
@@ -613,7 +672,8 @@
       if (!done) {
         var t1 = stk; stk = nst; nst = t1;
         if (isTest && x.inn <= 3 && !(x.inn === 3 && lead0 + score <= 0)) {
-          var pd = logistic(P.flow.decl[x.inn], declFeatures(x.inn, score, lead0 + score, wk, o + 1, M.avail - M.balls / 6));
+          var pd = P.declare ? logistic(P.declare[x.inn], declFacts(x.inn, score, lead0 + score, wk, o + 1, M.avail - M.balls / 6, I.runs[stk], I.runs[nst], wk > down0))
+            : logistic(P.flow.decl[x.inn], declFeatures(x.inn, score, lead0 + score, wk, o + 1, M.avail - M.balls / 6));
           if (rng() < pd) done = 'declared';
         }
       }
@@ -716,14 +776,11 @@
     var I = newInnings(nwMax), shock = new Float64Array(NC), innAdd = new Float64Array(NC), isTest = P.isTest, c;
     var late0 = isTest ? 2 : 1, Ls = P.Ls, tAdj = opts.teamAdj || null, zs = null, er, ew;
     var dg = opts.diag ? (raw.diag = { inn: [], match: [], fowB: [], fowR: [] }) : null;
-    if (dg && opts.diag === 'balls') dg.balls = [];    // every delivery with the chance of each outcome (models/intl/backtest/parity.py)
+    if (dg && opts.diag === 'balls') dg.balls = [];    // every delivery with the chance of each outcome (models/intl/parity.py)
     if (dg) { I.fowB = new Int32Array(10); I.fowR = new Int32Array(10); }
     var W = P.sw, sM = null, sS = null, days = null;    // swings of the match, of either side's batting, and of the men
-    var overs = P.captain ? { used: new Int32Array(nwMax), seen: new Int32Array(nwMax), L: new Int32Array(nwMax), lw: new Int32Array(nwMax), lc: new Int32Array(nwMax), u: new Float64Array(nwMax), prev: -1, fell: 0 } : null;
-    if (W) {
-      sM = new Float64Array(NC); sS = { A: new Float64Array(NC), B: new Float64Array(NC) };
-      days = { bat: new Float64Array(NBAT * NC), bowl: new Float64Array(nwMax * NC), on: new Uint8Array(nwMax) };
-    }
+    var overs = P.captain ? newOvers(nwMax) : null;
+    if (W) { sM = new Float64Array(NC); sS = { A: new Float64Array(NC), B: new Float64Array(NC) }; days = newDays(nwMax); }
     for (var s = 0; s < n; s++) {
       var first = opts.batFirst === 'A' || opts.batFirst === 'B' ? opts.batFirst : (s < n / 2 ? 'A' : 'B');
       var second = first === 'A' ? 'B' : 'A';
@@ -882,6 +939,6 @@
   }
 
   return { prepare: prepare, simMatchRaw: simMatchRaw, mergeRaw: mergeRaw, summarizeRaw: summarizeRaw, hstats: hstats,
-           bowlingSchedule: bowlingSchedule, captainOf: captainOf, captainScore: captainScore, makeRng: makeRng, LEAD_OFF: LEAD_OFF, context: context, playInnings: playInnings,
-           newInnings: newInnings };
+           bowlingSchedule: bowlingSchedule, captainOf: captainOf, captainScore: captainScore, declFacts: declFacts, DECLARE: DECLARE, makeRng: makeRng, LEAD_OFF: LEAD_OFF, context: context, playInnings: playInnings,
+           newInnings: newInnings, newOvers: newOvers, newDays: newDays, swing: swing };
 });

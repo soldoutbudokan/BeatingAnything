@@ -499,7 +499,7 @@ def step(D, C, own=OWN):
         Z, q = Li @ before[b] @ Li.T, slice(t * K * K, (t + 1) * K * K)
         g[t] += 0.5 * own * (Z - np.eye(K))
         I[q, q] += 0.5 * own * np.eye(K * K)
-        penalised += 0.5 * own * (2 * np.log(np.diag(roots[b])).sum() + np.trace(Z))
+        penalised += 0.5 * own * (np.trace(Z) - np.linalg.slogdet(Z)[1] - K)      # none at the belief itself, which moves with the sizes
     S = np.kron(np.eye(len(D.kinds)), _sym)
     H = S.T @ I @ S
     X = (S @ np.linalg.solve(H + 1e-6 * np.trace(H) / len(H) * np.eye(len(H)), S.T @ g.ravel())).reshape(-1, K, K)
@@ -546,6 +546,19 @@ def of_fit(fitr, f, W=None):
 
 
 # %% the sizing run
+# where a kind that the file has no size for begins: another kind's covariance and how much of it
+BEGIN = {"re_late": ("re_inn", 1.0), "re_stage": ("re_inn", 0.6), "re_lstage": ("re_inn", 0.6), "re_short": ("re_inn", 0.6), "re_spell": ("re_bowl", 0.5)}
+
+
+def started(pri, blocks):
+    """Sizes to start from for a design with kinds of swings the file knows nothing of. An innings' own swing gives way to its stages."""
+    new = {b: pri["ridge_" + at] for b, (at, _) in BEGIN.items() if b in blocks and "ridge_" + b not in pri}
+    out = {**pri, **{"ridge_" + b: (BEGIN[b][1] * np.asarray(c, float)).tolist() for b, c in new.items()}}
+    if "re_stage" in new:
+        out.update({"ridge_" + b: (0.3 * np.asarray(out["ridge_" + b], float)).tolist() for b in ("re_inn", "re_late") if b in blocks})
+    return out
+
+
 def run(key, name, fold, start, rounds=10, times=2, say=print):
     """Sizes the swings of a lab variant on a fold's training deliveries: fit and settle with the sizes in `start`, size the swings, and again.
     Writes all the sizes, the new ones of the swings among them, to priors_<key>_<name>_<fold>.json."""
@@ -558,8 +571,7 @@ def run(key, name, fold, start, rounds=10, times=2, say=print):
     start, t = Path(start), time.time()
     pri, d = json.loads(start.read_text()), pickle.loads(start.with_suffix(".pkl").read_bytes())
     D, X = build_design(f, idx, FORMATS[key], lam)
-    if "re_late" in D.blocks:
-        pri.setdefault("ridge_re_late", pri["ridge_re_inn"])      # sized before they were told apart
+    pri = started(pri, D.blocks)
     W, out = warm_start(d["W"], d["blocks"], D.blocks, D.p)[0], folds.BASE / f"priors_{key}_{name}_{fold}.json"
     for i in range(times):
         fitr = PriorFitter(X, f["y"].to_numpy(), w, D, lam, pri)

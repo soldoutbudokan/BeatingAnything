@@ -21,7 +21,7 @@ def hyper(fmt):
     p = STATIC / f"hyper_{fmt.key}.json"
     if p.exists():
         h = json.loads(p.read_text())
-        return float(h["half_life"]), sized(h["terms"], h["priors"]) if "priors" in h else {k: v for k, v in h["lam"].items() if v is not None}
+        return float(h["half_life"]), sized(h["terms"], h["priors"], **h.get("more", {})) if "priors" in h else {k: v for k, v in h["lam"].items() if v is not None}
     return fmt.default_half_life, dict(fmt.default_lam)
 
 

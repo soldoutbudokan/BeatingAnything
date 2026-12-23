@@ -151,6 +151,19 @@ class Swings(unittest.TestCase):
         idx = fit_idx(f, dict(ri=15.0, rl=15.0), "2020-01-01", idx={"bat": []})
         self.assertEqual((idx["re_inn"], idx["re_late"]), (["1|1", "1|2", "2|1"], ["1|3", "1|4"]))
 
+    def test_swings_that_pass(self):
+        """A stage is so many overs of an innings; a spell ends when its bowler has been off for more than three overs, whoever bowls between."""
+        over = [0, 2, 4, 8, 9, 12, 13, 40, 1, 3, 0]
+        f = pd.DataFrame({"match_id": [1] * 10 + [2], "inn": 1, "bat_team": "X", "batter": "a", "bowler": ["d"] * 8 + ["c"] * 2 + ["d"], "over": over})
+        self.assertEqual(random_labels(f, "re_stage", {"rst": 1.0, "stage_overs": 10}).tolist(), [f"1|1|{o // 10}" for o in over[:10]] + ["2|1|0"])
+        f4, lam = pd.concat([f, f.assign(inn=4)], ignore_index=True), {"rst": 1.0, "rls": 1.0, "stage_overs": 20}
+        both = [random_labels(f4, b, lam).tolist() for b in ("re_stage", "re_lstage")]
+        self.assertEqual((both[0][11:], both[1][:11], both[0][7], both[1][18]), ([""] * 11, [""] * 11, "1|1|2", "1|4|2"))
+        self.assertEqual(random_labels(f, "re_short", {"rsh": 1.0, "short_overs": 5}).tolist()[:8], [f"1|1|{o // 5}" for o in over[:8]])
+        self.assertEqual(random_labels(f, "re_spell").tolist(), [f"1|1|d|{n}" for n in (0, 0, 0, 1, 1, 1, 1, 2)] + ["1|1|c|0"] * 2 + ["2|1|d|0"])
+        mixed = f.sample(frac=1, random_state=1)
+        self.assertEqual(random_labels(mixed, "re_spell").sort_index().tolist(), random_labels(f, "re_spell").tolist())
+
     def test_only_the_swings_asked_for_get_labels(self):
         f = self.rows()
         idx = fit_idx(f, dict(rm=40.0, ri=15.0), "2020-01-01", idx={"bat": []})
@@ -191,6 +204,49 @@ class Swings(unittest.TestCase):
         np.testing.assert_array_equal(g["W"][9:], np.concatenate([np.zeros((3, 2)), W[12:]]))      # taken out where it was
         np.testing.assert_array_equal(g["given"], 2 * g["W"])
         np.testing.assert_array_equal(forecast_part(g)["W"], g["W"])                             # and not added twice
+
+
+@unittest.skipIf(RWFitter is None, "numba / scipy not installed")
+class Export(unittest.TestCase):
+    """What the simulator is given of a fit (models/intl/ratings.py)."""
+
+    def model(self, key="odi", **m):
+        from models.intl.config import FORMATS
+        from types import SimpleNamespace
+        blk = m.pop("blk", {})
+        return SimpleNamespace(m=m, fmt=FORMATS[key], blk=blk.get, blocks=dict.fromkeys(blk), lam={})
+
+    def test_the_latest_years_shape_of_an_innings(self):
+        from models.intl import ratings
+        K, rng = ratings.K, np.random.default_rng(3)
+        b = dict(io=rng.normal(size=(100, K)), cell=np.zeros((1000, K)), gs_ov=rng.normal(size=(30, K)))      # three years of ten blocks
+        got = ratings.base_rates(self.model(blk=b))
+        self.assertEqual(got.shape, (2, 50, 10, K))
+        np.testing.assert_allclose(got[1, 7, 4], b["io"][57] + b["gs_ov"][21])                                 # over 7 of the chase: the second block
+        np.testing.assert_allclose(got[0, 49, 0], b["io"][49] + b["gs_ov"][29])
+        del b["gs_ov"]
+        np.testing.assert_allclose(ratings.base_rates(self.model(blk=b))[0, 49, 0], b["io"][49])
+
+    def test_the_swings_and_what_the_fit_does_not_know(self):
+        """Each kind of swing the fit had comes with its covariance, the doubt on top; the kinds it had not are not mentioned."""
+        from models.intl import ratings
+        n = ratings.K - 1
+        C = {b: s * np.eye(n) for b, s in (("re_match", .01), ("re_inn", .02), ("re_side", .03), ("re_short", .04), ("re_bat", .05), ("re_bowl", .06), ("re_spell", .07),
+                                           ("re_late", .08), ("re_stage", .09), ("re_lstage", .10))}
+        def cov(x):
+            A = np.array(x)
+            return np.delete(np.delete(A.T @ A, ratings.REF, 0), ratings.REF, 1)
+        m = dict(given=1, swings=["re_match", "re_inn", "re_short", "re_bat", "re_bowl", "re_spell"], priors={"ridge_" + b: c for b, c in C.items()}, doubt=dict(bat=.01 * np.eye(n), side=.005 * np.eye(n)))
+        s = ratings.swing_vectors(self.model(**m))
+        self.assertEqual(set(s), {"match", "side", "inn", "short", "bat", "bowl", "spell"})
+        for k, v in dict(match=.01, inn=.025, short=.04, bat=.06, bowl=.06, spell=.07).items():      # a side bats once: its doubt goes with the innings
+            np.testing.assert_allclose(cov(s[k]), v * np.eye(n), atol=2e-3, err_msg=k)
+        self.assertEqual(s["side"], [])
+        s = ratings.swing_vectors(self.model("test", **{**m, "swings": list(C)}))
+        self.assertEqual(set(s), {"match", "side", "inn", "late", "stage", "late_stage", "short", "bat", "bowl", "spell"})
+        np.testing.assert_allclose(cov(s["late_stage"]), .10 * np.eye(n), atol=2e-3)
+        np.testing.assert_allclose(cov(s["side"]), .035 * np.eye(n), atol=2e-3)
+        self.assertIsNone(ratings.swing_vectors(self.model(**{**m, "swings": []})))
 
 
 @unittest.skipIf(RWFitter is None, "numba / scipy not installed")
@@ -258,9 +314,13 @@ class Confirming(unittest.TestCase):
     def test_the_new_model_has_the_terms_of_the_lab_variant_it_came_from(self):
         """Whatever was chosen on 2015 to 2018 is what the sixteen folds are fitted with."""
         from models.intl.backtest import odi, variants
-        for key, terms in (("test", variants.VARIANTS["sized"]["terms"]), ("odi", odi.TERMS)):
-            mine = {k for k in lab.settings(key, confirm.KIN[key])[1] if not any(k.startswith(x) for x in ("ridge_", "wkt_", "ext_", "walk_", "rw_")) and not k.endswith("_mult")}
+        for key, terms, lam in (("test", variants.VARIANTS["sized"]["terms"], variants.hyper_of(variants.get("sized"))[1]),
+                                ("odi", odi.TERMS, odi.SPECS["odi_sized"]["lam"])):
+            tried = lab.settings(key, confirm.KIN[key])[1]
+            mine = {k for k in tried if not any(k.startswith(x) for x in ("ridge_", "wkt_", "ext_", "walk_", "rw_")) and not k.endswith(("_mult", "_overs"))}
             self.assertEqual(mine, set(terms), key)
+            for k in ("stage_overs", "short_overs"):                       # how long the swings last that pass
+                self.assertEqual(tried.get(k), lam.get(k), (key, k))
 
 
 if __name__ == "__main__":

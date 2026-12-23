@@ -10,7 +10,7 @@ from models.intl.config import FORMATS, NEED4_EDGES, REM4_EDGES, ROLES_BAT, RR4_
 from models.intl.backtest import simulate
 
 try:
-    from models.intl.fit import MARKS, SINCE_EDGES, build_design, indices
+    from models.intl.fit import MARKS, SINCE_EDGES, build_design, indices, rw_walk
 except ImportError:   # numba is not in the locked test requirements
     build_design = None
 
@@ -77,6 +77,26 @@ class Rows(unittest.TestCase):
         r = ROLES_BAT.index
         got = self.read("test", [dict(role_bat_row=r("top"), role_ns_row=r("middle")), dict(role_bat_row=r("eleven"), role_ns_row=r("top"), over_had=5)], "farm")
         self.assertEqual(got, [None, "ten_with_better_b5"])
+
+    def test_the_third_innings_lead_by_the_time_left(self):
+        at = lambda inn, lead, left: dict(inn=inn, lead_before=float(lead), rem_ov=float(left))
+        got = self.read("test", [at(3, -40, 250), at(3, 0, 200), at(3, 99, 60), at(3, 330, 59), at(3, 460, 130), at(2, 330, 59), at(4, -200, 59)], "setup", setup=1.0)
+        self.assertEqual(got, ["lead0_left3", "lead1_left3", "lead1_left1", "lead4_left0", "lead5_left2", None, None])
+
+    def test_spin_by_five_overs(self):
+        got = self.read("odi", [dict(over=o, bowl_spin=s) for o, s in ((0, True), (4, True), (12, True), (49, True), (12, False))], "spin_ov", spin_ov=1.0)
+        self.assertEqual(got, ["from_0", "from_0", "from_10", "from_45", None])
+
+    def test_the_shape_of_an_innings_by_the_year(self):
+        """Every block of five overs has a row for each year, and steps only from its own row of the year before."""
+        rows = [dict(over=o, year=y, comp_season=f"X|{y}") for y, o in (("2023", 0), ("2023", 49), ("2024", 7), ("2024", 45))]
+        self.assertEqual(self.read("odi", rows, "gs_ov", gs_ov=1.0), ["2023_from_0", "2023_from_45", "2024_from_5", "2024_from_45"])
+        f = deliveries("odi", rows)
+        D, _ = build_design(f, indices(f), FORMATS["odi"], {**self.LAM, "gs_ov": 1.0})
+        o, labels, _ = D.blocks["gs_ov"]
+        prev, cur, _, blk = rw_walk(D.blocks)
+        steps = [(labels[a - o], labels[b - o]) for a, b, k in zip(prev, cur, blk) if k == "gs_ov"]
+        self.assertEqual(sorted(steps), sorted((f"2023_from_{v}", f"2024_from_{v}") for v in range(0, 50, 5)))
 
     def test_terms_are_there_only_when_asked_for(self):
         f = deliveries("odi", [{}])

@@ -21,7 +21,7 @@ from models.intl.backtest import folds, lab, odi, report, scoring
 from models.intl.config import FORMATS, FULL_MEMBERS
 
 NEW = {"test": "sized", "odi": "odi_sized"}
-KIN = {"test": "size3mark", "odi": "osize2mark"}      # the lab's variant with the same terms: whose view of the held-out men is used
+KIN = {"test": "size4", "odi": "osize3"}      # the lab's variant with the same terms: whose view of the held-out men is used
 OUT = config.ROOT / "data" / "backtest"
 ORDER = sorted(folds.CUTS, key=folds.CUTS.get)
 

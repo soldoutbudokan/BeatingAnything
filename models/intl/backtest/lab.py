@@ -95,8 +95,12 @@ VARIANTS["size3creasecov"], VARIANTS["osize2creasecov"] = on_top("size3crease", 
 MARK = dict(mark=60.0, fresh=10.0, had=60.0)
 VARIANTS["size3mark"], VARIANTS["osize2mark"] = on_top("size3crease", **{**MARK, "stumps": 50.0}), on_top("osize2crease", **MARK)
 VARIANTS["size3markcov"], VARIANTS["osize2markcov"] = on_top("size3mark", priors="size3mark_y2015"), on_top("osize2mark", priors="osize2mark_y2015")
-# the swings sized by the likelihood of whole matches (models/intl/swings.py), and in Tests a kind of their own for the last two innings
-VARIANTS["size4"], VARIANTS["osize3"] = on_top("size3mark", rl=15.0), on_top("osize2mark")
+# the swings sized by the likelihood of whole matches (models/intl/swings.py): some of them pass, with every five overs, every twenty (Tests)
+# and every spell of a bowler, and Tests' last two innings have sizes of their own; a Test's third innings by its lead and the time left; an
+# ODI spinner by the over, and the shape of an ODI innings by the year
+PASS = dict(rsh=70.0, rsp=25.0, short_overs=5)
+VARIANTS["size4"] = on_top("size3mark", rl=15.0, rst=30.0, rls=15.0, stage_overs=20, setup=50.0, **PASS)
+VARIANTS["osize3"] = on_top("osize2mark", spin_ov=50.0, gs_ov=100.0, **PASS)
 VARIANTS["size4cov"], VARIANTS["osize3cov"] = on_top("size4", priors="size4_y2015"), on_top("osize3", priors="osize3_y2015")
 
 

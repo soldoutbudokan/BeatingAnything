@@ -16,14 +16,14 @@ import scipy.sparse as sp
 
 from models.intl import records
 from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REGION, REM4_EDGES,
-                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
+                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
 from models.intl.records import PREFIX, SOURCES
 from models.ipl.fit import FREE, Design, Fitter, predict_eta, probs_from_eta, weights  # noqa: F401  (re-exported)
 
 KM = K - 1
 # block -> columns per label of a random-walk block. ha_y (home edge by year), ts_* (team x year) exist only when
 # their penalty keys are given (rw_ha, ts)
-RW_BLOCKS = {"cs": 1, "cs_spin": 1, "gs": 1, "gs_ph": 2, "gs_spin": 1, "ha_y": 2, "ts_bat": 1, "ts_bowl": 1}
+RW_BLOCKS = {"cs": 1, "cs_spin": 1, "gs": 1, "gs_ph": 2, "gs_spin": 1, "gs_ov": 10, "ha_y": 2, "ts_bat": 1, "ts_bowl": 1}
 RW_LAM = {"cs": "rw", "cs_spin": "rw", "ha_y": "rw_ha", "ts_bat": "rw_ts", "ts_bowl": "rw_ts"}   # walk penalty per block
 RW_GROUPED = ("cs", "ts_")   # labels 'group|time': the walk stays inside a group
 HUBER = {"cs": "huber_cs", "cs_spin": "huber_cs", "ts_bat": "huber_ts", "ts_bowl": "huber_ts"}   # knee of a Huber walk
@@ -31,11 +31,16 @@ XF_LEVELS = 4
 # swings shared by a match, a side's batting in it, one innings, one man's batting in an innings, or his bowling: block -> penalty key.
 # They exist in the fit alone: a forecast has none (the simulator draws them). Without them the fit takes the balls of an innings as
 # independent, and trusts whole sides' averages and every man's record far too much. re_late: the last two innings of a Test have swings of
-# their own size, wider and with wickets tied to runs (a pitch that breaks up, a side that bats for a draw); re_inn then has the first two
-RANDOM = {"re_match": "rm", "re_side": "rs", "re_inn": "ri", "re_late": "rl", "re_bat": "rbat", "re_bowl": "rbowl"}
+# their own size, wider and with wickets tied to runs (a pitch that breaks up, a side that bats for a draw); re_inn then has the first two.
+# re_stage, re_short and re_spell pass: a new one for every lam['stage_overs'] overs of an innings (re_lstage: of a Test's last two), for every
+# lam['short_overs'] overs, and for every spell of a bowler
+RANDOM = {"re_match": "rm", "re_side": "rs", "re_inn": "ri", "re_late": "rl", "re_stage": "rst", "re_lstage": "rls", "re_short": "rsh", "re_bat": "rbat",
+          "re_bowl": "rbowl", "re_spell": "rsp"}
 WHO = {"re_match": ("match_id",), "re_side": ("match_id", "bat_team"), "re_inn": ("match_id", "inn"), "re_late": ("match_id", "inn"),
-       "re_bat": ("match_id", "inn", "batter"), "re_bowl": ("match_id", "inn", "bowler")}
-LATE = 3   # the first innings of the late ones
+       "re_stage": ("match_id", "inn"), "re_lstage": ("match_id", "inn"), "re_short": ("match_id", "inn"),
+       "re_bat": ("match_id", "inn", "batter"), "re_bowl": ("match_id", "inn", "bowler"), "re_spell": ("match_id", "inn", "bowler")}
+LATE = 3        # the first innings of the late ones
+SPELL_GAP = 3   # a bowler who last bowled more overs ago than this begins another spell (bowling on from the other end is one or three)
 DISMISSED = [FREE.index(CLASSES.index(c)) for c in ("wicket", "runout")]
 EXTRAS = [FREE.index(CLASSES.index(c)) for c in ("wide", "noball", "byes")]
 OF = {"wkt_": DISMISSED, "ext_": EXTRAS}   # classes with a ridge of their own: a multiple of the block's (or, in wkt_walk_, of its walk's)
@@ -91,16 +96,28 @@ def fit_idx(f, lam, ref, idx=None):
 
 
 def random_labels(f, name, lam=()):
-    """Which match, side in a match, innings, or man's innings each delivery belongs to; '' for none (see re_late above)."""
+    """Which match, side in a match, innings, man's innings, stage or spell each delivery belongs to; '' for none (see re_late above)."""
     first, *more = WHO[name]
     m = f[first].astype(str)
     for c in more:
         m = m + "|" + f[c].astype(str)
-    if name == "re_late":
+    if name in ("re_stage", "re_lstage", "re_short"):
+        m = m + "|" + (f["over"].astype(int) // lam["short_overs" if name == "re_short" else "stage_overs"]).astype(str)
+    elif name == "re_spell":
+        m = m + "|" + pd.Series(spells(m, f["over"]), index=m.index).astype(str)
+    if name in ("re_late", "re_lstage"):
         m = m.where(f["inn"] >= LATE, "")
-    elif name == "re_inn" and "rl" in lam:
+    elif name == "re_inn" and "rl" in lam or name == "re_stage" and "rls" in lam:
         m = m.where(f["inn"] < LATE, "")
     return m
+
+
+def spells(who, over):
+    """Which of his spells in the innings each delivery belongs to, from 0. who: a bowler's innings; over: the over."""
+    q = pd.DataFrame({"who": np.asarray(who), "over": np.asarray(over, int)})
+    u = q.drop_duplicates().sort_values(["who", "over"], kind="stable")
+    u["n"] = (u.groupby("who", sort=False)["over"].diff() > SPELL_GAP).groupby(u["who"], sort=False).cumsum().astype(int)
+    return q.merge(u, how="left", on=["who", "over"])["n"].to_numpy()
 
 
 def own_conditions(side, country):
@@ -117,7 +134,7 @@ def own_edge(f):
 SINCE_EDGES, SINCE_END = [0, 1, 4, 12, 30], 60      # deliveries since the last wicket: the first of each row, and where the effect ends
 PAIR = ["recognised", "eight", "nine", "ten", "eleven"]
 FARM = ["better_with_ten", "better_with_eight", "ten_with_better", "eight_with_better"]
-MARKS = [45, 50, 60, 80, 90, 95, 98, 100, 105, 110, 120, 145, 150, 160, 195, 200, 210]      # a batter's own score: the first of each row
+MARKS = [10, 30, 45, 50, 60, 80, 90, 95, 98, 100, 105, 110, 120, 145, 150, 160, 195, 200, 210]      # a batter's own score: the first of each row
 RULES = ["first15", "fielding_pp", "batting_pp", "batting_pp_four_out", "middle_five_out", "death_four_out"]
 
 
@@ -233,6 +250,9 @@ def build_design(f, idx, fmt, lam):
         if "chase_w" in lam:   # chase pressure x wickets in hand (1-3, 4-6, 7-10)
             D.add("chase_w", [f"p{p}_rrr{r}_wih{w}" for p in range(3) for r in range(nr) for w in range(3)], "chase_w")
             put("chase_w", np.where(rrr >= 0, (ph * nr + rrr) * 3 + f["wih_b"].to_numpy(), -1))
+        if "spin_ov" in lam:   # spin by blocks of five overs: the phases are too wide for it
+            D.add("spin_ov", [f"from_{o}" for o in range(0, fmt.max_overs, 5)], "spin_ov")
+            put("spin_ov", f["over"].to_numpy().astype(np.int64) // 5, mask=spin)
         if "rules" in lam:     # overs bowled under field restrictions that no longer hold (never simulated)
             D.add("rules", RULES, "rules")
             put("rules", old_rules(f))
@@ -248,6 +268,12 @@ def build_design(f, idx, fmt, lam):
         l3 = f["lead3_b"].to_numpy().astype(np.int64)
         D.add("lead3", [f"lead{b}_wk{g}" for b in range(nl) for g in range(3)], "sit")
         put("lead3", np.where(l3 >= 0, l3 * 3 + wkg, -1))
+        if "setup" in lam:   # and by the time left: a side about to declare swings, one that is behind with a day to go blocks
+            nt = len(SETUP_LEFT) + 1
+            at = np.searchsorted(SETUP_LEAD, f["lead_before"].to_numpy(float), side="right") * nt
+            at += np.searchsorted(SETUP_LEFT, f["rem_ov"].to_numpy(float), side="right")
+            D.add("setup", [f"lead{a}_left{b}" for a in range(len(SETUP_LEAD) + 1) for b in range(nt)], "setup")
+            put("setup", np.where(inn == 2, at, -1))
         p12 = f["pos12_b"].to_numpy().astype(np.int64)
         D.add("pos12", [f"pos{b}_wk{g}" for b in range(10) for g in range(3)], "sit")
         put("pos12", np.where(p12 >= 0, p12 * 3 + wkg, -1))
@@ -285,6 +311,9 @@ def build_design(f, idx, fmt, lam):
     put("gs_ph", np.where(ph != 1, yi * 2 + (ph == 2), -1))
     D.add("gs_spin", [f"{y}_spin" for y in idx["years"]], "gs")
     put("gs_spin", yi, mask=spin)
+    if "gs_ov" in lam:   # ODIs: the shape of an innings has moved too, and not by whole phases
+        D.add("gs_ov", [f"{y}_from_{o}" for y in idx["years"] for o in range(0, fmt.max_overs, 5)], "gs_ov")
+        put("gs_ov", yi * RW_BLOCKS["gs_ov"] + f["over"].to_numpy().astype(np.int64) // 5)
     ci = cat("country", idx["comps"])
     D.add("comp", idx["comps"], "comp")
     put("comp", ci)
