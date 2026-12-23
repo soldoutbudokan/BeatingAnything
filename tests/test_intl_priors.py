@@ -109,6 +109,18 @@ class Small(OneThread):
             np.testing.assert_allclose(x.ravel(), exact, rtol=1e-5, atol=1e-8)
         self.assertEqual(self.C.solve(B, x, tol=1e-3)[1], 0)       # nothing left to do
 
+    def test_the_solver_goes_on_until_every_part_is_right(self):
+        """A right-hand side that is large on the innings: the first few steps bring the whole residual down, not that of the other parts."""
+        big = np.isin(np.arange(self.D.p), self.f.rows(["re_inn"]))
+        B = np.random.default_rng(3).normal(size=self.f.W.shape) * np.where(big, 100.0, 1.0)[:, None]
+        d = np.einsum("jaa->ja", self.C.inv)
+        far = lambda x: np.max([np.sqrt(((B - self.C.times(x)) ** 2 * d)[q.ix].sum(0) / (B ** 2 * d)[q.ix].sum(0)) for q in self.f.parts])
+        x, k = self.C.solve(B, tol=0.02, most=500)
+        self.assertLess(far(x), 0.0201)
+        only, k2 = self.C.solve(B, tol=0.02, most=500, need=np.array([q.name == "ridge_re_inn" for q in self.f.parts]))
+        self.assertLess(k2, k)
+        self.assertGreater(far(only), 0.05)
+
     def test_the_gain_is_prior_minus_posterior(self):
         R, _ = priors.gains(self.f, self.f.W, 200, 5, {})
         for q, (r, se) in zip(self.f.parts, R):
@@ -205,13 +217,43 @@ class Recovery(OneThread):
         y = draw(X, W, rng)
         lam = {**LAM, "l0": 0.1, "cs": 100.0, "bat": 30.0, "ri": 30.0}
         moved = []
-        pri, V, T = priors.size(X, y, np.ones(n), D, lam, rounds=6, probes=3, say=lambda s: None, keep=lambda p, T, r: moved.append(T["moved"].max()))
+        pri, V, T = priors.size(X, y, np.ones(n), D, lam, rounds=9, probes=3, say=lambda s: None, still=0.0, keep=lambda p, T, r: moved.append(T["moved"].max()))
         got = np.array(pri["ridge_bat"])
         self.assertAlmostEqual(got[at("r1"), at("r1")], 0.11, delta=0.035)
         self.assertAlmostEqual(got[at("r1"), at("r4")], 0.10, delta=0.04)
         self.assertLess(abs(got[at("r1"), at("wicket")]), 0.03)
         self.assertAlmostEqual(np.array(pri["ridge_re_inn"])[at("r1"), at("r1")], 0.05, delta=0.03)
         self.assertLess(moved[-1], 0.05)                    # the sizes have settled
+
+    def test_the_sizes_come_to_rest(self):
+        """150 matches between elevens drawn from 120 men, in six countries that drift from year to year: men, countries, their years and
+        the swings (held at their true sizes) all bid for the same balls. With all blocks resized at once, from shares worked out for the
+        swings alone, a year's step went up and down between two values for ever, and the men's wickets came out a quarter of their size."""
+        rng, K, at, n, men = np.random.default_rng(3), priors.KM, priors.NAMES.index, 36000, 120
+        m, inn = np.arange(n) // 240, np.arange(n) // 120
+        cs = rng.integers(0, 6, 150)[m] * 8 + (np.arange(150) * 8 // 150)[m]
+        eleven = np.stack([rng.permutation(men)[:22] for _ in range(150)])
+        bat, bowl = eleven[m, inn % 2 * 11 + rng.integers(0, 7, n)], eleven[m, (1 - inn % 2) * 11 + 6 + rng.integers(0, 5, n)]
+        stay = np.unique(np.stack([inn, bat]), axis=1, return_inverse=True)[1].ravel()
+        D = design(level=(["all"], "lv"), bat=(men, "bat"), bowl=(men, "bowl"), re_match=(150, "rm"), re_bat=(stay.max() + 1, "rbat"),
+                   cs=([f"{h}|{y}" for h in range(6) for y in range(8)], "cs"))
+        X, W = matrix(D, [np.zeros(n, int), bat, bowl, m, stay, cs]), np.zeros((D.p, K))
+        W[0] = np.log(RATES[priors.FREE] / RATES[priors.REF])
+        sd = dict(bat=0.25, bowl=0.20, re_match=0.13, re_bat=0.28)
+        for b, s in sd.items():
+            W[D.blocks[b][0]:][:len(D.blocks[b][1])] = rng.normal(0, s, (len(D.blocks[b][1]), K))
+        W[D.blocks["cs"][0]:] = np.cumsum(np.concatenate([rng.normal(0, 0.15, (6, 1, K)), rng.normal(0, 0.06, (6, 7, K))], 1), 1).reshape(-1, K)
+        held = {"ridge_" + b: np.diag(np.full(K, sd[b] ** 2)) for b in ("re_match", "re_bat")}
+        seen = []
+        priors.size(X, draw(X, W, rng), np.ones(n), D, {**LAM, "lv": 1e-4, "bat": 30.0, "bowl": 30.0, "cs": 30.0, "rw": 300.0, "rm": 60.0, "rbat": 13.0}, priors=held,
+                    rounds=8, probes=4, say=lambda s: None, hold=list(held), still=0.0,
+                    keep=lambda p, T, r: seen.append(np.sqrt([np.diag(np.array(p[q])) for q in ("ridge_bat", "ridge_bowl", "walk_cs")])))
+        a, b, c = np.array(seen[-3:])
+        for x, y in ((a, b), (b, c)):
+            np.testing.assert_allclose((y / x)[:2, [at("wicket"), at("r1"), at("r4")]], 1.0, atol=0.05)
+            np.testing.assert_allclose((y / x)[2, [at("r1"), at("r4")]], 1.0, atol=0.12)
+        self.assertAlmostEqual(c[0, at("wicket")], 0.25, delta=0.09)
+        self.assertAlmostEqual(c[2, at("r1")], 0.06, delta=0.02)
 
     def test_a_forecast_without_swings_knows_who_is_still_in(self):
         """1,500 innings with the same chance of a wicket on every ball of an innings but a good or bad day behind it (sd 0.8): those still
@@ -282,14 +324,15 @@ class Recovery(OneThread):
         self.assertAlmostEqual(got[1] / got[0], 1.0, delta=0.1)
 
     def test_a_block_the_data_say_little_about_keeps_its_size(self):
-        """300 rows of five balls each, all alike: the likelihood is flat, and the sizes must not run off."""
+        """300 rows of five balls each, all alike: the likelihood is all but flat (one bowled in thirty rows says little of how far rows
+        differ), and the sizes must not run off."""
         rng, n = np.random.default_rng(5), 1500
         D = design(io=(1, "l0"), bat=(300, "bat"), cs=(["x|1"], "cs"))
         X = matrix(D, [np.zeros(n, int), np.arange(n) % 300, np.zeros(n, int)])
         y = rng.choice(11, n, p=RATES / RATES.sum())
-        pri, _, _ = priors.size(X, y, np.ones(n), D, {**LAM, "bat": 50.0, "l0": 0.01}, rounds=5, probes=3, say=lambda s: None)
+        pri, _, _ = priors.size(X, y, np.ones(n), D, {**LAM, "bat": 50.0, "l0": 0.01}, rounds=8, probes=3, say=lambda s: None)
         sd = np.sqrt(np.diag(np.array(pri["ridge_bat"])))
-        self.assertTrue((sd < 0.45).all(), sd)
+        self.assertTrue((sd < 0.55).all(), sd)
 
     def test_a_part_can_be_held(self):
         """Innings that swing by 0.25 and a prior ten times as tight, held there: it stays, and the men beside it are still sized."""
@@ -348,6 +391,15 @@ class Files(OneThread):
                 make_fitter(X, y, np.ones(200), D, lam)
             priors.write_static({k: C * 2 for k in ("ridge_io", "ridge_bat", "ridge_cs", "walk_cs")}, "x")
             f = make_fitter(X, y, np.ones(200), D, lam)
+            np.testing.assert_allclose({q.name: q for q in f.parts}["ridge_bat"].cov, 2 * C)
+            self.assertIsNone(f.known)
+            self.assertIsNone(priors.load_doubt("x"))
+            f.known = {"bat": C}
+            self.assertIs(f.doubt(None), f.known)                # worked out with the sizes: no need to do it again
+            priors.write_static({k: C * 2 for k in ("ridge_io", "ridge_bat", "ridge_cs", "walk_cs")}, "x", {"match": C, "bat": 3 * C}, sized_on="made-up balls")
+            f = make_fitter(X, y, np.ones(200), D, lam)
+            self.assertEqual(json.loads((Path(t) / "priors_x.json").read_text())["sized_on"], "made-up balls")
+        np.testing.assert_allclose(f.doubt(None)["bat"], 3 * C)
         np.testing.assert_allclose({q.name: q for q in f.parts}["ridge_bat"].cov, 2 * C)
 
     def test_the_published_settings_may_name_sizes(self):

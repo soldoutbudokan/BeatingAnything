@@ -33,7 +33,7 @@ import pandas as pd
 
 from models.intl import config, records, workload
 from models.intl.backtest import elo as elo_mod
-from models.intl.backtest import folds, scoring, simulate
+from models.intl.backtest import folds, scoring, simulate, variants
 from models.intl.orders import eleven, order_seen, slots
 from models.intl.plans import RULE, Before
 from models.intl.team import integer_plan, usual_plan
@@ -73,7 +73,7 @@ def spec_of(variant):
 
 def fingerprint(variant=VARIANT):
     s = spec_of(variant)
-    more = {"fmt": s["fmt"]} if s["fmt"] else {}
+    more = {**({"fmt": s["fmt"]} if s["fmt"] else {}), **variants.sizes_stamp(s["lam"])}
     return json.dumps({"half_life": s["half_life"], "lam": s["lam"], "pool_months": POOL_MONTHS, "ref_months": REF_MONTHS, **more}, sort_keys=True)
 
 
@@ -318,11 +318,10 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     if plans not in ("before", "real"):
         raise ValueError(f"unknown plans: {plans}")
     d = folds.fold_dir(variant, fold, base)
-    out = d / f"sim_{name}.parquet"
+    out, sp_path = d / f"sim_{name}.parquet", d / "sim_params.json"
     if out.exists() and not force:
-        return pd.read_parquet(out)
-    sp_path = d / "sim_params.json"
-    sp = json.loads(sp_path.read_text())
+        return simulate.saved(out, sp_path)
+    sp, source = json.loads(sp_path.read_text()), config.file_stamp(sp_path)
     if shocks == "heldout":
         L, s = held_out_shocks(fold, variant, base)
         sp["shock"].update(L)
@@ -337,7 +336,7 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     known = (Before("odi", folds.cut_of(fold)), simulate.newcomers(d), slots("odi")) if plans == "before" else (None, simulate.newcomers(d))
     jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), *known)
     rows = collect(rows, simulate.run_jobs(sp_path, jobs, Path(cli), procs))
-    rows["variant"], rows["sim"], rows["plans"], rows["rule"] = variant, name, plans, RULE
+    rows["variant"], rows["sim"], rows["plans"], rows["rule"], rows["made_from"] = variant, name, plans, RULE, source
     rows.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(rows)} of {len(m)} ODIs simulated ({name}); unrated player slots {int(rows['unrated'].sum())}"
           + (f"; planned from earlier matches {int(rows['planned'].sum())} of {2 * len(rows)}" if plans == "before" else ""), flush=True)

@@ -147,6 +147,14 @@ def collect(rows, res):
 
 
 # %% run a fold
+def saved(out, params):
+    """A fold's saved simulations, unless the parameters they were made from have changed since (`made_from`, kept from 23 December 2026 on)."""
+    rows = pd.read_parquet(out)
+    if "made_from" in rows and params.exists() and set(rows["made_from"]) != {config.file_stamp(params)}:
+        raise RuntimeError(f"{out} was made from other parameters than {params.name} now holds: simulate again with --force")
+    return rows
+
+
 def apply_job_edit(jobs, rows, fold, job_edit, variant=None):
     """Call job_edit(job, row, fold) on every job (pre-toss and toss-known runs of a match get the same row)."""
     if job_edit is None:
@@ -164,11 +172,10 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
     if plans not in ("before", "real"):
         raise ValueError(f"unknown plans: {plans}")
     d = folds.fold_dir(variant, fold, base)
-    out = d / f"sim_{name}.parquet"
+    out, sp_path = d / f"sim_{name}.parquet", d / (f"sim_params_{params}.json" if params else "sim_params.json")
     if out.exists() and not force:
-        return pd.read_parquet(out)
-    sp_path = d / (f"sim_params_{params}.json" if params else "sim_params.json")
-    sp = json.loads(sp_path.read_text())
+        return saved(out, sp_path)
+    sp, source = json.loads(sp_path.read_text()), config.file_stamp(sp_path)
     if edit is not None:
         sp = edit(sp, fold) or sp
         sp_path = d / f"sim_params_{name}.json"
@@ -179,7 +186,7 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
     jobs, rows = build_jobs(sp, m, f, styles, fold, n, *known)
     jobs = apply_job_edit(jobs, rows, fold, job_edit, variant)
     rows = collect(rows, run_jobs(sp_path, jobs, Path(cli), procs))
-    rows["variant"], rows["sim"], rows["plans"], rows["rule"] = variant, name, plans, RULE
+    rows["variant"], rows["sim"], rows["plans"], rows["rule"], rows["made_from"] = variant, name, plans, RULE, source
     rows.to_parquet(out, index=False)
     print(f"[{variant}/{fold}] {len(rows)} matches simulated ({name}); unrated player slots {int(rows['unrated'].sum())}", flush=True)
     return rows

@@ -98,7 +98,7 @@ def tune(m, start=TUNE_START, end=TUNE_END, strict=True, grid=GRID):
 
 
 # %% benchmark table
-def build(strict=True, path=None, out=None):
+def build(strict=True, path=None, out=None, fold_list=None):
     """Tune, then write elo.parquet: per match the live forecast (elo_A) and the forecast frozen at the cut-off of
     the fold whose window holds the match (elo_cut_A)."""
     m = matches(path)
@@ -106,7 +106,7 @@ def build(strict=True, path=None, out=None):
     e, _ = run(m, t["K"], t["H"], t["decay"], strict)
     m["elo_A"] = e
     m["elo_cut_A"] = np.nan
-    for f in folds.FOLDS:
+    for f in fold_list or folds.FOLDS:
         lo, hi = folds.window(f)
         k = ((m["date"] >= lo) & (m["date"] < hi)).to_numpy()
         m.loc[k, "elo_cut_A"] = run(m, t["K"], t["H"], t["decay"], strict, freeze=lo)[0][k]
@@ -120,8 +120,9 @@ def build(strict=True, path=None, out=None):
     return m
 
 
-def load(path=None):
+def load(path=None, fold_list=None):
+    """The saved benchmark, or a new one. fold_list: whose cut-offs a new one is frozen at (the folds in use unless given)."""
     p = path or folds.BASE / f"elo{folds.TAG}.parquet"
     if not p.exists():
-        return build(out=p)
+        return build(out=p, fold_list=fold_list)
     return pd.read_parquet(p)

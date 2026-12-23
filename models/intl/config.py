@@ -4,6 +4,7 @@ One pipeline, two formats. Everything that differs between them (innings structu
 the Fmt record so the fit, ratings, simulator and exports are written once.
 """
 # %% imports
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,8 +38,10 @@ WK_GROUP = np.array([0, 0, 0, 0, 1, 1, 1, 2, 2, 2])  # wickets down 0-3, 4-6, 7-
 FULL_MEMBERS = ["Australia", "Bangladesh", "England", "India", "Ireland", "New Zealand", "Pakistan", "South Africa",
                 "Sri Lanka", "West Indies", "Zimbabwe", "Afghanistan"]
 # the sides that have played Tests all through the data: in ODIs the rest are a tier of their own (fit block "bat_tier", "bowl_tier"). Kept
-# as it is whatever sides are made full members, so that a side does not change tiers between two matches
-SENIOR = ["Australia", "Bangladesh", "England", "India", "New Zealand", "Pakistan", "South Africa", "Sri Lanka", "West Indies", "Zimbabwe"]
+# as it is whatever sides are made full members, so that a side does not change tiers between two matches. The three made up of their men
+# go with them
+SENIOR = ["Australia", "Bangladesh", "England", "India", "New Zealand", "Pakistan", "South Africa", "Sri Lanka", "West Indies", "Zimbabwe",
+          "Africa XI", "Asia XI", "ICC World XI"]
 TEAM_SHORT = {"Australia": "AUS", "Bangladesh": "BAN", "England": "ENG", "India": "IND", "Ireland": "IRE",
               "New Zealand": "NZ", "Pakistan": "PAK", "South Africa": "SA", "Sri Lanka": "SL", "West Indies": "WI",
               "Zimbabwe": "ZIM", "Afghanistan": "AFG", "Netherlands": "NED", "Scotland": "SCO", "Nepal": "NEP",
@@ -151,6 +154,11 @@ TEST = Fmt(
     debut_prior="both", sub_unrated=True, captain=True, shock_file="shocks_test.json",
 )
 FORMATS = {"odi": ODI, "test": TEST}
+
+
+def file_stamp(path):
+    """A short name for what a file holds, to tell whether a result was made from it."""
+    return hashlib.sha1(Path(path).read_bytes()).hexdigest()[:12]
 
 
 def sized(terms, priors, **more):

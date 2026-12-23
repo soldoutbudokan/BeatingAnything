@@ -161,6 +161,18 @@ def pinball(qs, levels, y):
     return np.mean(np.maximum(tau * u, (tau - 1) * u), axis=1)
 
 
+def innings_loss(d, sides=("A", "B"), suffix="t1{}"):
+    """Per match, the mean loss (runs) of the 5, 25, 50, 75 and 95% points quoted for each side's first innings: twice the quantile loss, so
+    near the CRPS. A side without a first innings is left out; NaN if neither had one."""
+    out = []
+    for s in sides:
+        c = suffix.format(s)
+        loss = 2 * pinball(d[[f"q{q:02d}_{c}" for q in (5, 25, 50, 75, 95)]].to_numpy(float), (0.05, 0.25, 0.5, 0.75, 0.95), d[c])
+        out.append(np.where(d[c].notna(), loss, np.nan))
+    n = np.sum([~np.isnan(x) for x in out], axis=0)
+    return np.where(n > 0, np.nansum(out, axis=0) / np.maximum(n, 1), np.nan)
+
+
 def crps_normal(mu, sd, y):
     """CRPS of a normal forecast (closed form)."""
     from scipy.stats import norm

@@ -15,12 +15,18 @@ Two ways to size the shocks a fold is simulated with:
     python -m models.intl.uncertainty.sizing --write-static [VARIANT]   pooled sizes -> models/intl/static/shocks_test.json
     python -m models.intl.backtest sim VARIANT --name unc_lofo --edit models.intl.uncertainty.sizing:edit_lofo
 
+For the comparison of 2019 to 2026 with the model of December 2026 (models/intl/backtest/confirm.py) the first Test model gets one set of
+sizes, from its held-out innings of 2015 to 2018, as the new one's were found before 2019: "lofo" gave its early folds what later ones showed.
+
+    python -m models.intl.backtest sim adopted <folds> --name same --edit models.intl.uncertainty.sizing:edit_early
+
 The edit functions size from the variant named by the environment variable UNC_VARIANT (default "baseline"),
 because the harness passes edit() only the parameters and the fold. make_edit(variant, mode) gives one directly.
 """
 # %% imports
 import json
 import os
+import pickle
 import sys
 
 import numpy as np
@@ -112,6 +118,31 @@ def edit_lofo(sp, fold):
 
 def edit_strict(sp, fold):
     return make_edit(os.environ.get("UNC_VARIANT", "baseline"), "strict")(sp, fold)
+
+
+# %% the first model's sizes from 2015 to 2018, for the folds of 2019 on
+def early_innings(fold):
+    """Innings residuals of the first Test model in a year it had not seen (2015 to 2018: the lab's fits of it)."""
+    from models.intl.backtest import lab, resid
+    from models.intl.fit import map_env
+    d = folds.fold_dir("lab_test_base", fold)
+    out = d / "unc_innings.parquet"
+    if not out.exists():
+        m, (cut, end) = pickle.loads((d / "model.pkl").read_bytes()), folds.window(fold)
+        f = lab.frame("test", "old")
+        f = lab.fold_rows(f[f["date"] < end], "test", fold)
+        test = map_env(f[f["date"] < cut], lab.held_out_rows(f, cut, "test", "base"))
+        innings_table(resid.priced(m, test, "test").assign(fold=fold)).to_parquet(out, index=False)
+    return pd.read_parquet(out)
+
+
+def edit_early(sp, fold):
+    """The one set of sizes for every fold from 2019 on."""
+    if folds.cut_of(fold) < pd.Timestamp("2019-01-01"):
+        raise ValueError(f"{fold} is one of the years these sizes come from")
+    S = sizes(pool([moments(early_innings(f)) for f in folds.TUNE]))
+    sp["shock"].update({KEYS[a]: chol(S[a]) for a in AXES})
+    return sp
 
 
 # %% the published build's sizes (static/shocks_test.json)

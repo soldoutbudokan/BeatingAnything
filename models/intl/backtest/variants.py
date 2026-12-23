@@ -17,7 +17,7 @@ Later streams add their variants here, or pass a spec as JSON on the command lin
 # %% imports
 import json
 
-from models.intl.config import sized
+from models.intl.config import STATIC, file_stamp, sized
 
 # the adopted settings when the baseline folds were fitted (static/hyper_test.json, December 2026), pinned so a
 # later change to the adopted file cannot silently change what "baseline" means
@@ -91,7 +91,15 @@ def hyper_of(spec):
 def fingerprint(spec):
     """The parts of a spec that change a fit (cache key check)."""
     H, lam = hyper_of(spec)
-    return json.dumps({"half_life": H, "lam": lam, "fmt": spec.get("fmt") or {}}, sort_keys=True)
+    return json.dumps({"half_life": H, "lam": lam, "fmt": spec.get("fmt") or {}, **sizes_stamp(lam)}, sort_keys=True)
+
+
+def sizes_stamp(lam):
+    """What tells one file of sizes from another under the same name (static/priors_<name>.json); nothing for a fit with plain ridges."""
+    if not lam.get("priors"):
+        return {}
+    p = STATIC / f"priors_{lam['priors']}.json"
+    return {"sizes": file_stamp(p) if p.exists() else None}
 
 
 def stack(base, note, **lam):

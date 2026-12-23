@@ -104,6 +104,8 @@ VARIANTS["osize3"] = on_top("osize2mark", spin_ov=50.0, gs_ov=100.0, **PASS)
 VARIANTS["size4cov"], VARIANTS["osize3cov"] = on_top("size4", priors="size4_y2015"), on_top("osize3", priors="osize3_y2015")
 # sides outside the ten that have always played Tests: against the ten the fit had them too strong, on its own training balls as well
 VARIANTS["osize3tier"] = on_top("osize3cov", tier=10.0)
+# men new to the format: bowlers without an ODI ball gave away more than their forecasts
+VARIANTS["osize3new"] = on_top("osize3tier", new=10.0)
 
 
 # %% data
@@ -219,8 +221,10 @@ def fit(key, name, fold, f=None, warm=None, maxiter=300, tol=1e-7, force=False):
         from models.intl.priors import PriorFitter
         at = folds.BASE / f"priors_{key}_{pri}.json"
         starts = [(f"sizes:{fold}", at.with_suffix(".pkl"))] * pri.endswith("_" + fold) + own + starts
-        pri = json.loads(at.read_text())
+        pri, doubt = json.loads(at.read_text()), at.with_name(at.name.replace("priors_", "doubt_", 1))
         fitr = PriorFitter(X, fk["y"].to_numpy(), w[keep], D, lam, pri)
+        if doubt.exists():
+            fitr.known = {k: np.array(c) for k, c in json.loads(doubt.read_text()).items()}
     else:
         fitr, starts = RWFitter(X, fk["y"].to_numpy(), w[keep], D, lam), starts + own
     W0, src = None, None

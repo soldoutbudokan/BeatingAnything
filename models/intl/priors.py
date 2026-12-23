@@ -1,6 +1,7 @@
 """Priors of the ball model, sized from the training deliveries alone.
 
     python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 4] [--start FILE] [--hold]
+    python -m models.intl.priors test size3crease h2019a --doubt          (what a fit with that run's sizes does not know)
     python -m models.intl.priors test size3crease h2019a --publish        (that run's sizes into static/priors_test.json, for the build)
 
 A coefficient row holds ten log-odds against a dot ball (wide ... six), one per outcome. Every block of rows (batters, grounds, a host's
@@ -8,16 +9,21 @@ years, ...) is taken as draws from one normal distribution with mean zero, and t
 covariance: a full 10 x 10 matrix, so a man's fours tell the fit something about his sixes. A random walk has such a matrix for its steps.
 
 The covariances are the ones that make the training data most likely (Laplace approximation). Each round fits the model, reads off what the
-data say of every row and how surely, and gives each block the covariance under which those rows are most likely (see `resize`). No held-out
-ball is read, so there is nothing to tune: how much to believe a batter, a ground or a year comes out of the data. The model needs an
-overall level of its own (lam["lv"]): with every block drawn to zero, the base rates would end up in one of them and pass for its spread.
+data say of every row and how surely, and gives each block the covariance under which those rows are most likely (see `resize`), until the
+sizes stay where they are. No held-out ball is read, so there is nothing to tune: how much to believe a batter, a ground or a year comes out
+of the data. The model needs an overall level of its own (lam["lv"]): with every block drawn to zero, the base rates would end up in one of
+them and pass for its spread.
 
 This holds only with the swings that a match, a side's batting in it, an innings, or a man's own innings share in the fit (fit.RANDOM).
 Without them the balls of an innings pass for independent, and whole sides, grounds and years look far better known than they are. A forecast
 of one ball knows no swing, so `marginal` then fits the match situation again without them. Their own sizes come from whole matches
 (models/intl/swings.py); --hold leaves them as they stand in FILE.
 
-Files: data/processed/intl/backtest/priors_<format>_<variant>_<fold>.json, {part: covariance}, and a .csv with every round's table.
+What a fit does not know (`doubt`) goes with its sizes: deliveries fade by a half-life, so every fit rests on about as many as the last, and
+from 2015 to 2018 it stayed the same within a few hundredths. It takes long to work out, so it is done once and kept beside the sizes.
+
+Files: data/processed/intl/backtest/priors_<format>_<variant>_<fold>.json, {part: covariance} (every round's beside it, .r1.json and so on),
+a .csv with every round's table, and doubt_<format>_<variant>_<fold>.json.
 """
 # %% imports
 import argparse
@@ -131,7 +137,11 @@ class Part:
 
 
 class PriorFitter(RWFitter):
-    """RWFitter whose parts have a covariance across the outcomes each. Parts without one in `priors` start from the penalties in lam."""
+    """RWFitter whose parts have a covariance across the outcomes each. Parts without one in `priors` start from the penalties in lam.
+
+    known: what a fit with these sizes does not know, if that has been worked out (`load_doubt`)."""
+
+    known = None
 
     def __init__(self, X, y, w, D, lam, priors=None):
         super().__init__(X, y, w, D, lam)
@@ -237,7 +247,7 @@ class PriorFitter(RWFitter):
 
     def doubt(self, f):
         """What the fit does not know, for the simulator to draw; f: its deliveries."""
-        return doubt(self, f)
+        return doubt(self, f) if self.known is None else self.known
 
     def rows(self, names):
         return np.concatenate([np.arange(o, o + len(l)) for b, (o, l, _) in self.D.blocks.items() if b in names] or [np.zeros(0, int)])
@@ -281,6 +291,9 @@ class Curvature:
     def __init__(self, fitr, W):
         self.f, self.P, self.out = fitr, fitr.probs(W), np.zeros((fitr.n, KM))
         self.inv = np.linalg.inv(fitr.row_curves(W))
+        self.part = np.empty(fitr.p, np.int64)
+        for i, q in enumerate(fitr.parts):
+            self.part[q.ix] = i
 
     def times(self, V):
         f, g = self.f, np.zeros((self.f.p, KM))
@@ -289,31 +302,34 @@ class Curvature:
         _xtg(f.Xc.indptr, f.Xc.indices, f.Xc.data, self.out, g)
         return g + f.penalty(V)[1]
 
-    def solve(self, B, x=None, tol=0.02, most=150):
-        """Conjugate gradients from x (or zero), until the residual is `tol` of B's size. Returns (solution, steps)."""
-        near = lambda r: np.einsum("jab,jb->ja", self.inv, r)
+    def solve(self, B, x=None, tol=0.02, most=150, need=None):
+        """Conjugate gradients from x (or zero), until the residual of every part is `tol` of the size of its own right-hand side, outcome
+        by outcome. Over all rows together, tens of thousands of swings would hide that a block of thirty is still far off, and over all
+        outcomes one with hardly any spread is hidden by the others. need: the parts that have to be right (a mask), all of them if None.
+        Returns (solution, steps)."""
+        near, d = lambda r: np.einsum("jab,jb->ja", self.inv, r), np.einsum("jaa->ja", self.inv)
+        size = lambda r: np.stack([np.bincount(self.part, r[:, a] ** 2 * d[:, a], minlength=len(self.f.parts)) for a in range(KM)], 1)
         x, r = (np.zeros_like(B), B.copy()) if x is None else (x.copy(), B - self.times(x))
-        stop, z = tol ** 2 * float((B * near(B)).sum()), near(r)
+        stop, z, it = tol ** 2 * size(B), near(r), 0
+        if need is not None:
+            stop[~need] = np.inf
         p, rz = z.copy(), float((r * z).sum())
-        if rz < stop:
-            return x, 0
-        for it in range(most):
+        while it < most and (size(r) > stop).any():
             Ap = self.times(p)
             a = rz / float((p * Ap).sum())
             x += a * p
             r -= a * Ap
             z = near(r)
-            new = float((r * z).sum())
-            if new < stop:
-                break
-            p, rz = z + (new / rz) * p, new
-        return x, it + 1
+            old, rz, it = rz, float((r * z).sum()), it + 1
+            p = z + (rz / old) * p
+        return x, it
 
 
 # %% what the fit does not know
-def errors(fitr, W, draws, seed=0, tol=0.02):
+def errors(fitr, W, draws, seed=0, tol=0.05, most=250):
     """Draws of the coefficients' errors: normal, with the inverse of the penalised curvature at W for covariance. Each solves the
-    curvature against noise that has the curvature for covariance: every delivery's outcome drawn again, and every prior's rows."""
+    curvature against noise that has the curvature for covariance: every delivery's outcome drawn again, and every prior's rows. The
+    solution has to be right in every part but the swings' (thousands of rows, each nearly alone, which are right long before)."""
     C, rng = Curvature(fitr, W), np.random.default_rng(seed)
     cum, at, root_w = C.P.cumsum(1), np.arange(fitr.n), np.sqrt(fitr.w)[:, None]
     L = [np.linalg.cholesky(q.prec).T for q in fitr.parts]
@@ -326,7 +342,7 @@ def errors(fitr, W, draws, seed=0, tol=0.02):
         _xtg(fitr.Xc.indptr, fitr.Xc.indices, fitr.Xc.data, G, z)
         for q, l in zip(fitr.parts, L):
             q.add(z, np.sqrt(q.s) * (rng.standard_normal((len(q.ix), KM)) @ l))
-        yield C.solve(z, tol=tol)[0]
+        yield C.solve(z, tol=tol, most=most, need=np.array([q.name[6:] not in RANDOM for q in fitr.parts]))[0]
 
 
 def doubt(fitr, f, draws=24, years=2.0, seed=0):
@@ -418,12 +434,12 @@ def spreads(d, b, s):
     return out
 
 
-def resize(part, W, H, gain, own=OWN, steps=40, pace=1.0):
+def resize(part, W, H, gain, own=OWN, steps=40):
     """A part's next covariance: the most likely one given what the data say of each row, by Fisher scoring with step halving.
 
     A block of a few rows cannot say how ten outcomes move together, or even how far each one does. So the outcomes are first sized apart
     (`spreads`), and the matrix is then drawn to those variances with `own` rows' worth of belief. What the data say of a row leans on the
-    present size of the other blocks, so no spread changes by more than a factor two a round, and with `pace` 0.5 it goes half the way."""
+    present size of the other blocks, so no spread changes by more than a factor two a round."""
     I, s, U0 = informed(part, H, gain), part.s[:, 0], part.of(W)
     B = np.einsum("jab,jb->ja", I + part.prec, U0)
     d = np.maximum(np.einsum("jaa->ja", I), 1e-12)
@@ -460,14 +476,25 @@ def resize(part, W, H, gain, own=OWN, steps=40, pace=1.0):
             break
     L, Li = root(part.cov), root(part.cov, -0.5)
     v, U = np.linalg.eigh(Li @ C @ Li)
-    return L @ (U * np.clip(v, 0.25, 4.0) ** pace) @ U.T @ L
+    return L @ (U * np.clip(v, 0.25, 4.0)) @ U.T @ L
 
 
-def gains(fitr, W, probes, seed, last):
+def damped(old, new, was=None):
+    """Blocks that share a signal are all resized at once, so together they can go too far, and come back the next round, and so on for ever.
+    So an outcome's spread goes half as far as before whenever it turns round, and a fifth further than before while it does not.
+    Returns (covariance, (share of the way, move) for the next round)."""
+    move = 0.5 * np.log(np.diag(new) / np.diag(old))
+    share, before = was if was is not None else (np.ones(KM), np.zeros(KM))
+    share = np.where(move * before < 0, share / 2, np.minimum(1.2 * share, 1.0))
+    z = np.exp((share - 1.0) * move)
+    return new * np.outer(z, z), (share, move)
+
+
+def gains(fitr, W, probes, seed, last, need=None):
     """For every part, the share of each outcome's prior variance that the data take away, averaged over its rows, and its standard error,
     from random probes of the inverse curvature. Taking prior minus posterior inside each probe removes most of its noise: where the data
     say little the two are nearly equal. The probes are the same in every round, so their noise does not jog the sizes, and each solve
-    starts from the last round's answer, kept in `last`."""
+    starts from the last round's answer, kept in `last`. need: the parts whose share is wanted."""
     C, out, its, rng = Curvature(fitr, W), [[] for _ in fitr.parts], 0, np.random.default_rng(seed)
     for i in range(probes):
         z, eps = np.zeros((fitr.p, KM)), []
@@ -475,7 +502,7 @@ def gains(fitr, W, probes, seed, last):
             e = rng.choice((-1.0, 1.0), (len(q.ix), KM))
             eps.append(e)
             q.add(z, e * np.sqrt(q.s))
-        x, k = C.solve(z, last.get(i))
+        x, k = C.solve(z, last.get(i), tol=0.05, most=250, need=need)
         last[i], its = x, its + k
         for q, e, o in zip(fitr.parts, eps, out):
             o.append((e @ q.cov - np.sqrt(q.s) * q.of(x)) * e / np.diag(q.cov))
@@ -488,71 +515,109 @@ def gains(fitr, W, probes, seed, last):
 
 
 # %% the loop
-def table(fitr, new, R, fit):
-    """One line per part: rows, coefficients the data pin down, how far the spreads they pin down moved, every outcome's, two correlations,
-    and `fit_`: the fitted rows' mean square over what the old size makes of it (above one: too small)."""
+def table(fitr, new, R, fit, moves):
+    """One line per part: rows, coefficients the data pin down, how far the spreads they pin down want to move, every outcome's spread, two
+    correlations, and `fit_`: the fitted rows' mean square over what the old size makes of it (above one: too small)."""
     rows, at = [], NAMES.index
-    for q, c, r, f in zip(fitr.parts, new, R, fit):
-        a, b = np.sqrt(np.diag(q.cov)), np.sqrt(np.diag(c))
-        rows.append(dict(part=q.name, rows=len(q.ix), pinned=float(r[0].sum()) * len(q.ix),
-                         moved=float(r[0] @ np.abs(np.log(b / a)) / r[0].sum()), **{n: b[k] for k, n in enumerate(NAMES)},
+    for q, c, r, f, m in zip(fitr.parts, new, R, fit, moves):
+        b, known = np.sqrt(np.diag(c)), np.maximum(r[0] - r[1], 1e-9)
+        rows.append(dict(part=q.name, rows=len(q.ix), pinned=float(r[0].sum()) * len(q.ix), moved=float(known @ np.abs(m) / known.sum()),
+                         **{n: b[k] for k, n in enumerate(NAMES)},
                          r14=c[at("r1"), at("r4")] / (b[at("r1")] * b[at("r4")]), r46=c[at("r4"), at("r6")] / (b[at("r4")] * b[at("r6")]),
                          **{"fit_" + n: f[at(n)] for n in ("wide", "wicket", "r1", "r4", "r6")}))
     return pd.DataFrame(rows)
 
 
-def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None, hold=()):
+def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None, hold=(), still=0.02):
     """Covariances for every part of a design but the overall level, the parts of a few rows and those named in `hold`, which stay as they
-    are. Returns ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from."""
-    last = {}
+    are. Goes on until the spreads want to move by less than `still`, averaged over what the data pin down, and none is still growing, or for
+    `rounds` rounds. Returns ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from."""
+    last, was = {}, {}
     for r in range(rounds):
         t = time.time()
         f = PriorFitter(X, y, w, D, lam, priors)
         res = f.solve(W)
         W, tf = f.W, time.time() - t
-        R, its = gains(f, W, probes, seed, last)
+        need = np.array([len(q.ix) >= FEW and q.name not in hold for q in f.parts])
+        R, its = gains(f, W, probes, seed, last, need)
         H = f.row_curves(W, prior=False)
-        new, fit = [], []
-        for q, g in zip(f.parts, R):
-            if len(q.ix) < FEW or q.name in hold:
-                c, u = q.cov, np.full(KM, np.nan)
+        new, fit, moves = [], [], []
+        for q, g, n in zip(f.parts, R, need):
+            if n:
+                c, was[q.name] = damped(q.cov, resize(q, W, H, g), was.get(q.name))
+                u, m = (q.s * q.of(W) ** 2).sum(0) / q.s.sum() / np.diag(q.cov) / np.maximum(g[0], 1e-9), was[q.name][1]
             else:
-                c = resize(q, W, H, g, pace=1.0 if r < 4 else 0.5)
-                u = (q.s * q.of(W) ** 2).sum(0) / q.s.sum() / np.diag(q.cov) / np.maximum(g[0], 1e-9)
+                c, u, m = q.cov, np.full(KM, np.nan), np.zeros(KM)
             new.append(c)
             fit.append(u)
-        T = table(f, new, R, fit)
+            moves.append(m)
+        T = table(f, new, R, fit, moves)
         priors = {q.name: np.round(c, 8).tolist() for q, c in zip(f.parts, new)}
-        m = T[(T["pinned"] > 0.5 * KM) & ~T["part"].isin(hold)]["moved"]
-        say(f"round {r + 1}: fit {res.nit} steps {tf:.0f}s, probes of {its} steps, {time.time() - t:.0f}s in all; loss {res.fun:.0f}; "
-            f"spreads moved {100 * m.mean():.0f}% on average, {100 * m.max():.0f}% at most ({T.loc[m.idxmax(), 'part']})")
+        m = T[need & (T["pinned"] > 0.5 * KM)]
+        mean = float(m["moved"] @ m["pinned"] / m["pinned"].sum()) if len(m) else 0.0
+        if len(m):
+            say(f"round {r + 1}: fit {res.nit} steps {tf:.0f}s, probes of {its} steps, {time.time() - t:.0f}s in all; loss {res.fun:.0f}; "
+                f"spreads want to move by {100 * mean:.1f}% on average, {100 * m['moved'].max():.0f}% at most ({m.loc[m['moved'].idxmax(), 'part']})")
         if keep:
             keep(priors, T, r)
+        grows = max((float((m * (np.diag(c) > 1e-4)).max()) for m, c in zip(moves, new)), default=0.0)     # a spread that starts far too small
+        if mean < still and grows < 0.2:                                                                   # pins nothing down at first
+            break
     return priors, W, T
+
+
+def load(name):
+    """static/priors_<name>.json: {"cov": {part: covariance}, "doubt": {what: covariance}, and where they come from}."""
+    d = json.loads((STATIC / f"priors_{name}.json").read_text())
+    assert d["outcomes"] == NAMES, "sized for other outcomes"
+    return d
 
 
 def load_sizes(name):
     """{part: covariance} of static/priors_<name>.json."""
-    d = json.loads((STATIC / f"priors_{name}.json").read_text())
-    assert d["outcomes"] == NAMES, "sized for other outcomes"
-    return d["cov"]
+    return load(name)["cov"]
 
 
-def write_static(priors, name, **info):
+def load_doubt(name):
+    """What a fit with those sizes does not know: {match, side, bat, bowl: covariance}, or None if the file does not say."""
+    d = load(name).get("doubt")
+    return {k: np.array(c) for k, c in d.items()} if d else None
+
+
+def write_static(priors, name, doubt=None, **info):
     """Sizes as the build reads them: static/priors_<name>.json, tracked, one line per part."""
-    d = [f' "{k}": {json.dumps([[float(f"{x:.4g}") for x in r] for r in c])}' for k, c in priors.items()]
+    show = lambda C: ",\n".join(f' "{k}": {json.dumps([[float(f"{x:.4g}") for x in r] for r in np.asarray(c).tolist()])}' for k, c in C.items())
     head = "".join(f' "{k}": {json.dumps(v)},\n' for k, v in {**info, "outcomes": NAMES}.items())
+    more = f',\n "doubt": {{\n{show(doubt)}}}' if doubt else ""
     p = STATIC / f"priors_{name}.json"
-    p.write_text("{\n" + head + ' "cov": {\n' + ",\n".join(d) + "}\n}\n")
+    p.write_text("{\n" + head + ' "cov": {\n' + show(priors) + "}" + more + "\n}\n")
     return p
 
 
 def publish(key, name, fold):
-    """Copy a run's sizes to static/priors_<key>.json."""
+    """Copy a run's sizes to static/priors_<key>.json, with what a fit that has them does not know."""
     from models.intl.backtest import folds
     p = folds.BASE / f"priors_{key}_{name}_{fold}.json"
     rounds = int(pd.read_csv(p.with_suffix(".csv"))["round"].max())
-    return write_static(json.loads(p.read_text()), key, sized_on=f"deliveries before {folds.cut_of(fold).date()}", variant=name, rounds=rounds)
+    return write_static(json.loads(p.read_text()), key, json.loads((p.parent / f"doubt_{key}_{name}_{fold}.json").read_text()),
+                        sized_on=f"deliveries before {folds.cut_of(fold).date()}", variant=name, rounds=rounds)
+
+
+def write_doubt(key, name, fold):
+    """Work out what a fit with a run's sizes does not know, for the simulator to draw, and write it beside them."""
+    from models.intl.backtest import folds, lab
+    from models.intl.backtest.warm import warm_start
+    from models.intl.config import FORMATS
+    from models.intl.fit import build_design
+    f, w, idx, hl, lam, _, _ = lab.training(key, name, fold)
+    at = folds.BASE / f"priors_{key}_{name}_{fold}.json"
+    d = pickle.loads(at.with_suffix(".pkl").read_bytes())
+    D, X = build_design(f, idx, FORMATS[key], lam)
+    fitr = PriorFitter(X, f["y"].to_numpy(), w, D, lam, json.loads(at.read_text()))
+    fitr.fit(warm_start(d["W"], d["blocks"], D.blocks, D.p)[0])
+    out = doubt(fitr, f)
+    (at.parent / f"doubt_{key}_{name}_{fold}.json").write_text(json.dumps({k: np.round(c, 8).tolist() for k, c in out.items()}))
+    return out
 
 
 def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
@@ -575,7 +640,8 @@ def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
     hist = []
 
     def keep(priors, T, r):
-        out.write_text(json.dumps(priors))
+        for p in (out, out.with_suffix(f".r{r + 1}.json")):
+            p.write_text(json.dumps(priors))
         hist.append(T.assign(round=r + 1))
         pd.concat(hist).to_csv(out.with_suffix(".csv"), index=False)
     print(f"{key} {name}/{fold}: {len(f):,} deliveries, {D.p:,} rows", flush=True)
@@ -589,9 +655,11 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("key"), a.add_argument("variant"), a.add_argument("fold")
     a.add_argument("--rounds", type=int, default=8), a.add_argument("--probes", type=int, default=4), a.add_argument("--start")
-    a.add_argument("--hold", action="store_true"), a.add_argument("--publish", action="store_true")
+    a.add_argument("--hold", action="store_true"), a.add_argument("--publish", action="store_true"), a.add_argument("--doubt", action="store_true")
     a = a.parse_args()
     if a.publish:
         print("wrote", publish(a.key, a.variant, a.fold))
+    elif a.doubt:
+        print(pd.DataFrame({k: np.sqrt(np.diag(c)) for k, c in write_doubt(a.key, a.variant, a.fold).items()}, NAMES).T.round(3).to_string())
     else:
         print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start, a.hold)[2].round(3).to_string(index=False))

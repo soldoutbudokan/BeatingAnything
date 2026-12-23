@@ -21,8 +21,9 @@ def parse(entry):
     return v, s or "base"
 
 
-def frame(entries, fold_list=None, base=None, toss=False, market_path=None):
-    """One row per held-out match: facts, each entry's p_A/p_B/p_draw as <entry>_A/_B/_draw, Elo, market."""
+def frame(entries, fold_list=None, base=None, toss=False, market_path=None, elo=None):
+    """One row per held-out match: facts, each entry's p_A/p_B/p_draw as <entry>_A/_B/_draw, Elo, market. elo: the benchmark's table, if not the
+    one of the folds in use."""
     pre = "q" if toss else "p"
     d = None
     for e in entries:
@@ -32,11 +33,13 @@ def frame(entries, fold_list=None, base=None, toss=False, market_path=None):
         x = x.rename(columns={c: f"{e}|{c}" for c in x.columns if c.startswith(("x_", "sd_t1", "q0", "q2", "q5", "q7", "q9"))})
         keep = [c for c in x.columns if c.startswith(e)]
         d = x.drop(columns=[c for c in x.columns if c.startswith(("p_", "q_"))]) if d is None else d.merge(x[["match_id"] + keep], on="match_id")
-    el = elo_mod.load()
-    el["match_id"] = el["match_id"].astype(str)
+    el = elo_mod.load() if elo is None else elo
+    el = el.assign(match_id=el["match_id"].astype(str))
     d = d.merge(el[["match_id", "elo_A", "elo_cut_A"]], on="match_id", how="left")
     if d["elo_A"].isna().any():
         raise RuntimeError("a held-out match has no Elo forecast")
+    if d["elo_cut_A"].isna().any():
+        raise RuntimeError(f"{int(d['elo_cut_A'].isna().sum())} held-out matches have no Elo frozen at their fold's cut-off: this table was built for other folds")
     if market_path:
         d = d.merge(market.wide(market.load(market_path), d), on="match_id", how="left")
     return d.sort_values("date").reset_index(drop=True)

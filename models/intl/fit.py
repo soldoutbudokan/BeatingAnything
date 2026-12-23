@@ -397,6 +397,11 @@ def build_design(f, idx, fmt, lam):
         for side in ("bat", "bowl"):
             D.add(side + "_tier", ["other"], "tier")
             put(side + "_tier", np.zeros(n, np.int64), mask=~f[side + "_team"].astype(str).isin(SENIOR).to_numpy())
+    if "new" in lam:   # men in their first two spans of experience. The rows of bat_exp and bowl_exp have one size between them, so near
+        for side in ("bat", "bowl"):       # nothing that what new men share was left to each one's own rating, which a man without one goes without
+            D.add(side + "_new", ["first", "second"], "new")
+            e = f[f"exp_{side}_row"].to_numpy().astype(np.int64)
+            put(side + "_new", np.where(e < 2, e, -1))
     if "xf" in lam:
         for pre, name in (("xb", "bat_xf"), ("xw", "bowl_xf")):
             D.add(name, [f"x{k}" for k in range(1, XF_LEVELS)] + ["rate_a", "rate_o"], "xf")
@@ -591,9 +596,10 @@ def make_fitter(X, y, w, D, lam):
     models/intl/priors.py sized, one for every part of the design."""
     if not lam.get("priors"):
         return RWFitter(X, y, w, D, lam)
-    from models.intl.priors import PriorFitter, load_sizes
+    from models.intl.priors import PriorFitter, load_doubt, load_sizes
     sizes = load_sizes(lam["priors"])
     fitr = PriorFitter(X, y, w, D, lam, sizes)
+    fitr.known = load_doubt(lam["priors"])
     missing = [q.name for q in fitr.parts if q.name not in sizes]
     if missing:
         raise ValueError(f"static/priors_{lam['priors']}.json has no size for {missing}")

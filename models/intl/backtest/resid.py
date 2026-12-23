@@ -46,7 +46,7 @@ def ball_table(P, d, y):
     return d
 
 
-def predict(variant, fold, months=folds.MONTHS, base=None, frame=None, key="test"):
+def predict(variant, fold, months=None, base=None, frame=None, key="test"):
     """Per-ball held-out table for one fold; the fit only ever saw deliveries before the cut-off. key: the format."""
     with open(folds.fold_dir(variant, fold, base) / "model.pkl", "rb") as fh:
         m = pickle.load(fh)
@@ -58,12 +58,15 @@ def predict(variant, fold, months=folds.MONTHS, base=None, frame=None, key="test
     test = map_env(train, f[(f["date"] >= lo) & (f["date"] < hi)].reset_index(drop=True))
     if "dom" in m["lam"]:
         test = records.frozen(test, records.load(folds.LIVE / key), key, lo)
+    return priced(m, test, key).assign(fold=fold)
+
+
+def priced(m, test, key):
+    """The residual table of prepared deliveries under a fit."""
     _, X = build_design(test, m["idx"], FORMATS[key], m["lam"])
     eta = np.asarray(X @ np.insert(m["W"], REF, 0.0, axis=1))
     e = np.exp(eta - eta.max(1, keepdims=True))
-    d = ball_table(e / e.sum(1, keepdims=True), test[COLS], test["y"].to_numpy())
-    d["fold"] = fold
-    return d
+    return ball_table(e / e.sum(1, keepdims=True), test[COLS], test["y"].to_numpy())
 
 
 def resid_fold(variant, fold, base=None, frame=None, force=False, key="test"):

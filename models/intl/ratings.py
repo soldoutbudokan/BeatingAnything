@@ -31,8 +31,8 @@ BOWL_BLOCKS = ["bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bowl_away", "bowl_r
 ENV_BLOCKS = ["comp", "comp_spin", "comp_ph", "cs", "cs_spin", "venue", "venue_late", "venue_spin", "dn"]
 # optional blocks (models/intl/fit.py): player recent shifts and team x year walks go with the player; named
 # steps go with the batting or bowling team, or with the host's environment
-BAT_BLOCKS += ["bat_recent", "ts_bat", "bat_tier"]
-BOWL_BLOCKS += ["bowl_recent", "ts_bowl", "bowl_tier"]
+BAT_BLOCKS += ["bat_recent", "ts_bat", "bat_tier", "bat_new"]
+BOWL_BLOCKS += ["bowl_recent", "ts_bowl", "bowl_tier", "bowl_new"]
 REF_ROWS = 40000
 # Unrated-player priors from the age and other-format mix of real debutants (see debut_priors). The format record
 # decides (Fmt.debut_prior: "both" for Tests, batters since 12 December 2026 and bowlers since 22 December; off for ODIs
@@ -111,12 +111,14 @@ class Model:
         return np.concatenate(out)
 
     def exp_term(self, side, role, e):
-        """Experience term of a role and an experience bucket (numbers or arrays): the role's own, plus the shared one when the fit
-        has it."""
+        """Experience term of a role and an experience bucket (numbers or arrays): the role's own, plus the shared one and the one of men new
+        to the format when the fit has them."""
         role, e, ne = np.asarray(role), np.asarray(e), len(self.fmt.exp_edges)
         out = self.blk(side + "_exp")[role * ne + e]
         if side + "_exp_all" in self.blocks:
             out = out + self.blk(side + "_exp_all")[(role >= (LOW_ORDER if side == "bat" else 3)) * ne + e]
+        if side + "_new" in self.blocks:
+            out = out + np.vstack([self.blk(side + "_new"), np.zeros(K)])[np.minimum(e, 2)]
         return out
 
     def latest_season(self, country):

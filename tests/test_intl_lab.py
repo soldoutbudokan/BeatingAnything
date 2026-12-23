@@ -290,6 +290,10 @@ class NewTerms(unittest.TestCase):
         np.testing.assert_allclose(t("bat", nine, 2), blk["bat_exp"][nine * ne + 2] + blk["bat_exp_all"][ne + 2])
         np.testing.assert_allclose(t("bat", 0, 2), blk["bat_exp"][2] + blk["bat_exp_all"][2])
         np.testing.assert_allclose(t("bowl", np.array([0, 3]), np.array([1, 1])), blk["bowl_exp"][[1, 3 * ne + 1]])
+        blk["bowl_new"] = rng.normal(size=(2, K))                             # men new to the format share a step, for two spans of experience
+        for e in (0, 1):
+            np.testing.assert_allclose(t("bowl", 3, e), blk["bowl_exp"][3 * ne + e] + blk["bowl_new"][e])
+        np.testing.assert_allclose(t("bowl", np.array([0, 3]), np.array([2, 0])), [blk["bowl_exp"][2], blk["bowl_exp"][3 * ne] + blk["bowl_new"][0]])
 
 
 # %% the one comparison on the sixteen folds
