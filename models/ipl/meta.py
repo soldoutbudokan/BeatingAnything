@@ -14,6 +14,8 @@ def main():
     b = pd.read_parquet(PROC / "balls.parquet", columns=["comp", "date", "super_over", "reduced"])
     with open(PROC / "model.pkl", "rb") as fh:
         MD = pickle.load(fh)
+    lam = MD["lam"]
+    how = {"priors": f"static/priors_{lam['priors']}.json", "terms": sorted(k for k in lam if k != "priors")} if "priors" in lam else {"penalties": lam}
     parity = json.loads((PROC / "parity.json").read_text()) if (PROC / "parity.json").exists() else {}
     st = pickle.load(open(PROC / "export_state.pkl", "rb")) if (PROC / "export_state.pkl").exists() else {}
     styles = pd.read_parquet(PROC / "styles.parquet")
@@ -33,7 +35,7 @@ def main():
                    "by_comp": {c: {"matches": int(r["matches"]), "deliveries": int(balls_comp.get(c, 0)),
                                    "first": str(r["first"].date()), "last": str(r["last"].date())}
                                for c, r in by_comp.iterrows()}},
-        "model": {"half_life_years": MD["half_life"], "penalties": MD["lam"], "lbfgs_iterations": MD["iters"],
+        "model": {"half_life_years": MD["half_life"], **how, "lbfgs_iterations": MD["iters"],
                   "n_coefficients": int(MD["p"]) * 10, "ref_date": MD["ref_date"]},
         "styles": {"players_with_style": int(len(styles)), "bowling_group_inferred": int(styles["style_inferred"].sum())},
         "sim": {"python_sec_per_10k": parity.get("py_sec_per_10k"), "js_node_sec_per_10k": parity.get("js_sec_per_10k_node"),

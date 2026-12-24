@@ -79,7 +79,11 @@ def expected_runs(P, b, ex):
         at = pd.MultiIndex.from_tuples(split).get_indexer(key)
         z[at >= 0] += np.array(list(split.values()), float)[at[at >= 0]]
     e = np.exp(z - z.max(axis=1, keepdims=True))
-    p = e / e.sum(axis=1, keepdims=True)
+    return runs_of(e / e.sum(axis=1, keepdims=True), ex)
+
+
+def runs_of(p, ex):
+    """Runs, extras included, expected off deliveries whose outcomes have the chances p. ex: as for expected_runs."""
     return (p[:, C["r1"]] + 2 * p[:, C["r2"]] + 3 * p[:, C["r3"]] + 4 * p[:, C["r4"]] + 6 * p[:, C["r6"]] + p[:, C["wide"]] * ex["wide_mean"]
             + p[:, C["noball"]] * (1 + ex["nb_bat_mean"]) + p[:, C["runout"]] * ex["ro_runs_mean"] + p[:, C["byes"]] * ex["bye_mean"])
 
@@ -109,10 +113,11 @@ def full_length():
 
 def misses(year, f=None, force=False):
     """The season's IPL deliveries with the runs the fold's simulator parameters expected off each, kept as
-    wf_miss_<year>.parquet. Every reduced match is left out, as in the forecasts."""
+    wf_miss_<year>.parquet. Every reduced match is left out, as in the forecasts. The design with sized priors prices them with its fit
+    (holdout.forecast): there the simulator's rates are those given the swings it draws, not a delivery's average."""
     from models.ipl import walkforward as wf
     from models.ipl.ratings import extras_dists
-    path = PROC / f"wf_miss_{year}.parquet"
+    path = PROC / f"wf_miss{wf.DESIGN}_{year}.parquet"
     if path.exists() and not force and path.stat().st_mtime > wf.params_path(year).stat().st_mtime:
         return pd.read_parquet(path)
     f = full_length() if f is None else f
@@ -121,7 +126,11 @@ def misses(year, f=None, force=False):
     b = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == year)].reset_index(drop=True)
     d = b[["match_id", "date", "innings", "phase", "batter", "bowler", "runs_total"]].copy()
     d["match_id"] = d["match_id"].astype(str)
-    d["x"] = expected_runs(Params.load(wf.params_path(year)), b, ex)
+    if wf.DESIGN:
+        from models.ipl.holdout import forecast
+        d["x"] = runs_of(forecast(wf.model_path(year), b, pd.read_parquet(wf.cov_path(year))), ex)
+    else:
+        d["x"] = expected_runs(Params.load(wf.params_path(year)), b, ex)
     d["year"] = year
     d.to_parquet(path, index=False)
     return d
@@ -181,7 +190,8 @@ class Form:
 
 def load(year, **kw):
     """Form for a walk-forward season: its own deliveries so far, and group misses from the seasons before it."""
-    cov = lambda y: pd.read_parquet(PROC / f"covariates_wf_{y}.parquet")
+    from models.ipl.walkforward import cov_path
+    cov = lambda y: pd.read_parquet(cov_path(y))
     past = [y for y in range(FIRST, year)]
     return Form(year, misses(year), cov(year), group_offsets([misses(y) for y in past], {y: cov(y) for y in past}), **kw)
 
@@ -220,7 +230,8 @@ class Adjusted(Params):
 
 
 def unit_of(year):
-    return float(json.loads((PROC / f"wf_fold_{year}.json").read_text())["shock_runs_per_unit"])
+    from models.ipl.walkforward import info_path
+    return float(json.loads(info_path(year).read_text())["shock_runs_per_unit"])
 
 
 # %% run

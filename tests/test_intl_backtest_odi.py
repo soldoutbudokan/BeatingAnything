@@ -345,6 +345,22 @@ class EloNoLookAhead(unittest.TestCase):
         with mock.patch.object(odi.elo_mod, "matches", return_value=table.copy()):
             return odi.build_elo(self.FOLDS, path="unused", out=False)
 
+    def test_both_halves_of_the_walk_forward_rest_on_one_elo(self):
+        """Ratings frozen at a cut-off come from the file of the half the match is in; two files that rate a match apart are refused."""
+        e = pd.DataFrame(dict(match_id=["a", "b", "c"], elo_A=[.5, .6, .7], elo_cut_A=[np.nan, .61, np.nan]))
+        early = e.assign(elo_cut_A=[.49, .9, np.nan])
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(odi.folds, "BASE", Path(t)):
+            ask = lambda **files: [d.to_parquet(Path(t) / f"{k}.parquet") for k, d in files.items()] and odi.load_elo()
+            try:
+                got = ask(elo_odi=e)
+            except ImportError:
+                self.skipTest("pyarrow not installed")
+            np.testing.assert_array_equal(got["elo_cut_A"], e["elo_cut_A"])
+            np.testing.assert_array_equal(ask(elo_odi_2019_2022=early)["elo_cut_A"], [.49, .61, np.nan])
+            for other in (early.assign(elo_A=[.5, .6, .71]), early.assign(match_id=["a", "b", "d"])):
+                with self.assertRaisesRegex(RuntimeError, "different Elo"):
+                    ask(elo_odi_2019_2022=other)
+
     def test_settings_come_from_before_the_first_scored_match(self):
         a, b = self.build(elo_table()), self.build(flip(elo_table(), "2023-07-01"))
         pd.testing.assert_frame_equal(a[self.TUNED], b[self.TUNED])
@@ -498,6 +514,13 @@ class NothingAfterTheCut(unittest.TestCase):
         self.assertEqual((rows["plans"].tolist(), real["plans"].tolist(), rows["rule"].tolist()), (["before"], ["real"], [odi.RULE]))
         with self.assertRaises(ValueError):
             self.simulate(self.usual("In7"), "projected")
+
+    def test_the_command_line_plans_from_earlier_matches_unless_told_otherwise(self):
+        with mock.patch.object(odi, "simulate_fold") as run:
+            odi.main(["sim", "h2026b"])
+            odi.main(["sim", "h2026a", "h2026b", "--plans", "real", "--variant", "odi_sized", "--name", "x", "--n", "50"])
+        self.assertEqual([c.kwargs["plans"] for c in run.call_args_list], ["before", "real", "real"])
+        self.assertEqual([c.args[:4] for c in run.call_args_list][1:], [("h2026a", "odi_sized", "x", 50), ("h2026b", "odi_sized", "x", 50)])
 
 
 @unittest.skipIf(odi is None, "model dependencies not installed")

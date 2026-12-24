@@ -66,3 +66,5 @@
 #sheet-batters .sg::after,#sheet-bowlers .sg::after{content:'';position:absolute;top:0;right:0;bottom:0;width:22px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--surface) 85%)}
 .ip-tl{text-decoration:none}.ip-tl:hover b{text-decoration:underline}
 .ip-th{padding:2px 0 4px}.ip-th .tm{gap:12px}.ip-th .tm b{font-size:20px;letter-spacing:-.015em}.ip-th .tm span{font-size:20px;font-weight:600;color:var(--ink);letter-spacing:-.015em}
+.ip-stale{opacity:.42}
+.ip-stale .sh-tile-v{text-decoration:line-through;text-decoration-thickness:1px}

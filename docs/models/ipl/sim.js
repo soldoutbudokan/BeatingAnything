@@ -5,13 +5,18 @@
  *   const out = IPLSim.simMatch(P, teamA, teamB, {venue: "wankhede stadium", n: 10000, seed: 1});
  *
  * team = {name, order: [11 player ids], plan: [{id, pp, mid, death}, ...]}   (or schedule: [20 bowler ids])
- * opts = {venue, n, seed, batFirst: "A" | "B" | null (null = half the sims each way), env,
+ * opts = {venue, n, seed, batFirst: "A" | "B" | null (null = half the sims each way), env, home: "A" | "B" | null,
  *         conditions: {pitch: "flat"|"normal"|"slow_low"|"seaming", dew: "none"|"normal"|"heavy"} (optional)}
  *
  * Mirrors models/ipl/sim.py. Per-ball probabilities are a softmax over 11 outcome classes whose logits are the
  * sum of the exported tables: context base[innings][over][wickets] + balls-faced(settling) + chase pressure +
  * bowler subtype (overall, by phase, vs left-handers) + season environment + venue + batter (overall/phase/vs spin/early) + bowler
  * (overall/phase/vs LHB).
+ * Optional tables, flat lists of 11 a row, with the meaning they have in ../cricket/sim.js: since (since_edges, since_end), pair and farm
+ * (by a batter's `ro`, his role from 0, the opener, to 6, the eleven), had, mark (mark_edges), fresh, spin_ov (spin by two overs),
+ * free_hit, last_ball, ha {bat_home, bowl_home} for a side at home, extras.lost (wickets off wides and no-balls) and extras.strike (who
+ * faces after a wicket), and swings {match, side, inn, short, bat, bowl, spell, bat_doubt, bowl_doubt} with short_overs and spell_gap in
+ * place of match_shock. Left out, the output is what it was for the same seed.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -64,7 +69,34 @@
     P.qRoStriker = raw.extras.runout_striker;
     var ms = raw.match_shock || { sd: 0, dir: new Array(NC).fill(0) };
     P.shockSd = ms.sd; P.shockDir = ms.dir; P.shockInnSd = ms.innings_sd || 0;
+    P.nWk = raw.base_shape ? raw.base_shape[2] : 8;      // wicket states of `base`: the last one holds for all beyond it
+    ["since", "pair", "farm", "had", "mark", "fresh", "spin_ov"].forEach(function (k) { P[k] = raw[k] ? Float64Array.from(raw[k]) : null; });
+    P.lost = raw.extras.lost ? [raw.extras.lost.wide, raw.extras.lost.noball] : null;    // [stumped, run out] off a wide, off a no-ball
+    P.strike = raw.extras.strike || null;
+    P.sw = null;
+    if (raw.swings) {
+      P.sw = {};
+      Object.keys(raw.swings).forEach(function (k) {
+        if (SWINGS.indexOf(k) < 0) throw new Error("unknown swing in sim_params: " + k);
+        P.sw[k] = { n: raw.swings[k].length, v: Float64Array.from([].concat.apply([], raw.swings[k])) };
+      });
+      if (P.sw.short && !(raw.short_overs > 0) || P.sw.spell && !(raw.spell_gap > 0)) throw new Error("sim_params: short needs short_overs, and spell needs spell_gap");
+    }
     return P;
+  }
+  var SWINGS = ["match", "side", "inn", "short", "bat", "bowl", "spell", "bat_doubt", "bowl_doubt"];
+  /** out[at .. at + 10] <- one draw of a swing (or, with more = true, += ) */
+  function swing(rng, s, out, at, more) {
+    var c, k;
+    if (!more) for (c = 0; c < NC; c++) out[at + c] = 0;
+    for (k = 0; k < s.n; k++) { var g = gauss(rng); for (c = 0; c < NC; c++) out[at + c] += g * s.v[k * NC + c]; }
+  }
+  /** n draws of a swing side by side; nothing for one that is not given */
+  function swings(rng, s, n) {
+    if (!s) return null;
+    var out = new Float64Array(n * NC);
+    for (var i = 0; i < n; i++) swing(rng, s, out, i * NC);
+    return out;
   }
 
   function draw(d, u) {
@@ -145,10 +177,11 @@
     return out;
   }
 
-  function simInnings(P, rng, n, order, sched, V, env, inn, target, maxWkts, maxOvers, track, envPh, shock, cond) {
-    maxWkts = maxWkts || 10; maxOvers = maxOvers || 20;
-    var nbat = order.length, i, c, o;
-    var bt = order.map(function (id) { return batterOf(P, id); });
+  /** more: {home: "bat" | "bowl" | null, days: [lists of n x 11 log-odds every ball of a simulation gets]} */
+  function simInnings(P, rng, n, order, sched, V, env, inn, target, maxWkts, maxOvers, track, envPh, shock, cond, more) {
+    maxWkts = maxWkts || 10; maxOvers = maxOvers || 20; more = more || {};
+    var nbat = order.length, i, c, o, R = P.raw, sw = P.sw, home = R.ha && more.home ? R.ha[more.home + "_home"] : null;
+    var bt = order.map(function (id) { return batterOf(P, id); }), grp = bt.map(function (b) { return Math.max((b.ro || 0) - 2, 0); });
     var bowlIds = [];
     sched.forEach(function (b) { if (bowlIds.indexOf(b) < 0) bowlIds.push(b); });
     var nbw = bowlIds.length;
@@ -170,6 +203,8 @@
             (ph === 0 ? bw.pp[c] : 0) + (ph === 2 ? bw.de[c] : 0) +
             b.b[c] + (ph === 0 ? b.pp[c] : 0) + (ph === 2 ? b.de[c] : 0) + spin * b.sp[c] +
             lh * (subl[c] + bw.lh[c]);
+          if (home) v += home[c];
+          if (P.spin_ov && spin && maxOvers === 20) v += P.spin_ov[Math.floor(o / 2) * NC + c];
           mo[i * NC + c] = v;
         }
       }
@@ -192,8 +227,15 @@
     var lg = new Float64Array(NC), pr = new Float64Array(NC);
     var bfArr = new Int32Array(nbat), brArr = new Int32Array(nbat);
     var exW = P.ex.wide_runs, exN = P.ex.nb_bat, exB = P.ex.bye_runs, exR = P.ex.runout_runs;
+    var ovAdd = new Float64Array(NC), nSince = P.since ? R.since_edges.length : 0, days = more.days || [];
+    // the swings inside an innings: of all of it, of a few overs, of every man, and of a bowler's spell with the over he last bowled
+    var dI = new Float64Array(NC), dH = new Float64Array(NC), dB = sw ? new Float64Array(nbat * NC) : null, dW = new Float64Array(nbw * NC), dP = new Float64Array(nbw * NC);
+    var on = new Uint8Array(nbw), at = new Int32Array(nbw), bowled = new Int32Array(nbw);
+    var newMan = function (k) { swing(rng, sw.bat, dB, k * NC); if (sw.bat_doubt) swing(rng, sw.bat_doubt, dB, k * NC, true); };
     for (var s = 0; s < n; s++) {
-      var score = 0, wk = 0, legal = 0, stk = 0, nst = 1, nxt = 2, done = false, free = false;
+      var score = 0, wk = 0, legal = 0, stk = 0, nst = 1, nxt = 2, done = false, free = false, since = -1;
+      if (sw) { swing(rng, sw.inn, dI, 0); newMan(0); newMan(1); on.fill(0); at.fill(-99); }
+      if (P.fresh) bowled.fill(0);
       var pp = 0, fow1 = -1, fours = 0, sixes = 0, wides = 0, extras = 0;
       var tgt = target ? target[s] : null;
       bfArr.fill(0); brArr.fill(0);
@@ -202,9 +244,17 @@
       for (o = 0; o < maxOvers && !done; o++) {
         var ph2 = maxOvers === 20 ? PHASE_OF[o] : 2, oo = maxOvers === 20 ? o : 19;
         var mo2 = M[o], j = bwIdx[o], lio = 0;
+        ovAdd.fill(0);
+        for (i = 0; i < days.length; i++) for (c = 0; c < NC; c++) ovAdd[c] += days[i][s * NC + c];
+        if (sw) {
+          if (!on[j]) { on[j] = 1; swing(rng, sw.bowl, dW, j * NC); if (sw.bowl_doubt) swing(rng, sw.bowl_doubt, dW, j * NC, true); }
+          if (sw.short && o % R.short_overs === 0) swing(rng, sw.short, dH, 0);
+          if (sw.spell) { if (o - at[j] > R.spell_gap) swing(rng, sw.spell, dP, j * NC); at[j] = o; }
+          for (c = 0; c < NC; c++) ovAdd[c] += dI[c] + dW[j * NC + c] + (sw.short ? dH[c] : 0) + (sw.spell ? dP[j * NC + c] : 0);
+        }
         for (var step = 0; step < 30 && !done && lio < 6; step++) {
           var sbf = bfArr[stk];
-          var baseOff = (((inn - 1) * 20 + oo) * 8 + Math.min(wk, 7)) * NC;
+          var baseOff = (((inn - 1) * 20 + oo) * P.nWk + Math.min(wk, P.nWk - 1)) * NC;
           var bfb = bucketIdx(P.bfEdges, sbf), bfOff = (ph2 * 9 + bfb) * NC;
           var chOff = -1, cwOff = -1, chHiOff = -1;
           if (tgt !== null) {
@@ -224,6 +274,22 @@
             lg[c] = x;
           }
           if (shock) { var zs = shock[s]; for (c = 0; c < NC; c++) lg[c] += zs * P.shockDir[c]; }
+          for (c = 0; c < NC; c++) lg[c] += ovAdd[c];
+          if (sw) for (c = 0; c < NC; c++) lg[c] += dB[stk * NC + c];
+          if (P.since && since >= 0 && since < R.since_end) {   // the new man's rows, then those of the one who stayed
+            var siOff = ((sbf > since ? nSince : 0) + bucketIdx(R.since_edges, since)) * NC;
+            for (c = 0; c < NC; c++) lg[c] += P.since[siOff + c];
+          }
+          if (P.pair && grp[stk] + grp[nst] > 0) {              // mirrors models/intl/fit.py pair_rows
+            var ga = grp[stk], gp = grp[nst], paOff = (ga * 5 + gp) * NC, kind = ga < gp ? (gp >= 3 ? 0 : 1) : (ga > gp ? (ga >= 3 ? 2 : 3) : -1);
+            for (c = 0; c < NC; c++) lg[c] += P.pair[paOff + c];
+            if (kind >= 0) for (c = 0; c < NC; c++) lg[c] += P.farm[(kind * 6 + lio) * NC + c];
+          }
+          if (P.had) for (c = 0; c < NC; c++) lg[c] += P.had[lio * NC + c];
+          if (P.mark && brArr[stk] >= R.mark_edges[0]) { var mkOff = bucketIdx(R.mark_edges, brArr[stk]) * NC; for (c = 0; c < NC; c++) lg[c] += P.mark[mkOff + c]; }
+          if (P.fresh && bowled[j] < 6) { var frOff = bowled[j] ? NC : 0; for (c = 0; c < NC; c++) lg[c] += P.fresh[frOff + c]; }
+          if (free && R.free_hit) for (c = 0; c < NC; c++) lg[c] += R.free_hit[c];
+          if (R.last_ball && inn === 1 && maxOvers === 20 && legal === 119) for (c = 0; c < NC; c++) lg[c] += R.last_ball[c];
           if (free) lg[WICKET] = -50;
           if (step >= 14) { lg[WIDE] = -50; lg[NOBALL] = -50; }
           for (c = 0; c < NC; c++) if (lg[c] > mx) mx = lg[c];
@@ -231,9 +297,10 @@
           for (c = 0; c < NC; c++) { pr[c] = Math.exp(lg[c] - mx); tot += pr[c]; }
           var u = rng() * tot, k = NC - 1, acc = 0;
           for (c = 0; c < NC; c++) { acc += pr[c]; if (u < acc) { k = c; break; } }
-          var runs = 0, batr = BAT_RUNS[k], ran = batr, conc = 0, isl = k > NOBALL;
+          var runs = 0, batr = BAT_RUNS[k], ran = batr, conc = 0, isl = k > NOBALL, gone = k === WICKET ? 1 : (k === RUNOUT ? 2 : 0);
+          if (P.lost && !isl) { var lq = rng(), lp = P.lost[k]; gone = lq < lp[0] ? (free ? 0 : 1) : (lq < lp[0] + lp[1] ? 2 : 0); }   // no stumping off a free hit
           var batScoring = k >= R0 || k === NOBALL || k === RUNOUT;
-          if (k === WIDE) { var wr = draw(exW, rng()); runs = wr; conc = wr; ran = wr === 5 ? 0 : wr - 1; }
+          if (k === WIDE) { var wr = draw(exW, rng()); if (gone === 1) wr = 1; runs = wr; conc = wr; ran = wr === 5 ? 0 : wr - 1; }
           else if (k === NOBALL) { var nbr = draw(exN, rng()); batr = nbr; ran = (nbr === 4 || nbr === 6) ? 0 : nbr; runs = 1 + nbr; conc = 1 + nbr; }
           else if (k === BYES) { var byr = draw(exB, rng()); runs = byr; ran = byr === 4 ? 0 : byr; }
           else if (k === RUNOUT) { var ror = draw(exR, rng()); batr = ror; ran = ror; }
@@ -248,27 +315,32 @@
             if (hit6) res.bat6[off + stk] += 1;
             if (isl) res.bowlBalls[offw + j] += 1;
             res.bowlRuns[offw + j] += conc;
-            if (k === WICKET) res.bowlWkts[offw + j] += 1;
+            if (gone === 1) res.bowlWkts[offw + j] += 1;
           }
           if (hit4) fours++;
           if (hit6) sixes++;
           if (k === WIDE) wides++;
           if (k <= BYES) extras += (k === NOBALL ? 1 : runs);
           score += runs;
-          if (isl) { legal++; lio++; }
+          if (isl) { legal++; lio++; bowled[j]++; }
           free = k === NOBALL ? true : (isl ? false : free);
+          if (since >= 0) since++;
           var faced = stk;
           if (ran % 2 === 1) { var t0 = stk; stk = nst; nst = t0; }
-          if (k === WICKET || k === RUNOUT) {
+          if (gone) {
             var roStriker = rng() < P.qRoStriker;
             var victim = faced;
-            if (k === RUNOUT && !roStriker) victim = (stk === faced) ? nst : stk;
+            if (gone === 2 && !roStriker) victim = (stk === faced) ? nst : stk;
             if (track) res.batOut[off + victim] = 1;
             if (fow1 < 0) fow1 = score;
-            wk++;
+            wk++; since = 0;
             if (nxt < nbat) {
-              if (stk === victim) stk = nxt; else nst = nxt;
+              if (P.strike) {     // the men may have crossed before he was out
+                var stay = stk === victim ? nst : stk, faces = gone === 1 ? P.strike.wicket : P.strike.runout[Math.min(ran, 2)][victim === faced ? 0 : 1];
+                if (faces >= 1 || rng() < faces) { stk = nxt; nst = stay; } else { stk = stay; nst = nxt; }
+              } else if (stk === victim) stk = nxt; else nst = nxt;
               if (track) res.batted[off + nxt] = 1;
+              if (sw) newMan(nxt);
             }
             nxt++;
             if (wk >= Math.min(maxWkts, nbat - 1)) done = true;
@@ -303,7 +375,7 @@
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
 
-  function simOneWay(P, A, B, V, env, n, rng, first, envPh, cond) {
+  function simOneWay(P, A, B, V, env, n, rng, first, envPh, cond, home) {
     var sa = A.schedule || bowlingSchedule(A.plan), sb = B.schedule || bowlingSchedule(B.plan);
     var oa = A.order.slice(0, 11), ob = B.order.slice(0, 11);
     var F = first === "A" ? { k: "A", o: oa, s: sa } : { k: "B", o: ob, s: sb };
@@ -316,10 +388,14 @@
       for (i = 0; i < n; i++) sh1[i] = (shock ? shock[i] : 0) + gauss(rng) * P.shockInnSd;
       for (i = 0; i < n; i++) sh2[i] = (shock ? shock[i] : 0) + gauss(rng) * P.shockInnSd;
     }
-    var i1 = simInnings(P, rng, n, F.o, S.s, V, env, 1, null, 10, 20, true, envPh, sh1, cond);
+    // with swings: what the match has in common, and what either side has when it bats
+    var sw = P.sw, dM = sw ? swings(rng, sw.match, n) : null, dF = sw ? swings(rng, sw.side, n) : null, dS = sw ? swings(rng, sw.side, n) : null;
+    var got = function (d) { return [dM, d].filter(Boolean); }, at = function (k) { return home ? (home === k ? "bat" : "bowl") : null; };
+    var x1 = { home: at(F.k), days: got(dF) }, x2 = { home: at(S.k), days: got(dS) };
+    var i1 = simInnings(P, rng, n, F.o, S.s, V, env, 1, null, 10, 20, true, envPh, sh1, cond, x1);
     var tg = new Int32Array(n);
     for (i = 0; i < n; i++) tg[i] = i1.score[i] + 1;
-    var i2 = simInnings(P, rng, n, S.o, F.s, V, env, 2, tg, 10, 20, true, envPh, sh2, cond);
+    var i2 = simInnings(P, rng, n, S.o, F.s, V, env, 2, tg, 10, 20, true, envPh, sh2, cond, x2);
     var firstWins = new Float64Array(n), tie = new Uint8Array(n), tied = [];
     for (i = 0; i < n; i++) {
       if (i1.score[i] > i2.score[i]) firstWins[i] = 1;
@@ -329,10 +405,13 @@
       var m = tied.length;
       var sh2 = null;
       if (shock) { sh2 = new Float64Array(m); for (i = 0; i < m; i++) sh2[i] = shock[tied[i]]; }
-      var so1 = simInnings(P, rng, m, S.o.slice(0, 3), [deathBowler(F.s)], V, env, 1, null, 2, 1, false, envPh, sh2, cond);
+      var pick = function (x) {
+        return { home: x.home, days: x.days.map(function (d) { var v = new Float64Array(m * NC); tied.forEach(function (t, r) { v.set(d.subarray(t * NC, (t + 1) * NC), r * NC); }); return v; }) };
+      };
+      var so1 = simInnings(P, rng, m, S.o.slice(0, 3), [deathBowler(F.s)], V, env, 1, null, 2, 1, false, envPh, sh2, cond, pick(x2));
       var t2 = new Int32Array(m);
       for (i = 0; i < m; i++) t2[i] = so1.score[i] + 1;
-      var so2 = simInnings(P, rng, m, F.o.slice(0, 3), [deathBowler(S.s)], V, env, 2, t2, 2, 1, false, envPh, sh2, cond);
+      var so2 = simInnings(P, rng, m, F.o.slice(0, 3), [deathBowler(S.s)], V, env, 2, t2, 2, 1, false, envPh, sh2, cond, pick(x1));
       for (i = 0; i < m; i++) {
         var fw = so2.score[i] > so1.score[i] ? 1 : 0;
         if (so2.score[i] === so1.score[i]) fw = rng() < 0.5 ? 1 : 0;
@@ -345,18 +424,23 @@
     return part;
   }
 
+  /** The ground's terms; what the season does to spin goes with the ground's own. */
+  function ground(P, opts) {
+    var V = (opts.venue && P.raw.venues[opts.venue]) || P.raw.venue_neutral, spin = (P.raw.env_spin || {})[opts.env || P.raw.default_env];
+    return spin ? Object.assign({}, V, {spin: V.spin.map(function (x, c) { return x + spin[c]; })}) : V;
+  }
+
   function simMatch(P, A, B, opts) {
     opts = opts || {};
     var n = opts.n || 10000, rng = makeRng(opts.seed || 1);
-    var V = (opts.venue && P.raw.venues[opts.venue]) || P.raw.venue_neutral;
-    var ek = opts.env || P.raw.default_env;
+    var V = ground(P, opts), ek = opts.env || P.raw.default_env;
     var env = P.raw.env[ek], cond = conditionTerms(P, opts.conditions);
     var envPh = (P.raw.env_phase_inn || {})[ek] || (P.raw.env_phase || {})[ek] || null;
     var parts;
-    if (opts.batFirst === "A" || opts.batFirst === "B") parts = [simOneWay(P, A, B, V, env, n, rng, opts.batFirst, envPh, cond)];
+    if (opts.batFirst === "A" || opts.batFirst === "B") parts = [simOneWay(P, A, B, V, env, n, rng, opts.batFirst, envPh, cond, opts.home)];
     else {
       var h = Math.floor(n / 2);
-      parts = [simOneWay(P, A, B, V, env, h, rng, "A", envPh, cond), simOneWay(P, A, B, V, env, n - h, rng, "B", envPh, cond)];
+      parts = [simOneWay(P, A, B, V, env, h, rng, "A", envPh, cond, opts.home), simOneWay(P, A, B, V, env, n - h, rng, "B", envPh, cond, opts.home)];
     }
     return summarize(parts, A, B);
   }
@@ -549,15 +633,14 @@
   function simMatchRaw(P, A, B, opts) {
     opts = opts || {};
     var n = opts.n || 10000, rng = makeRng(opts.seed || 1);
-    var V = (opts.venue && P.raw.venues[opts.venue]) || P.raw.venue_neutral;
-    var ek = opts.env || P.raw.default_env;
+    var V = ground(P, opts), ek = opts.env || P.raw.default_env;
     var env = P.raw.env[ek], cond = conditionTerms(P, opts.conditions);
     var envPh = (P.raw.env_phase_inn || {})[ek] || (P.raw.env_phase || {})[ek] || null;
     var parts;
-    if (opts.batFirst === "A" || opts.batFirst === "B") parts = [simOneWay(P, A, B, V, env, n, rng, opts.batFirst, envPh, cond)];
+    if (opts.batFirst === "A" || opts.batFirst === "B") parts = [simOneWay(P, A, B, V, env, n, rng, opts.batFirst, envPh, cond, opts.home)];
     else {
       var h = Math.floor(n / 2);
-      parts = [simOneWay(P, A, B, V, env, h, rng, "A", envPh, cond), simOneWay(P, A, B, V, env, n - h, rng, "B", envPh, cond)];
+      parts = [simOneWay(P, A, B, V, env, h, rng, "A", envPh, cond, opts.home), simOneWay(P, A, B, V, env, n - h, rng, "B", envPh, cond, opts.home)];
     }
     return rawFromParts(parts, A, B, false);
   }

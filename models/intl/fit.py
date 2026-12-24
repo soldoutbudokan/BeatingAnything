@@ -19,13 +19,14 @@ from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO
                                 ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES,
                                 TYPES6)
 from models.intl.records import PREFIX, SOURCES
+from models.ipl.crease import FARM, PAIR, pair_group, pair_rows
 from models.ipl.fit import FREE, Design, Fitter, predict_eta, probs_from_eta, weights  # noqa: F401  (re-exported)
 
 KM = K - 1
 # block -> columns per label of a random-walk block. ha_y (home edge by year), ts_* (team x year) exist only when
 # their penalty keys are given (rw_ha, ts)
-RW_BLOCKS = {"cs": 1, "cs_spin": 1, "gs": 1, "gs_ph": 2, "gs_spin": 1, "gs_ov": 10, "ha_y": 2, "ts_bat": 1, "ts_bowl": 1}
-RW_LAM = {"cs": "rw", "cs_spin": "rw", "ha_y": "rw_ha", "ts_bat": "rw_ts", "ts_bowl": "rw_ts"}   # walk penalty per block
+RW_BLOCKS = {"cs": 1, "cs_ph": 2, "cs_spin": 1, "gs": 1, "gs_ph": 2, "gs_spin": 1, "gs_ov": 10, "ha_y": 2, "ts_bat": 1, "ts_bowl": 1}
+RW_LAM = {"cs": "rw", "cs_ph": "rw", "cs_spin": "rw", "ha_y": "rw_ha", "ts_bat": "rw_ts", "ts_bowl": "rw_ts"}   # walk penalty per block
 RW_GROUPED = ("cs", "ts_")   # labels 'group|time': the walk stays inside a group
 HUBER = {"cs": "huber_cs", "cs_spin": "huber_cs", "ts_bat": "huber_ts", "ts_bowl": "huber_ts"}   # knee of a Huber walk
 XF_LEVELS = 4
@@ -133,22 +134,8 @@ def own_edge(f):
 
 
 SINCE_EDGES, SINCE_END = [0, 1, 4, 12, 30], 60      # deliveries since the last wicket: the first of each row, and where the effect ends
-PAIR = ["recognised", "eight", "nine", "ten", "eleven"]
-FARM = ["better_with_ten", "better_with_eight", "ten_with_better", "eight_with_better"]
 MARKS = [10, 30, 45, 50, 60, 80, 90, 95, 98, 100, 105, 110, 120, 145, 150, 160, 195, 200, 210]      # a batter's own score: the first of each row
 RULES = ["first15", "fielding_pp", "batting_pp", "batting_pp_four_out", "middle_five_out", "death_four_out"]
-
-
-def pair_group(role):
-    """A batting role's place in PAIR."""
-    return np.maximum(np.asarray(role).astype(np.int64) - 2, 0)
-
-
-def pair_rows(striker, partner, had):
-    """Rows of the blocks pair and farm for two men's groups and the legal balls the over has had, -1 where neither is in the lower order
-    (farm: or where they are of a kind). The better man looks for the strike late in the over, his partner is left to hold it."""
-    kind = np.select([(striker < partner) & (partner >= 3), striker < partner, (striker > partner) & (striker >= 3), striker > partner], [0, 1, 2, 3], -1)
-    return np.where(striker + partner > 0, striker * len(PAIR) + partner, -1), np.where(kind >= 0, kind * 6 + had, -1)
 
 
 def old_rules(f):

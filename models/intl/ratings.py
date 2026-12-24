@@ -287,7 +287,7 @@ def newcomers(M, f, styles, proj_date, rated):
     people = people[people["identifier"].isin(ids)]
     work = {p: workload.on_record().work(p, proj_date, M.fmt.key) for p in ids}
     return {"men": {p: {"bat": r3(a), "bowl": r3(b)} for p, a, b in zip(ids, *out)},
-            "work": {p: [round(s, 2), n] for p, (s, n) in work.items() if n},
+            "work": {p: [round(float(s), 2), int(n)] for p, (s, n) in work.items() if n},
             "cricinfo": dict(zip(people["key_cricinfo"], people["identifier"]))}
 
 

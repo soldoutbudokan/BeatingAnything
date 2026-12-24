@@ -6,10 +6,18 @@ import pickle
 import numpy as np
 import pandas as pd
 
-from models.ipl.config import CLASSES, PROC
-from models.ipl.final_fit import best_hyper
+from models.ipl.config import CLASSES, PROC, REF
+from models.ipl.final_fit import best_hyper, saved
 from models.ipl.fit import build_design, fit_model, indices, load, predict_eta, probs_from_eta
 from models.ipl.tune import CUTOFF, map_env
+
+
+def forecast(path, f, cov):
+    """Chances of the outcomes of the deliveries f from a saved fit, its swings unknown."""
+    from models.ipl.ratings import Model
+    M = Model(path)
+    _, X = build_design(f, cov, *M.idx, opts=M.m.get("opts"))
+    return probs_from_eta(predict_eta(X, np.delete(M.W, REF, axis=1)))
 
 
 def main():
@@ -18,15 +26,11 @@ def main():
     train = f[f["date"] < CUTOFF].reset_index(drop=True)
     test = map_env(train, f[f["date"] >= CUTOFF].reset_index(drop=True))
     H, lam, _ = best_hyper()
-    fitr, D, _ = fit_model(train, cov, lam, H, train["date"].max(), maxiter=800, idx=idx, tol=1e-9,
-                           checkpoint=PROC / "holdout_ckpt.npy")
-    sd = 1.0 / np.sqrt(fitr.hessian_diag())
+    fitr, D, idx = fit_model(train, cov, lam, H, train["date"].max(), maxiter=800, idx=idx, tol=1e-9,
+                             checkpoint=PROC / "holdout_ckpt.npy")
     with open(PROC / "model_holdout.pkl", "wb") as fh:
-        pickle.dump(dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=H, lam=lam,
-                         ref_date=str(train["date"].max().date()), iters=int(fitr.res.nit), loss=float(fitr.res.fun),
-                         n=int(fitr.n), idx=idx, cutoff=str(CUTOFF.date()), opts=fitr.opts), fh)
-    _, Xt = build_design(test, cov, *idx, opts=fitr.opts)
-    P = probs_from_eta(predict_eta(Xt, fitr.W))
+        pickle.dump(saved(fitr, D, idx, H, lam, train["date"].max(), cutoff=str(CUTOFF.date())), fh)
+    P = forecast(PROC / "model_holdout.pkl", test, cov)
     out = pd.DataFrame(P.astype("float32"), columns=[f"p_{c}" for c in CLASSES])
     for c in ("y", "match_id", "innings", "runs_total", "batter", "bowler", "phase"):
         out[c] = test[c].to_numpy()

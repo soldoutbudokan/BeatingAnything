@@ -667,7 +667,7 @@ I.linePricer = (el, o) => {
   if (note) el.append(note);
   let cur = o.line;
   const draw = () => {
-    let L = parseFloat(inp.value); if (!isFinite(L)) L = o.line; cur = L;
+    const L = parseFloat(inp.value); if (!isFinite(L)) { summary.textContent = ''; return; } cur = L;
     const d = o.dist, po = d.pOver(L), pu = d.pUnder(L), pe = d.pEq(L), nf = 1 - pe;
     summary.innerHTML = `<span>Over <b>${esc(I.fmtLine(L))}</b> <b>${F.pct(po, 1)}</b> · fair <b>${esc(I.fp(po / nf))}</b></span><span>Under <b>${F.pct(pu, 1)}</b> · fair <b>${esc(I.fp(pu / nf))}</b>${pe > 0.0005 ? ` · push ${F.pct(pe, 1)}` : ''}</span>`;
     const ls = []; for (let k = -rows; k <= rows; k++) { const v = +(L + k * step).toFixed(2); if (o.min == null || v >= o.min) ls.push(v); }
@@ -707,7 +707,21 @@ I.srcNote = st => {
 /* ════════ match view (Match sheet and Simulator) ════════ */
 const T1 = v => F.num(v, 1);
 I.STATS = [['runs', 'Runs', 'runs'], ['balls', 'Balls faced', 'balls'], ['fours', 'Fours', '4s'], ['sixes', 'Sixes', '6s'], ['wkts', 'Wickets', 'wkts'], ['conceded', 'Runs conceded', 'conceded']];
-I.statOf = (p, k) => k === 'wkts' || k === 'conceded' ? (p.bowl ? p.bowl[k] : null) : p[k] || null;
+/** a batter's count over the innings in which he bats, as his lines are settled: a bet on a man who does not bat is void. The files and
+    the simulator put him down for nothing in the others */
+const GIVEN = new WeakMap();
+const given = (p, k) => {
+  const st = p[k]; if (!st || !(p.pBat > 0) || p.pBat > 0.9995) return st || null;
+  const had = GIVEN.get(st); if (had && had.pb === p.pBat && had.of === st.dist) return had.g;
+  const { folded, trim, lo, hi, tl, th } = st.dist, d = Object.assign(S.dist.fromPmf(st.dist.pmf().map(r => [r.x, r.x === 0 ? Math.max(0, r.p - (1 - p.pBat)) : r.p])), { folded, trim, lo, hi, tl, th: th && th / p.pBat });
+  const g = statFromDist(d, st.src);
+  Object.assign(g, { mean: st.mean / p.pBat, exact: st.exact, note: st.note, file: st.file, nCond: st.nCond, simN: st.simN, pb: p.pBat });
+  GIVEN.set(st, { pb: p.pBat, of: st.dist, g });
+  return g;
+};
+/** P(t or more runs), given that he bats */
+I.pRuns = (p, t) => p.pRuns && isNum(p.pRuns[t]) ? Math.min(1, p.pRuns[t] / (p.pBat > 0 ? p.pBat : 1)) : null;
+I.statOf = (p, k) => k === 'wkts' || k === 'conceded' ? (p.bowl ? p.bowl[k] : null) : given(p, k);
 I.renderMatch = (el, M, o = {}) => {
   el.innerHTML = '';
   const a = M.a.short, b = M.b.short;
@@ -803,22 +817,22 @@ I.renderMatch = (el, M, o = {}) => {
   });
 
   // player projections
-  const c5 = I.card(el, 'Player projections', `Batting and bowling for both XIs from the same simulated matches. Runs columns: mean, median and 10th–90th percentile per innings (0 if he does not bat). Click a player for distributions, ladders and fair prices.${o.playersNote ? ' ' + o.playersNote : ''}`);
+  const c5 = I.card(el, 'Player projections', `Batting and bowling for both XIs from the same simulated matches. Batting figures are given that he bats, as most books void a line on a man who does not: P(bat) is his chance of it. Click a player for distributions, ladders and fair prices.${o.playersNote ? ' ' + o.playersNote : ''}`);
   [['A', a], ['B', b]].forEach(([sd, ab]) => {
     const pl = M[sd].players;
     const bat = pl.filter(p => p.pos != null).sort((x, y) => x.pos - y.pos), bowl = pl.filter(p => p.bowl).sort((x, y) => y.bowl.overs - x.bowl.overs);
     c5.append(h('div', { class: 'ip-sub', text: `${ab} batting` }));
     const t1 = h('div'); c5.append(t1);
-    const q = (st, p) => st && st.q ? st.q[p] : null;
+    const q = (st, p) => st && st.q ? st.q[p] : null, of = (p, k) => { const st = I.statOf(p, k); return st && st.mean; };
     const drawB = () => S.table(t1, [
       { key: 'pos', label: '#', get: p => p.pos, fmt: 'int' }, { key: 'n', label: 'Batter', get: p => p.name },
       { key: 'pb', label: 'P(bat)', get: p => p.pBat, fmt: 'pct:0', desc: 'Probability he gets to the crease' },
-      { key: 'rm', label: 'Runs', get: p => p.runs && p.runs.mean, fmt: 'num:1', desc: 'Mean runs per innings' }, { key: 'md', label: 'Med', get: p => q(p.runs, 0.5), fmt: 'num:0', desc: 'Median runs' },
-      { key: 'r10', label: '10–90%', fmt: v => v ?? '', get: p => p.runs && isNum(q(p.runs, 0.1)) ? `${F.num(q(p.runs, 0.1), 0)}–${F.num(q(p.runs, 0.9), 0)}` : '', desc: '10th to 90th percentile of runs' },
-      { key: 'bl', label: 'Balls', get: p => p.balls && p.balls.mean, fmt: 'num:1' }, { key: 'f4', label: '4s', get: p => p.fours && p.fours.mean, fmt: 'num:2' }, { key: 's6', label: '6s', get: p => p.sixes && p.sixes.mean, fmt: 'num:2' },
-      ...[10, 20, 30, 50].map(t => ({ key: 'p' + t, label: t + '+', get: p => p.pRuns && p.pRuns[t], fmt: 'pct:0', desc: `P(${t} or more runs)` })),
-      { key: 'f30', label: '30+ fair', fmt: v => v ?? '', get: p => I.fp(p.pRuns && p.pRuns[30]), desc: 'Fair price, 30 or more runs' },
-      { key: 'po', label: 'P(out)', get: p => p.pOut, fmt: 'pct:0', desc: 'P(dismissed); 1 − this − P(did not bat) = not out' }, { key: 'dk', label: 'Duck', get: p => p.pDuck, fmt: 'pct:1', desc: 'P(out for 0)' },
+      { key: 'rm', label: 'Runs', get: p => of(p, 'runs'), fmt: 'num:1', desc: 'Mean runs when he bats' }, { key: 'md', label: 'Med', get: p => q(I.statOf(p, 'runs'), 0.5), fmt: 'num:0', desc: 'Median runs when he bats' },
+      { key: 'r10', label: '10–90%', fmt: v => v ?? '', get: p => { const r = I.statOf(p, 'runs'); return r && isNum(q(r, 0.1)) ? `${F.num(q(r, 0.1), 0)}–${F.num(q(r, 0.9), 0)}` : ''; }, desc: '10th to 90th percentile of runs when he bats' },
+      { key: 'bl', label: 'Balls', get: p => of(p, 'balls'), fmt: 'num:1' }, { key: 'f4', label: '4s', get: p => of(p, 'fours'), fmt: 'num:2' }, { key: 's6', label: '6s', get: p => of(p, 'sixes'), fmt: 'num:2' },
+      ...[10, 20, 30, 50].map(t => ({ key: 'p' + t, label: t + '+', get: p => I.pRuns(p, t), fmt: 'pct:0', desc: `P(${t} or more runs), given that he bats` })),
+      { key: 'f30', label: '30+ fair', fmt: v => v ?? '', get: p => I.fp(I.pRuns(p, 30)), desc: 'Fair price, 30 or more runs, given that he bats' },
+      { key: 'po', label: 'P(out)', get: p => p.pOut, fmt: 'pct:0', desc: 'P(dismissed); 1 − this − P(did not bat) = not out' }, { key: 'dk', label: 'Duck', get: p => p.pDuck / (p.pBat || 1), fmt: 'pct:1', desc: 'P(out for 0), given that he bats' },
     ], bat);
     drawB(); I.odds.bind(t1, () => { drawB(); I.clickRows(t1, bat, p => I.openProp(M, sd, p.id, 'runs')); });
     I.clickRows(t1, bat, p => I.openProp(M, sd, p.id, 'runs'));
@@ -895,7 +909,7 @@ I.statPanel = (el, st, o = {}) => {
   el.append(S.tiles([
     { label: 'Mean', value: F.num(st.mean, o.key === 'wkts' ? 2 : 1), sub: isNum(st.sd) ? 'sd ' + F.num(st.sd, 1) : (st.dist ? 'sd ' + F.num(st.dist.sd, 1) : '') },
     { label: 'Median', value: F.num(qv(0.5), 0), sub: `10–90%: ${F.num(qv(0.1), 0)}–${F.num(qv(0.9), 0)}` },
-    { label: 'P(0)', value: F.pct(st.dist.pAtMost(0), 1), sub: o.key === 'wkts' ? 'wicketless' : 'zero (incl. no bat)' },
+    { label: 'P(0)', value: F.pct(st.dist.pAtMost(0), 1), sub: o.key === 'wkts' ? 'wicketless' : st.pb ? 'if he bats' : 'zero' },
   ]));
   const g = h('div', { class: 'ip-statgrid' }); el.append(g);
   const left = h('div'), hh = h('div'); left.append(hh); g.append(left);
@@ -927,7 +941,7 @@ I.openProp = (M, sd, id, key) => {
       const extra = [];
       if (isNum(p.pTop)) extra.push(['Top team batter', `${F.pct(p.pTop, 1)} · fair ${I.fp(p.pTop)}`]);
       if (p.bowl && isNum(p.bowl.pTop)) extra.push(['Top team bowler', `${F.pct(p.bowl.pTop, 1)} · fair ${I.fp(p.bowl.pTop)}`]);
-      if (isNum(p.pBat)) extra.push(['P(bats)', F.pct(p.pBat, 1)], ['P(out)', F.pct(p.pOut, 1)], ['P(duck)', F.pct(p.pDuck, 1)]);
+      if (isNum(p.pBat)) extra.push(['P(bats)', F.pct(p.pBat, 1)], ['P(out)', F.pct(p.pOut, 1)], ['Duck, if he bats', F.pct(p.pDuck / (p.pBat || 1), 1)]);
       if (p.bowl) extra.push(['Economy', F.num(p.bowl.econ, 2) + ' per over']);
       if (extra.length) el.append(S.kv(extra, { cols: 2 }));
       el.append(h('div', { class: 'sh-note ip-links' }, h('a', { href: '#', text: 'Open his player card', onclick: e => { e.preventDefault(); I.playerCard && I.playerCard(p.id); } })));

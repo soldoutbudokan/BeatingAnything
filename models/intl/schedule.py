@@ -6,6 +6,9 @@ picked most lately, with anyone left out of the announced squad replaced by a sq
 with the same engine the browser runs. Needs only the published exports (teams.json, venues.json, ids.json,
 sim_params.json), so it can run on a schedule without the model data.
 
+Matches that ended after the last one in the data count too: their results in the Elo ratings, their elevens in the line-ups the sides are
+expected to pick (models/intl/recent.py); schedule.json lists them under "since" and carries the sides and ratings they changed.
+
 Tests: the overs available come from the weather at the ground (models/intl/weather/fixture.py): forecast days
 from models.intl.weather.live when the first day is within 16 days, the ground's climatology otherwise; each
 fixture records what was used under "weather". INTL_TEST_WEATHER=0 turns this off (host country curve).
@@ -24,9 +27,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from beating.power import get_json
-from models.intl import elo_blend, workload
+from models.intl import elo_blend, recent, workload
 from models.intl.config import BAT_SLOT_ROLE, FORMATS, UTC_OFFSET
-from models.intl.team import expected_lineup, plan_of, share_plan, with_ground
+from models.intl.team import expected_lineup, most_picked, plan_of, regulars, share_plan, with_ground
 from models.ipl.ingest import canon_venue
 
 API = "https://site.api.espn.com/apis/site/v2/sports/cricket"
@@ -82,10 +85,10 @@ def norm_team(t):
 # %% fetch
 
 
-def discover(today, days):
-    """Series (ESPN leagues) with men's Tests or ODIs between today and today + days."""
+def discover(today, days, back=0):
+    """Series (ESPN leagues) with men's Tests or ODIs between today - back and today + days."""
     leagues = {}
-    for off in range(0, days + 1, 3):
+    for off in range(-back, days + 1, 3):
         d = (today + timedelta(days=off)).strftime("%Y%m%d")
         panel = None
         for attempt in range(2):   # the feed fails in bursts: one slow retry, then the neighbouring dates cover the gap
@@ -107,10 +110,10 @@ def discover(today, days):
     return leagues
 
 
-def fixtures_of(lg, today, days):
+def fixtures_of(lg, today, days, back=0):
     """Walk a series calendar, one request per match (a Test's later days are skipped)."""
     out, skip_until = {}, None
-    lo, hi = today - timedelta(days=5), today + timedelta(days=days)
+    lo, hi = today - timedelta(days=max(5, back)), today + timedelta(days=days)
     for ds in lg["calendar"]:
         day = datetime.strptime(ds, "%Y-%m-%d").date()
         if day < lo or day > hi or (skip_until and day <= skip_until):
@@ -142,6 +145,7 @@ def fixtures_of(lg, today, days):
                 "series": lg.get("name"), "desc": comp.get("description") or "", "status": st.get("state", "pre"),
                 "status_text": (comp.get("status") or {}).get("summary") or st.get("detail") or "",
                 "teams": [norm_team(t["team"].get("displayName")) for t in teams],
+                "winner": next((norm_team(t["team"].get("displayName")) for t in teams if str(t.get("winner")).lower() == "true"), None),
                 "venue_name": ven.get("fullName") or "", "city": (ven.get("address") or {}).get("city") or "",
                 "country_raw": (ven.get("address") or {}).get("country") or "", "seen_utc": NOW(),
                 "night": NIGHT_MARK in (ev.get("description") or ""),
@@ -212,6 +216,16 @@ def map_venue(fx, by_id, by_city, country):
     if head in by_id:
         return head
     return by_city.get((fx["city"].lower(), country))
+
+
+def sides(fx, by_id, by_city):
+    """A fixture on the model's terms: (the side at home, or the first named; the other; the country; the ground or None)."""
+    a, b = fx["teams"]
+    country = norm_country(fx["country_raw"])
+    vid = map_venue(fx, by_id, by_city, country)
+    if vid and not country:
+        country = by_id[vid]["country"]
+    return (b, a, country, vid) if b == country else (a, b, country, vid)
 
 
 def usual_bowling(fmt, team, xi, players=None, work=None, sheet=None, spin=None):
@@ -366,7 +380,7 @@ def assemble(fmt, team, base, picks, players, rated):
         n = float((b.get("career") or {}).get("inns") or 0) if b.get("pos") else 0.0
         key[x["id"]] = (n * (b["pos"] - 1) + POS_INNS * prior) / (n + POS_INNS) + 0.01 if n else prior + 0.01
     order = sorted(key, key=lambda p: key[p])
-    roles, names = {}, {}
+    roles, names = ({p: x for p, x in base.get(k, {}).items() if p in key} for k in ("roles", "names"))
     for v, x in picks:
         names[x["id"]] = x["name"]
         p = players.get(x["id"]) or {}
@@ -404,7 +418,8 @@ def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
         if p in mem:
             continue
         e = plan.get(p)
-        kind = ((players.get(p) or {}).get("bowl_group") or "pace") if e and load(fmt, e) >= BOWLER_LOAD[fmt.key] else "bat"
+        spin = str((base.get("roles") or {}).get(p, {}).get("bowl")).startswith("spin")        # of a man without a rating, who may be in the last XI
+        kind = ((players.get(p) or {}).get("bowl_group") or ("spin" if spin else "pace")) if e and load(fmt, e) >= BOWLER_LOAD[fmt.key] else "bat"
         vac.append({"out": p, "slot": k, "kind": kind, "load": load(fmt, e) if e else 0.0})
     vac.sort(key=lambda v: (v["kind"] == "bat", -v["load"]))   # bowling places first, the biggest share first
     pool = [x for x in mem.values() if x["id"] not in kept]
@@ -437,7 +452,7 @@ def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
             picks.append(({"out": out, "slot": base["order"].index(out), "kind": "bat", "load": 0.0}, kp))
         why[kp["id"]] = "keeper"
     main = assemble(fmt, team, base, picks, players, rated)
-    pname = lambda p: (players.get(p) or {}).get("name") or p
+    pname = lambda p: (players.get(p) or {}).get("name") or (base.get("names") or {}).get(p) or p
     changes = [{"out": v["out"], "out_name": pname(v["out"]), "in": x["id"], "in_name": x["name"], "role": v["kind"],
                 "why": why.get(x["id"], "not in the announced squad")} for v, x in picks]
     src = basis(base)
@@ -480,7 +495,7 @@ def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=
     if ann:
         order, names, roles, sheet = [], {}, {}, {}
         for k, p in enumerate(ann):
-            pid = ids.get(p["cricinfo"])
+            pid = p.get("id") or ids.get(p["cricinfo"])
             if pid is None or (rated and pid not in rated["bat"] and pid not in rated["bowl"]):   # a man we know may have no rating
                 # no rating: the engine gives him the role prior plus the side's team term
                 pid = pid or "espn:" + p["cricinfo"]
@@ -504,8 +519,31 @@ def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=
         lu = squad_lineup(fmt, team, base, squad, ids, players or {}, rated)
         if lu:
             return lu
-    return {"order": base["order"], "plan": base["plan"], "roles": {}, "names": {},
+    return {"order": base["order"], "plan": base["plan"], "roles": dict(base.get("roles", {})), "names": dict(base.get("names", {})),
             "source": basis(base), "method": "last XI" if base.get("from_match") else "usual XI"}
+
+
+def with_match(fmt, team, men, fx, country, venue, ids, players=None, rated=None, ask=None, work=None):
+    """A side of teams.json once a match the data lacks counts too. men: its eleven there, from the scorecard (parse_summary). It becomes the
+    side's last XI, batting where its men usually do, and one more team sheet in the count behind its usual XI."""
+    who = lambda p: p.get("id") or ids.get(p["cricinfo"]) or "espn:" + p["cricinfo"]
+    place = {s["id"]: s["bat_pos"] for s in team["squad"] if s.get("bat_pos")}
+
+    def line(men, **more):
+        men = [men[k] for k in sorted(range(len(men)), key=lambda k: (place.get(who(men[k]), k + 1), k))]
+        x = lineup(fmt, team, fx["date"], men, ids, None, players, rated, ask, work)
+        return dict({k: x[k] for k in ("order", "plan", "roles", "names")}, xi=[who(p) for p in men], date=fx["date"], **more) if x["method"] == "announced XI" else None
+    last = line(men, from_match=str(fx["id"]), venue=venue, country=country)
+    if last is None:
+        return team
+    out = dict(team, last_match=fx["date"], default=last)
+    if team.get("picked"):
+        w, sheet = recent.recount(team["picked"], last["xi"]), {who(p): p for p in men}
+        roles = last["roles"]
+        bowls = regulars(usual_bowling(fmt, team, sorted(w, key=lambda p: place.get(p, 11)), players, work, None, spin_test(players, roles)), fmt.key)
+        most = [sheet.get(p) or {"id": p, "cricinfo": "", "name": ((players or {}).get(p) or {}).get("name") or p, "pos": ""} for p in most_picked(w, *bowls)]
+        out.update(picked=w, usual=line(most, from_match=None, venue=None, country=None) or team["usual"])
+    return out
 
 
 # %% build
@@ -544,17 +582,21 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
     ids = {**new["cricinfo"], **ids}   # men without a rating too, so that their own records can be found
     by_id, by_city = venue_index(venues)
     now = datetime.now(timezone.utc)
-    rows, jobs = [], []
+    rows, jobs, since, moved = [], [], [], set()
+    for fx in recent.unseen(raw_fixtures, key, tj.get("counted"), data_to(tj)):
+        a, b, country, vid = sides(fx, by_id, by_city)
+        xi = fetch(fx).get("xi", {}) if a in teams or b in teams else {}
+        for t in (a, b):
+            if t in teams and xi.get(t) and fx["date"] > teams[t]["last_match"]:
+                teams[t] = with_match(fmt, teams[t], xi[t], fx, country, vid, ids, players, rated, ask, new.get("work"))
+                moved.add(t)
+        s = recent.points(fx)
+        since.append({"id": str(fx["id"]), "date": fx["date"], "A": a, "B": b, "home": "A" if a == country else None,
+                      "sA": s if s is None or a == fx["teams"][0] else 1 - s, "desc": fx["desc"], "text": fx["status_text"]})
     for fx in sorted((f for f in raw_fixtures if f["fmt"] == key), key=lambda f: (f["start_utc"] or f["date"], f["id"])):
         if fx["status"] == "post":
             continue
-        a, b = fx["teams"]
-        country = norm_country(fx["country_raw"])
-        vid = map_venue(fx, by_id, by_city, country)
-        if vid and not country:
-            country = by_id[vid]["country"]
-        if b == country:   # home side first
-            a, b = b, a
+        a, b, country, vid = sides(fx, by_id, by_city)
         fx = dict(fx, date=local_date(fx["start_utc"], country, fx["date"]))
         r = {k: fx[k] for k in ("id", "fmt", "date", "start_utc", "end_utc", "series", "desc", "status", "status_text",
                                 "venue_name", "city")}
@@ -610,11 +652,12 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
                 alt["job"] = f"{fx['id']}|{side}{k}"
                 jobs.append({"id": alt["job"], "A": v["A"], "B": v["B"], "n": SIMS[key] // 2, "seed": seed, "opts": opts})
         rows.append(r)
+    blend_w, elo = elo_blend.weight(key), elo_blend.load(key)
+    if elo:
+        elo = elo_blend.catch_up(elo, [g for g in since if g["date"] > elo["as_of"] or "counted" in elo and g["id"] not in elo["counted"]])
     if sim and jobs:
         from models.intl.simrun import run_jobs
         res = run_jobs(ex / "sim_params.json", jobs)
-        blend_w = elo_blend.weight(key)
-        elo = elo_blend.load(key) if blend_w else None
         if blend_w and elo is None:
             print(f"{key}: {elo_blend.ENV[key]} is set but {ex / 'elo.json'} is missing; projections are the simulator's")
         names = json.loads((ex / "ids.json").read_text())["names"]
@@ -633,11 +676,14 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
                 if key == "test":
                     proj.update({"lead1_mean": s["lead1_mean"], "overs_mean": s["overs_mean"], "day": s["day"]})
                 mix_variants(r, proj, res)
-                if elo and elo_blend.applies(key, r["A"], r["B"]):
+                if elo and blend_w and elo_blend.applies(key, r["A"], r["B"]):
                     elo_blend.apply(proj, r["A"], r["B"], r["home"], elo, blend_w)
                 r["proj"] = proj
     out = {"generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "ESPN cricket scoreboard API", "fmt": key,
-           "sims_per_fixture": SIMS[key] if sim else 0, "fixtures": rows}
+           "sims_per_fixture": SIMS[key] if sim else 0, "fixtures": rows, "since": since,
+           "sides": {t: {k: teams[t][k] for k in ("last_match", "default", "usual") if k in teams[t]} for t in sorted(moved)}}
+    if elo and blend_w:   # what the Match sheet needs to blend its own prices as these are
+        out["elo"] = elo_blend.for_page(elo, key, blend_w)
     dest = Path(out_dir) if out_dir else ex
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "schedule.json").write_text(json.dumps(out, separators=(",", ":")))
@@ -645,14 +691,21 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
     return out
 
 
+def data_to(tj):
+    """The day of the last match that teams.json holds."""
+    return tj.get("data_to") or max(t["last_match"] for t in tj["teams"])
+
+
 def main(argv):
     keys = [a for a in argv if a in FORMATS] or ["odi", "test"]
     days = int(argv[argv.index("--days") + 1]) if "--days" in argv else 300
     today = datetime.now(timezone.utc).date()
-    leagues = discover(today, days)
+    first = min(recent.back_to(data_to(json.loads((FORMATS[k].export / "teams.json").read_text()))) for k in keys)
+    back = min(max((today - datetime.strptime(first, "%Y-%m-%d").date()).days, 0), recent.COUNTED_DAYS)   # to the first match the data may lack
+    leagues = discover(today, days, back)
     fixtures = {}
     for lg in leagues.values():
-        for k, v in fixtures_of(lg, today, days).items():
+        for k, v in fixtures_of(lg, today, days, back).items():
             # a Test sits in its tour's series and in the World Test Championship: keep the tour's name
             if k not in fixtures or "Championship" in (fixtures[k]["series"] or ""):
                 fixtures[k] = v

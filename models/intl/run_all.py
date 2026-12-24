@@ -70,10 +70,13 @@ def build(k, force=False, retune=False):
     from models.intl import diagnostics, elo_blend, export, final_fit, holdout, parity, ratings, tune
     fmt = FORMATS[k]
     ex, pr = fmt.export, fmt.proc
-    if retune or not (final_fit.STATIC / f"hyper_{k}.json").exists():
+    set_ = (final_fit.STATIC / f"hyper_{k}.json").exists()
+    if retune and set_ and "priors" in final_fit.hyper(fmt)[1]:
+        raise SystemExit(f"{k}: this model's priors are sized, not searched for (python -m models.intl.priors)")
+    if retune or not set_:
         for rnd in (1, 2):
             tune.run(k, rnd)
-        if not (final_fit.STATIC / f"hyper_{k}.json").exists():
+        if not set_:
             tune.adopt(k)   # a tracked hyper file is never overwritten: delete it to adopt a new search
     sizes = [p for p in (final_fit.STATIC / f"priors_{k}.json",) if p.exists()]
     step(f"{k}: final fit", [pr / "model.pkl"], lambda: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"] + sizes)

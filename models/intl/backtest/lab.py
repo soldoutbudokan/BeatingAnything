@@ -108,6 +108,9 @@ VARIANTS["size4cov"], VARIANTS["osize3cov"] = on_top("size4", priors="size4_y201
 VARIANTS["osize3tier"] = on_top("osize3cov", tier=10.0)
 # bowlers new to ODIs gave away more than their forecasts (the same for batters made the forecasts worse); with both the final ODI design
 VARIANTS["osize4"] = on_top("osize3", tier=10.0, new=10.0, half_life=6.0)
+# both with the sizes of the published models, found on every delivery before 2019: what the finished designs make of 2015 to 2018
+VARIANTS["size4now"] = dict(on_top("size4", priors="size4_h2019a"), warm="size3markcov")
+VARIANTS["osize4now"] = dict(on_top("osize4", priors="osize4_h2019a"), warm="osize3tier")
 
 
 # %% data

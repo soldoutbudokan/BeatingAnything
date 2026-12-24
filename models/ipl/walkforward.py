@@ -16,6 +16,10 @@ repaired on December 22, 2026, without and with the season's corrections (models
     python -m models.ipl.walkforward repaired 2015 ... 2026       (simulations; one process per season is fine)
     python -m models.ipl.walkforward repaired                     (all twelve seasons into forecasts_repaired.csv)
 
+The design with sized priors (models/ipl/design.py), beside the published one in files of its own; `balls` is the held-out loss a delivery:
+
+    python -m models.ipl.walkforward sized fit|balls|forecast 2019 ... 2026
+
 What is and is not walk-forward is set out in reports/cricket-ipl-walkforward-declaration-2026-12-21.md and
 reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md. Scoring against prices is
 models/ipl/market/walkforward_score.py.
@@ -44,14 +48,29 @@ SIMS_LONG = 20000           # simulations a match for the first build of the ear
 ELO_START, ELO_BASE = 2008, 1500.0
 ELO_GRID = dict(K=(8, 12, 16, 20, 24, 32), carry=(0.5, 0.7, 0.85, 1.0))
 ELO_TUNE_FROM = 2012        # Elo settings are picked on seasons from here to the one before the first scored season
+DESIGN = ""                 # "_t20": the design with sized priors
 
 
 def model_path(year):
-    return PROC / f"model_wf_{year}.pkl"
+    return PROC / f"model_wf{DESIGN}_{year}.pkl"
 
 
 def params_path(year):
-    return PROC / f"sim_params_roll_{year}.json"
+    return PROC / f"sim_params_roll{DESIGN}_{year}.json"
+
+
+def cov_path(year):
+    return PROC / f"covariates_wf{DESIGN}_{year}.parquet"
+
+
+def info_path(year):
+    return PROC / f"wf_fold{DESIGN}_{year}.json"
+
+
+def settings():
+    """(half-life, penalties or terms) of the design."""
+    from models.ipl.final_fit import STATIC, best_hyper
+    return best_hyper(STATIC / "hyper_t20.json" if DESIGN else None)[:2]
 
 
 # %% cut-offs
@@ -89,35 +108,67 @@ def fit_fold(year, f=None, cov_all=None, styles=None, warm=None, maxiter=MAXITER
     """Fit season `year`'s model and save it as model_wf_<year>.pkl (the layout models.ipl.ratings.Model reads).
     warm: coefficients of an earlier fold to start from. The index (players, venues, league-seasons) is the whole
     frame's, as in holdout.py, so every fold has the same shape; a column with no training delivery stays at its
-    prior. Returns the coefficient matrix."""
-    from models.ipl.final_fit import best_hyper
+    prior. The design with sized priors has the training deliveries' index, and (coefficients, blocks) for `warm`.
+    Returns what the next fold can start from."""
+    from models.ipl.final_fit import saved
     from models.ipl.fit import fit_model, indices, load
     if f is None:
         f, cov_all = load()
     if styles is None:
         styles = pd.read_parquet(PROC / "styles.parquet")
     cut = cutoff(ipl_matches(), year)
-    idx = indices(f)
     train = f[f["date"] < cut].reset_index(drop=True)
     cov = fold_covariates(train, styles, cov_all)
-    H, lam, _ = best_hyper()
+    H, lam = settings()
     ck = PROC / f"wf_ckpt_{year}.npy"
-    if warm is not None and not ck.exists():
+    if not DESIGN and warm is not None and not ck.exists():
         np.save(ck, warm)
     t = time.time()
-    fitr, D, _ = fit_model(train, cov, lam, H, train["date"].max(), maxiter=maxiter, idx=idx, tol=tol, checkpoint=ck)
-    sd = 1.0 / np.sqrt(fitr.hessian_diag())
+    how = dict(start=warm, tol=1e-8) if DESIGN else dict(idx=indices(f), checkpoint=ck, tol=tol)
+    fitr, D, idx = fit_model(train, cov, lam, H, train["date"].max(), maxiter=maxiter, **how)
     with open(model_path(year), "wb") as fh:
-        pickle.dump(dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=H, lam=lam,
-                         ref_date=str(train["date"].max().date()), iters=int(fitr.res.nit), loss=float(fitr.res.fun),
-                         n=int(fitr.n), idx=idx, cutoff=str(cut.date()), opts=fitr.opts,
-                         secs=round(time.time() - t), fg_calls=int(fitr.nit)), fh)
-    cov.to_parquet(PROC / f"covariates_wf_{year}.parquet")
+        pickle.dump(saved(fitr, D, idx, H, lam, train["date"].max(), cutoff=str(cut.date()), secs=round(time.time() - t),
+                          fg_calls=int(getattr(fitr, "nit", 0))), fh)
+    cov.to_parquet(cov_path(year))
     ck.unlink(missing_ok=True)
     if verbose:
         print(f"fit {year}: cut-off {cut.date()} n={fitr.n:,} iters={fitr.res.nit} {time.time() - t:.0f}s "
               f"loss={fitr.res.fun:.1f} {fitr.res.message}", flush=True)
-    return fitr.W
+    return warm_of(model_path(year))
+
+
+def warm_of(path):
+    """What the next fold can start from: a saved fit's coefficients, with their blocks for the design with sized priors."""
+    with open(path, "rb") as fh:
+        m = pickle.load(fh)
+    return (m["W"], m["blocks"]) if DESIGN else m["W"]
+
+
+def first_start():
+    """Where the first fold of the design with sized priors starts: the coefficients the sizing left, if they are there. The fit has one
+    answer, so this saves steps and changes nothing."""
+    from models.ipl.sizes import SIZED_BEFORE, at
+    p = at(SIZED_BEFORE).with_suffix(".pkl")
+    if not (DESIGN and p.exists()):
+        return None
+    d = pickle.loads(p.read_bytes())
+    return d["W"], d["blocks"]
+
+
+def balls(year):
+    """Log loss of every IPL delivery of `year`, in total by match, under the published design's fold and the one with sized priors, neither of
+    which has seen the season: DataFrame(match_id, balls, published, sized)."""
+    from models.ipl.fit import load
+    from models.ipl.holdout import forecast
+    global DESIGN
+    f = load()[0]
+    f = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == year)].reset_index(drop=True)
+    y, was, out = f["y"].to_numpy(), DESIGN, {}
+    for name, DESIGN in (("published", ""), ("sized", "_t20")):
+        P = forecast(model_path(year), f, pd.read_parquet(cov_path(year)))
+        out[name] = -np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1))
+    DESIGN = was
+    return pd.DataFrame({"match_id": f["match_id"].astype(str), "balls": 1, **out}).groupby("match_id", sort=False).sum().reset_index()
 
 
 # %% simulator parameters
@@ -140,9 +191,9 @@ def write_params(year, f=None, styles=None):
     """sim_params_roll_<year>.json from the fold model: ratings as of the cut-off, season `year` played in the
     environment fitted for the season before, extras and match shock from the seasons before. The shock's direction is
     fitted on every IPL season before `year` (scoring_direction)."""
-    from models.ipl.ratings import (Model, estimate_match_shock, extras_dists, folded_players, last_played,
-                                    load_people, write_sim_params)
-    M = Model(model_path(year))
+    from models.ipl.ratings import (Model, estimate_match_shock, extras_dists, folded_players, ipl_day, last_played, load_people,
+                                    lost_and_strike, write_sim_params)
+    M = Model(model_path(year), given=True)
     if f is None:
         f = pd.read_parquet(PROC / "frame.parquet")
         f = f[~f["reduced"]].reset_index(drop=True)
@@ -150,15 +201,19 @@ def write_params(year, f=None, styles=None):
         styles = pd.read_parquet(PROC / "styles.parquet")
     cut = pd.Timestamp(M.m["cutoff"])
     train = f[f["date"] < cut].reset_index(drop=True)
-    cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
+    cov = pd.read_parquet(cov_path(year))
     BAT, BOWL, pb, pw = folded_players(M, cov, styles, last_top=last_played(train), ref_date=cut,
                                        proj_date=f"{year}-04-15")
     ex, exs = extras_dists(train, since=f"{year - EXTRAS_SEASONS}-01-01")
     last = f"IPL|{year - 1}"
     ipl = train[train["comp"].astype(str) == "IPL"]
     runs = ipl.groupby(ipl["date"].dt.year)["runs_total"].mean().to_dict()
-    way = scoring_direction(M.blk("cs"), M.blocks["cs"][1], runs)
-    shock = estimate_match_shock(M, train, cov, BAT, BOWL, exs, since=f"{year - SHOCK_SEASONS}-01-01", direction=way)
+    if M.sized:                                # the fit's own swings do for the shocks; form.py needs the direction
+        ex.update(lost_and_strike(train, f"{year}-04-15"))
+        shock = {**ipl_day(M, ipl[ipl["date"].dt.year >= year - SHOCK_SEASONS].reset_index(drop=True), cov, BAT, BOWL, exs), "n_matches": 0}
+    else:
+        way = scoring_direction(M.blk("cs"), M.blocks["cs"][1], runs)
+        shock = estimate_match_shock(M, train, cov, BAT, BOWL, exs, since=f"{year - SHOCK_SEASONS}-01-01", direction=way)
     # players with no delivery before the cut-off fall back to the simulator's unseen-player prior
     M.bat_pos = seen_only(M.bat_pos, set(train["batter"]))
     M.bowl_pos = seen_only(M.bowl_pos, set(train["bowler"]))
@@ -173,7 +228,7 @@ def write_params(year, f=None, styles=None):
                 shock_sd=shock["sd"], shock_innings_sd=shock["innings_sd"], shock_matches=shock["n_matches"],
                 shock_runs_per_unit=shock["runs_per_ball_per_unit"], shock_direction_seasons=[min(runs), max(runs)],
                 batters=len(M.bat_pos), bowlers=len(M.bowl_pos))
-    (PROC / f"wf_fold_{year}.json").write_text(json.dumps(info, indent=1))
+    info_path(year).write_text(json.dumps(info, indent=1))
     return info
 
 
@@ -183,10 +238,12 @@ def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
     and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates. n: simulations a match (default:
     4,000 from 2023, as declared for the first block, and SIMS_LONG before). corrected: put back, before each match, what the
     ratings have missed so far (models/ipl/form.py). Saved as process_<year><suffix>.parquet."""
-    from models.ipl import form, process
+    from models.ipl import form, newmen, process
     from models.ipl.sim import Params
     H = process.History()
-    H.cov = pd.read_parquet(PROC / f"covariates_wf_{year}.parquet")
+    H.cov = pd.read_parquet(cov_path(year))
+    if DESIGN:
+        H.words, H.style = newmen.words(), newmen.facts(pd.read_parquet(PROC / "styles.parquet"))
     n = n or (process.N_SIMS if year >= MAIN_FROM else SIMS_LONG)
     P = Params.load(params_path(year))
     F, unit = (form.load(year), form.unit_of(year)) if corrected else (None, None)
@@ -326,17 +383,19 @@ def repaired_table(years=tuple(range(2015, 2027))):
 
 # %% run
 def main(argv=None):
+    global DESIGN
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[0] == "sized":
+        DESIGN, argv = "_t20", argv[1:]
     cmd, years = argv[0], [int(a) for a in argv[1:]]
     if cmd == "fit":
         from models.ipl.fit import load
         f, cov_all = load()
         styles = pd.read_parquet(PROC / "styles.parquet")
-        W = None
+        W = first_start()
         for y in sorted(years):
             if model_path(y).exists():
-                with open(model_path(y), "rb") as fh:
-                    W = pickle.load(fh)["W"]
+                W = warm_of(model_path(y))
                 print(f"fit {y}: cached", flush=True)
             else:
                 W = fit_fold(y, f, cov_all, styles, warm=W)
@@ -344,8 +403,12 @@ def main(argv=None):
             print(info, "" if info["converged"] else "  *** STOPPED AT THE ITERATION LIMIT ***", flush=True)
     elif cmd == "forecast":                    # counts only: nothing here says how the forecasts did
         for y in years:
-            d = forecast_season(y)
+            d = forecast_season(y, suffix=DESIGN)
             print(y, d["match_id"].nunique(), "matches forecast,", int(d["sims"].iloc[0]), "simulations each", flush=True)
+    elif cmd == "balls":
+        for y in years:
+            balls(y).to_parquet(PROC / f"wf_balls_{y}.parquet", index=False)
+            print(y, "done", flush=True)
     elif cmd == "table":
         out, cfg = table(years or None)
         print(cfg)

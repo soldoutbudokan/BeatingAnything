@@ -1,5 +1,11 @@
 """The experiment harness of the ball model (models/intl/backtest/lab.py) and the fit options it tries."""
+import pickle
+import tempfile
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -211,8 +217,6 @@ class Export(unittest.TestCase):
     """What the simulator is given of a fit (models/intl/ratings.py)."""
 
     def model(self, key="odi", **m):
-        from models.intl.config import FORMATS
-        from types import SimpleNamespace
         blk = m.pop("blk", {})
         return SimpleNamespace(m=m, fmt=FORMATS[key], blk=blk.get, blocks=dict.fromkeys(blk), lam={})
 
@@ -226,6 +230,30 @@ class Export(unittest.TestCase):
         np.testing.assert_allclose(got[0, 49, 0], b["io"][49] + b["gs_ov"][29])
         del b["gs_ov"]
         np.testing.assert_allclose(ratings.base_rates(self.model(blk=b))[0, 49, 0], b["io"][49])
+
+    def test_the_simulator_reads_the_rates_given_the_swings(self):
+        """A fit with swings holds two sets of rates: one-ball forecasts and tables read `W`, the simulator `given`. One without has the first."""
+        from models.intl import ratings
+        n, idx = ratings.K - 1, {k: [] for k in ("bat", "bowl", "venues", "comps", "comp_seasons", "years", "teams")}
+        m = dict(W=np.ones((2, n)), given=np.full((2, n), 2.0), sd=np.ones((2, n)), lam={}, blocks=dict(io=(0, ["a", "b"], "l0")), idx=idx, ref_date="2019-01-01")
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(FORMATS, odi=replace(FORMATS["odi"], proc_dir=t)):
+            for keep, want in ((m, 2.0), ({**m, "given": None}, 1.0), ({k: v for k, v in m.items() if k != "given"}, 1.0)):
+                (Path(t) / "model.pkl").write_bytes(pickle.dumps(keep))
+                a, b = ratings.Model("odi"), ratings.Model("odi", given=True)
+                np.testing.assert_array_equal(np.delete(a.W, ratings.REF, 1), 1.0)
+                np.testing.assert_array_equal(np.delete(b.W, ratings.REF, 1), want)
+                self.assertTrue((b.W[:, ratings.REF] == 0).all())
+
+    def test_a_fit_is_scored_only_with_the_design_it_was_made_with(self):
+        def design(*a):
+            return SimpleNamespace(blocks=dict(io=(0, ["a", "b"], "l0"), bat=(2, ["x"], "bat"))), sp.csr_matrix((1, 3))
+        price = mock.Mock(side_effect=AssertionError("priced"))
+        ask = lambda blocks: lab.held_out(None, None, None, None, None, None, design, price, price, blocks)
+        for old in (dict(io=(0, ["a", "b"], "l0"), bat=(2, ["y"], "bat")), dict(io=(0, ["a", "b", "c"], "l0"), bat=(3, ["x"], "bat")), dict(io=(0, ["a", "b"], "l0"))):
+            with self.assertRaisesRegex(ValueError, "fit it again"):
+                ask(old)
+        with self.assertRaisesRegex(AssertionError, "priced"):      # the same rows under another penalty are the same design
+            ask(dict(io=(0, ["a", "b"], "ridge"), bat=(2, ["x"], "bat")))
 
     def test_the_swings_and_what_the_fit_does_not_know(self):
         """Each kind of swing the fit had comes with its covariance, the doubt on top; the kinds it had not are not mentioned."""

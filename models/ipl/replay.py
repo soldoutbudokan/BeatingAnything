@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from models.ipl.config import PROC
-from models.ipl.sim import bowling_schedule, sim_innings
+from models.ipl.sim import sim_match
 
 QS = (10, 25, 50, 75, 90)
 
@@ -56,27 +56,20 @@ def run(P, seasons, n_sims=400, seed=7, env_fmt="IPL|{}"):
     m = pd.read_parquet(PROC / "matches.parquet").set_index("match_id")
     cov = pd.read_parquet(PROC / "covariates.parquet")
     f = f[(f["comp"].astype(str) == "IPL") & (~f["reduced"]) & f["date"].dt.year.isin(seasons)]
-    rng = np.random.default_rng(seed)
     mrows, prow_b, prow_w, phrows, agg, margins = [], [], [], [], [], []
     ind_sim = []
-    for mid, g in f.groupby("match_id", sort=False):
+    for at, (mid, g) in enumerate(f.groupby("match_id", sort=False)):
         if g["innings"].nunique() < 2:
             continue
         season = int(g["date"].iloc[0].year)
-        ek = env_fmt.format(season)
-        env = P.env.get(ek, P.env[P.raw["default_env"]])
-        eph = P.env_phase.get(ek)
-        venue = str(g["venue"].iloc[0])
-        V = P.raw["venues"].get(venue, P.raw["venue_neutral"])
+        ek, venue = env_fmt.format(season), str(g["venue"].iloc[0])
         specs = _specs(g, json.loads(m.loc[mid, "players"]), cov)
-        # specs[inn]["plan"] = the bowlers who actually bowled in innings inn
-        s1, s2 = bowling_schedule(specs[1]["plan"]), bowling_schedule(specs[2]["plan"])
-        n = n_sims
-        shock = rng.standard_normal(n) * P.shock_sd if P.shock_sd > 0 else None
-        from models.ipl.sim import innings_shocks
-        sh1, sh2 = innings_shocks(P, rng, n, shock)
-        i1 = sim_innings(P, rng, n, specs[1]["order"], s1, V, env, 1, env_ph=eph, shock=sh1)
-        i2 = sim_innings(P, rng, n, specs[2]["order"], s2, V, env, 2, target=i1["score"] + 1, env_ph=eph, shock=sh2)
+        # specs[inn]["plan"] = the bowlers who actually bowled in innings inn, so the other side's
+        one, two = ({"order": specs[i]["order"], "plan": specs[j]["plan"]} for i, j in ((1, 2), (2, 1)))
+        first = g[g["innings"] == 1].iloc[0]
+        home = ("A" if first["bat_home"] else "B" if first["bowl_home"] else None) if P.raw.get("ha") is not None else None
+        res = sim_match(P, one, two, venue, n=n_sims, seed=1000 * seed + at, bat_first="A", env_key=ek if ek in P.env else None, home=home)
+        i1, i2 = res["A"], res["B"]
         winner = str(m.loc[mid, "winner"])
         a1, a2 = g[g["innings"] == 1], g[g["innings"] == 2]
         t1, t2 = int(a1["runs_total"].sum()), int(a2["runs_total"].sum())

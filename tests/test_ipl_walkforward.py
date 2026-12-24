@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from models.ipl import process
+from models.ipl import newmen, process
 from models.ipl import walkforward as wf
 from models.ipl.market import walkforward_score as ws
 
@@ -126,6 +126,24 @@ class NothingFromTheSeason(unittest.TestCase):
         self.f["date"] = pd.to_datetime(self.f["date"])
         self.f["comp"] = np.where(self.f["runs_total"] == 0, "BBL", "IPL")
 
+    @staticmethod
+    def saved(fitr, D, idx, H, lam, ref, **more):
+        return dict(W=fitr.W, blocks=D.blocks, ref_date=str(ref.date()), **more)
+
+    def test_a_sized_fold_starts_from_the_one_before_and_keeps_its_own_files(self):
+        got, m = {}, season([("1", "2023-03-31", "A", "B", "A", "win")])
+        fitted = types.SimpleNamespace(W=np.ones((2, 2)), n=3, nit=4, res=types.SimpleNamespace(nit=3, fun=1.0, message="done"))
+        fit_model = lambda *a, **k: got.update(k) or (fitted, types.SimpleNamespace(blocks={"level": (0, ["all"], "lv")}, p=2), "index")
+        final = dict(best_hyper=lambda path: got.update(path=path) or (4.0, {"priors": "t20"}, None), STATIC=self.tmp, saved=self.saved)
+        with mock.patch.object(wf, "DESIGN", "_t20"), mock.patch.object(wf, "ipl_matches", return_value=m), \
+                mock.patch.object(wf, "fold_covariates", return_value=pd.DataFrame(index=["a"])), \
+                stubs(models__ipl__fit=dict(fit_model=fit_model, indices=None, load=None), models__ipl__final_fit=final):
+            W, blocks = wf.fit_fold(2023, self.f, "full data", pd.DataFrame(), warm=("W", "blocks"), verbose=False)
+        self.assertEqual((got["start"], got["path"].name), (("W", "blocks"), "hyper_t20.json"))
+        self.assertNotIn("checkpoint", got)                                  # the published design's checkpoint is not touched
+        self.assertEqual((W.tolist(), list(blocks)), (np.ones((2, 2)).tolist(), ["level"]))
+        self.assertEqual([p.name for p in self.tmp.glob("model*")], ["model_wf_t20_2023.pkl"])
+
     def before(self, frame):
         self.assertEqual(len(frame), 3)
         self.assertLess(frame["date"].max(), self.CUT)
@@ -145,7 +163,7 @@ class NothingFromTheSeason(unittest.TestCase):
         m = season([("1", "2023-03-31", "A", "B", "A", "win"), ("2", "2023-04-01", "A", "B", "A", "win")])
         with mock.patch.object(wf, "ipl_matches", return_value=m), mock.patch.object(wf, "fold_covariates", side_effect=covariates), \
                 stubs(models__ipl__fit=dict(fit_model=fit_model, indices=lambda f: {}, load=None),
-                      models__ipl__final_fit=dict(best_hyper=lambda: (10.0, {}, None))):
+                      models__ipl__final_fit=dict(best_hyper=lambda path: (10.0, {}, None), STATIC=self.tmp, saved=self.saved)):
             wf.fit_fold(2023, self.f, "full data", pd.DataFrame(), verbose=False)
         self.before(got["train"])
         self.before(got["cov"])
@@ -161,7 +179,7 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertEqual(c.to_dict("index"), {"a": {"overs_per_match": 1.0, "dob": "1990-01-01"}})    # only the date of birth is carried over
 
     def test_the_simulator_parameters_read_only_those_deliveries(self):
-        M = types.SimpleNamespace(m={"cutoff": "2023-03-31", "iters": 3}, blk=lambda k: np.array([[1.0, 0], [2, 0], [9, 9]]),
+        M = types.SimpleNamespace(sized=False, m={"cutoff": "2023-03-31", "iters": 3}, blk=lambda k: np.array([[1.0, 0], [2, 0], [9, 9]]),
                                   blocks={"cs": (None, ["IPL|2021", "IPL|2022", "IPL|2023"])},
                                   bat_pos={"a": 0, "b": 1, "c": 2, "d": 3}, bowl_pos={"w": 0, "x": 1, "y": 2, "z": 3})
         got, read = {}, []
@@ -169,7 +187,7 @@ class NothingFromTheSeason(unittest.TestCase):
         def shock(M, train, *a, since, direction):
             got.update(shock=train, since=since, direction=direction)
             return dict(sd=0.3, innings_sd=0.4, dir=direction, n_matches=2, runs_per_ball_per_unit=0.1)
-        ratings = dict(Model=lambda path: M, estimate_match_shock=shock,
+        ratings = dict(Model=lambda path, given: M, estimate_match_shock=shock, lost_and_strike=None, ipl_day=None,
                        extras_dists=lambda train, since: got.update(extras=train, extras_since=since) or ({}, {}),
                        folded_players=lambda *a, **k: got.update(ref=k["ref_date"]) or (0, 0, 0, 0),
                        last_played=lambda train: got.update(last=train), load_people=lambda: None,
@@ -373,15 +391,26 @@ class TwelfthMan(unittest.TestCase):
             self.assertTrue(fill)
             return dict(order=[], plan=[], xii=["a1", "b1"], n_prior=3)
 
-        def sim(P, A, B, venue, n, seed, bat_first):
+        def sim(P, A, B, venue, n, seed, bat_first, home):
             toss.append(bat_first)
+            self.assertIsNone(home)                                          # this fit has no home term
             return {"winA": np.array([1.0, 0.0]), "first": ["A"], "A": {"score": np.array([1, 2])}}
         with mock.patch.object(process, "project", side_effect=project), mock.patch.object(process, "sim_match", side_effect=sim):
             for state in wf.STATES:
-                f = process.forecast(None, H, r, state)
+                f = process.forecast(types.SimpleNamespace(raw={}), H, r, state)
         self.assertEqual(asked, [("A", None, {"hurt"}), ("B", None, {"hurt"}), ("A", ["a1", "a2"], {"hurt"}), ("B", ["b1", "b2"], {"hurt"})])
         self.assertEqual(toss, [None, "B"])
         self.assertEqual((f["p_team1"], f["overlap1"]), (0.5, 0.5))
+
+    def test_a_fit_with_a_home_term_is_told_who_is_at_home(self):
+        r = types.SimpleNamespace(date="d", year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1"], "B": ["b1"]}))
+        H = types.SimpleNamespace(bat_first={}, unavailable=lambda team, date: set(), subs={}, home={"1": "A", "2": "B", "3": None})
+        sides, home = dict(order=[], plan=[], xii=["a1"], n_prior=3), []
+        sim = lambda *a, **k: home.append(k["home"]) or {"winA": np.array([1.0]), "first": ["A"], "A": {"score": np.array([1])}}
+        with mock.patch.object(process, "project", return_value=sides), mock.patch.object(process, "sim_match", side_effect=sim):
+            for r.match_id in ("1", "2", "3"):
+                process.forecast(types.SimpleNamespace(raw={"ha": {}}), H, r, "pre_news")
+        self.assertEqual(home, ["A", "B", None])
 
     def test_a_full_list_and_a_side_with_no_history_are_left_alone(self):
         twelve = [f"p{i}" for i in range(8)] + ["p12", "p13", "p14", "p15"]
@@ -390,6 +419,59 @@ class TwelfthMan(unittest.TestCase):
         new = process.project(H, "New side", pd.Timestamp("2024-04-06"), 2024, fixed=[f"p{i}" for i in range(11)], fill=True)
         self.assertEqual((len(new["xii"]), new["n_prior"]), (11, 0))
         self.assertIsNone(process.project(H, "New side", pd.Timestamp("2024-04-06"), 2024))
+
+
+class NewMen(unittest.TestCase):
+    """Men with no T20 ball on record before the match."""
+
+    def test_overs_follow_the_word_for_the_man(self):
+        three = {f"b{i}": [1.0, 2.0, 1.0] for i in range(3)}
+        q = newmen.overs({**three, "opener": None, "quick": None}, {"opener": "Opening Batter", "quick": "Bowler"})
+        self.assertAlmostEqual(sum(q["quick"]), newmen.MOST)                              # eight overs left, and no man is counted on for more
+        self.assertAlmostEqual(sum(q["opener"]), .1)
+        self.assertEqual({p: q[p] for p in three}, three)
+        five = {**three, "b3": [1.0, 2.0, 1.0], "b4": [1.0, 2.0, 1.0]}
+        self.assertAlmostEqual(sum(newmen.overs({**five, "quick": None}, {"quick": "Bowler"})["quick"]), 3.0)     # picked to bowl, whoever else can
+        self.assertAlmostEqual(sum(newmen.overs({**five, "who": None}, {})["who"]), newmen.NO_WORD[1])
+        self.assertEqual(sum(newmen.overs({**three, "keeper": None}, {"keeper": "Wicketkeeper Batter"})["keeper"]), 0.0)
+
+    def test_a_new_opener_goes_in_up_the_order_and_a_new_bowler_low(self):
+        H = TwelfthMan().history()
+        eleven = [f"p{i}" for i in range(9)] + ["opener", "quick"]
+        side = lambda **k: process.project(types.SimpleNamespace(**vars(H), **k), "A", pd.Timestamp("2024-04-06"), 2022 + 2, fixed=eleven)
+        new = side(words={"opener": "Opening Batter", "quick": "Bowler"})
+        self.assertEqual(new["order"].index("opener"), 3)
+        self.assertEqual(new["order"].index("quick"), 10)
+        self.assertIn("quick", [b["id"] for b in new["plan"]])
+        self.assertNotIn("opener", [b["id"] for b in new["plan"]])
+        self.assertEqual(set(side()["order"][-2:]), {"opener", "quick"})                  # the published forecasts send both in last
+
+    def test_ratings_come_from_the_place_and_the_style(self):
+        pri = {r: {"b": [k], "hand": "R"} for k, r in enumerate(newmen.BAT_SLOT_ROLE)}
+        bowl = {f"{g}_{l}": {"b": [g, l], "sub": f"{g}_U", "spin": int(g == "spin")} for g in ("pace", "spin") for l in ("part", "reg", "front")}
+        P = types.SimpleNamespace(raw=dict(batters={"known": {}}, bowlers={"known": {}}, batter_priors=pri, bowler_priors=bowl, sub={"SLA": 0, "pace_U": 0}))
+        order = ["known", "left"] + [f"x{i}" for i in range(8)] + ["quick"]
+        out = newmen.records(P, order, [{"id": i} for i in ("known", "left", "quick", "sub")], {"left": "L"}, {"left": "SLA", "quick": "??"}, {"left": True})
+        self.assertNotIn("known", out)
+        self.assertEqual((out["left"]["bat"]["b"], out["left"]["bat"]["hand"]), (pri["open"]["b"], "L"))
+        self.assertEqual((out["left"]["bowl"]["sub"], out["left"]["bowl"]["b"]), ("SLA", ["spin", "part"]))
+        self.assertEqual((out["quick"]["bat"]["b"], out["quick"]["bat"]["hand"]), (pri["eleven"]["b"], "R"))
+        self.assertEqual((out["quick"]["bowl"]["sub"], out["quick"]["bowl"]["b"]), ("pace_U", ["pace", "front"]))
+        self.assertEqual(set(out["sub"]), {"bowl"})                                       # the twelfth man bowls and does not bat
+        self.assertEqual(bowl["spin_part"]["sub"], "spin_U")                              # the priors themselves stay as they are
+
+    def test_a_style_read_off_his_figures_is_not_used(self):
+        st = pd.DataFrame(dict(bat_hand=["L", None], bowl_subtype=["SLA", "OB"], bowl_group=["spin", "spin"], style_inferred=[False, True]), index=["a", "b"])
+        hand, subtype, spin = newmen.facts(st)
+        self.assertEqual((hand, subtype, spin), ({"a": "L"}, {"a": "SLA"}, {"a": True}))
+
+    def test_the_simulator_uses_them_only_for_men_it_does_not_know(self):
+        from models.ipl.sim import Params
+        P = Params.__new__(Params)
+        P.raw = dict(batters={"a": "his own"}, bowlers={}, batter_priors={"middle": "middle"}, bowler_priors={"pace_reg": "regular"})
+        P.new = {"a": {"bat": "no"}, "b": {"bat": "opener", "bowl": "spinner"}, "c": {"bowl": "spinner"}}
+        self.assertEqual([P.batter(p) for p in "abcd"], ["his own", "opener", "middle", "middle"])
+        self.assertEqual([P.bowler(p) for p in "abcd"], ["regular", "spinner", "spinner", "regular"])
 
 
 class Scoring(unittest.TestCase):

@@ -1,15 +1,63 @@
-"""JS-vs-Python simulator parity: same params and lineups, independent RNG streams; compare within MC error."""
+"""JS-vs-Python simulator parity: same params and lineups, independent RNG streams; compare within MC error. And `fit_gap`: whether the
+simulator prices a ball as the fit with sized priors does."""
 # %% imports
 import json
 import subprocess
 import time
 
 import numpy as np
+import pandas as pd
 
-from models.ipl.config import EXPORT, PROC, ROOT
-from models.ipl.sim import Params, sim_match, summarize
+from models.ipl.config import CLASSES, EXPORT, PROC, REF, ROOT
+from models.ipl.sim import Params, bowling_schedule, ground, sim_innings, sim_match, summarize
 
 N = 20000
+CLOSE = 0.03                    # log-odds: the parameter file rounds each of some twenty terms to three decimals
+
+
+# %% the simulator against the fit
+def ball_frame(M, BAT, BOWL, cov, balls, order, venue, season, home, styles):
+    """The balls sim_innings logged, with every column the design reads. Each man goes in with what the parameter file took him for."""
+    from models.ipl.prep import BF_EDGES, RRR_EDGES, bucket
+    f = pd.concat([pd.DataFrame(b) for b in balls], ignore_index=True)
+    ids = np.asarray(order, object)
+    f["batter"], f["non_striker"] = ids[f["batter"]], ids[f.pop("partner")]
+    f["phase"], left = np.select([f["over"] < 6, f["over"] < 15], [0, 1], 2), np.maximum(120 - f["legal_before"], 1)
+    f["rrr"] = (f["target"] - f["score_before"]) * 6 / left
+    f["rrr_b"] = np.where(f["inn"] == 2, bucket(f["rrr"].fillna(8).to_numpy(), RRR_EDGES), -1)
+    f["bf_b"] = bucket(f["bf_before"].to_numpy(), BF_EDGES)
+    f["comp"], f["comp_season"], f["venue"] = season.split("|")[0], season, venue
+    f["date"] = pd.Timestamp(f"{M.ends.get(season) or season.split('|')[1]}-05-01")
+    bat = lambda v, who="batter": np.asarray(v)[f[who].map(M.bat_pos).to_numpy()]
+    bowl = lambda v: np.asarray(v)[f["bowler"].map(M.bowl_pos).to_numpy()]
+    f["role_bat_row"], f["role_ns_row"], f["age_bat_b"] = bat(BAT["role_i"]), bat(BAT["role_i"], "non_striker"), bat(BAT["age_bucket_proj"])
+    f["role_bowl_row"], f["age_bowl_b"] = bowl(BOWL["role_i"]), bowl(BOWL["age_bucket_proj"])
+    f["exp_bat_row"], f["exp_bowl_row"] = f["batter"].map(cov["exp_bat"]).astype(int), f["bowler"].map(cov["exp_bowl"]).astype(int)
+    f["bat_hand"] = np.where(bat(BAT["lhb"]), "L", "R")
+    f["bowl_subtype"], f["bowl_spin"] = f["bowler"].map(styles["bowl_subtype"]).fillna("pace_U"), bowl(BOWL["spin"])
+    f["bat_home"], f["bowl_home"] = home == "bat", home == "bowl"
+    return f
+
+
+def fit_gap(M, BAT, BOWL, cov, styles, raw, sides, venue, season, n=40, seed=0):
+    """How far the simulator's log-odds lie from the fit's, swings left out, on every ball of n simulated matches of the two `sides` ({"order",
+    "plan"}, men whose ratings have not faded): the deliveries, with the widest gap of any outcome as `gap`. M: Model(path, given=True), whose
+    BAT, BOWL and cov wrote the parameters `raw`."""
+    from models.ipl.fit import build_design
+    P, rng, out = Params({**raw, "swings": None}), np.random.default_rng(seed), []
+    env, eph, V, target = P.env[season], P.env_phase.get(season), ground(P, venue, season), None
+    for inn, (bat, bowl) in enumerate((sides, sides[::-1]), 1):
+        log, home = [], "bat" if inn == 1 else "bowl"
+        res = sim_innings(P, rng, n, bat["order"], bowling_schedule(bowl["plan"]), V, env, inn, target, env_ph=eph, home=home, log=log)
+        target = res["score"] + 1
+        f, p = ball_frame(M, BAT, BOWL, cov, [b for b, _ in log], bat["order"], venue, season, home, styles), np.concatenate([p for _, p in log])
+        _, X = build_design(f, cov, *M.idx, opts=M.m["opts"])
+        eta, k = np.asarray(X @ M.W), CLASSES.index("wicket")
+        both = np.stack([np.log(np.maximum(p, 1e-300)), eta])
+        both -= both[:, :, [REF]]
+        both[:, f["free_hit"].to_numpy(bool), k] = 0.0                       # nobody is bowled off a free hit: the simulator leaves that out itself
+        out.append(f.assign(gap=np.abs(both[0] - both[1]).max(1)))
+    return pd.concat(out, ignore_index=True)
 
 
 def main():

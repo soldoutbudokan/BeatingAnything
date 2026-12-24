@@ -38,7 +38,7 @@
 .ck-ptab th{padding:4px 6px}
 .ck-ptab .ck-pn{white-space:normal;line-height:1.25}
 .ck-ptab tr.ck-tot td{font-weight:600}
-.ck-ov{font:inherit;font-size:12.5px;width:48px;height:24px;padding:0 4px;border:1px solid var(--base);border-radius:5px;background:var(--plane);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
+.ck-ov{font:inherit;font-size:12.5px;width:58px;height:24px;padding:0 4px;border:1px solid var(--base);border-radius:5px;background:var(--plane);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums}
 .ck-line{font:inherit;font-size:13px;width:92px;height:28px;padding:0 8px;border:1px solid var(--base);border-radius:6px;background:var(--plane);color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
 .ck-line:focus,.ck-ov:focus{outline:2px solid var(--model);outline-offset:-1px;border-color:transparent}
 .ck-lrow{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 16px}
@@ -50,3 +50,9 @@
 .ck-click tbody tr:hover td{background:var(--hover)}
 .ck-sech{font-size:15px;margin:6px 0 0}
 .ck-note{border-left:3px solid var(--rule);padding-left:8px}
+/* prices that no longer match the settings */
+.ck-stale{opacity:.42}
+.ck-stale .sh-tile-v{text-decoration:line-through;text-decoration-thickness:1px}
+/* phones: prices first, then the settings */
+.ck-down{display:none}
+@media (max-width:640px){.ck-simout{order:-1}.ck-down{display:inline-flex}.ck-progrow{flex-wrap:wrap}.sh-tile-v{white-space:normal}}

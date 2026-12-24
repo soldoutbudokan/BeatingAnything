@@ -10,7 +10,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.intl import plans, workload
+from models.intl import plans, recent, workload
 from models.intl.config import FORMATS, FULL_MEMBERS, REGION, ROLES_BAT, ROLES_BOWL, TYPES6
 from models.intl.ratings import load_people
 from models.intl.simrun import run_jobs
@@ -180,12 +180,13 @@ def main(key):
         for s in t["squad"]:
             s["name"] = names.get(s["id"], s["id"])
         rows.append(dict(t, rating=ratings[t["name"]]))
-    more = {}
+    more, held = {}, pd.read_parquet(fmt.proc / "matches.parquet", columns=["match_id", "date"])
     if key == "test":   # spinners' share of the overs by part of the world, home and away (models/intl/plans.py)
         t = plans.table()
         more["spin_factors"] = plans.spin_factors(t, t["date"].max() + pd.Timedelta(days=1))
     dump(fmt, "teams.json", {"teams": rows, "pairs_neutral": pairs, "rating_sims": RATING_SIMS, "region_of": REGION,
-                             "fresh_days": FRESH_DAYS[key], **more})
+                             "fresh_days": FRESH_DAYS[key], "counted": recent.counted(held),
+                             "data_to": str(held["date"].max().date()), **more})
 
     # ---------------- venues.json
     ven = R["venues"]

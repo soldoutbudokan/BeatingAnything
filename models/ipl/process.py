@@ -23,7 +23,9 @@ import sys
 import numpy as np
 import pandas as pd
 
+from models.ipl import newmen
 from models.ipl.config import PROC, STATIC
+from models.ipl.prep import home_sides
 from models.ipl.sim import Params, sim_match
 from models.ipl.team import canon_team, integer_plan, nationality
 
@@ -72,7 +74,9 @@ class History:
         i1 = f[f["innings"] == 1]
         self.bat_first = i1.drop_duplicates("match_id").set_index("match_id")["bat_team"].astype(str).map(canon_team)
         self.t1 = i1.groupby("match_id")["runs_total"].sum()
+        self.home = home_sides(m.assign(comp_season="IPL|" + m["year"].astype(str)))      # the fixture list says it before the season
         self.cov = pd.read_parquet(PROC / "covariates.parquet")
+        self.words, self.style = None, None      # what is known of men without a record (models/ipl/newmen.py): set for the newer design
         self.nat, _ = nationality(pd.read_parquet(PROC / "matches.parquet"))
         self.avail = (pd.read_csv(AVAIL, dtype=str, parse_dates=["match_date", "known_at"]) if AVAIL.exists()
                       else pd.DataFrame(columns=["match_date", "team", "player_id", "status", "known_at", "source"]))
@@ -156,10 +160,11 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
     # batting position and overs per phase: each player's own IPL matches this season and last, any side
     win = a[a["id"].isin(chosen)]
     pos = H.pos[H.pos["match_id"].isin(win["match_id"]) & H.pos["batter"].isin(chosen)].groupby("batter")["bat_pos"].mean()
-    q = newcomers_overs({pid: usual_overs(H.work, pid, date, year) for pid in chosen})
+    q, word = {pid: usual_overs(H.work, pid, date, year) for pid in chosen}, getattr(H, "words", None)
+    q = newcomers_overs(q) if word is None else newmen.overs(q, word)
     tot = {p: sum(v) for p, v in q.items()}
     sortpos = {p: pos.get(p, H.cov["bat_pos_med"].get(p, np.nan)) for p in chosen}
-    sortpos = {p: (v if pd.notna(v) else 12 + (4 - tot[p])) for p, v in sortpos.items()}
+    sortpos = {p: (v if pd.notna(v) else 12 + (4 - tot[p]) if word is None else newmen.place(word.get(p))) for p, v in sortpos.items()}
     order12 = sorted(chosen, key=lambda p: sortpos[p])
     if len(order12) > 11:  # the 12th bowls but does not bat: lowest-ordered frontline bowler
         cand = [p for p in reversed(order12) if tot[p] >= 2.0]
@@ -195,9 +200,12 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
         over[t] = len(set(s["xii"]) & set(actual.get(t, []))) / max(len(s["xii"]), 1)
     A = {"name": r.team1, **{k: sides[r.team1][k] for k in ("order", "plan")}}
     B = {"name": r.team2, **{k: sides[r.team2][k] for k in ("order", "plan")}}
+    if getattr(H, "words", None) is not None:
+        P.new = {p: x for s in sides.values() for p, x in newmen.records(P, s["order"], s["plan"], *H.style).items()}
     first = H.bat_first.get(r.match_id)
     bf = None if state == "pre_news" else ("A" if first == r.team1 else "B")
-    res = sim_match(P, A, B, r.venue, n=n, seed=seed, bat_first=bf)
+    home = {r.team1: "A", r.team2: "B"}.get(H.home.get(r.match_id)) if P.raw.get("ha") is not None else None
+    res = sim_match(P, A, B, r.venue, n=n, seed=seed, bat_first=bf, home=home)
     parts = res.get("parts", [res])
     t1 = np.concatenate([p[p["first"][0]]["score"] for p in parts])
     return {"p_team1": float(res["winA"].mean()), "overlap1": over[r.team1], "overlap2": over[r.team2],

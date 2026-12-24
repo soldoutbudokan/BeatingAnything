@@ -308,7 +308,7 @@ class Recovery(OneThread):
         y = draw(X, W, rng)
         lam = {**LAM, "l0": 0.1, "cs": 100.0, "bat": 30.0, "ri": 30.0}
         moved = []
-        pri, V, T = priors.size(X, y, np.ones(n), D, lam, rounds=9, probes=3, say=lambda s: None, still=0.0, keep=lambda p, T, r: moved.append(T["moved"].max()))
+        pri, V, T = priors.size(X, y, np.ones(n), D, lam, rounds=9, probes=3, say=lambda s: None, still=0.0, keep=lambda p, T, r, W: moved.append(T["moved"].max()))
         got = np.array(pri["ridge_bat"])
         self.assertAlmostEqual(got[at("r1"), at("r1")], 0.11, delta=0.035)
         self.assertAlmostEqual(got[at("r1"), at("r4")], 0.10, delta=0.04)
@@ -338,7 +338,7 @@ class Recovery(OneThread):
         seen = []
         priors.size(X, draw(X, W, rng), np.ones(n), D, {**LAM, "lv": 1e-4, "bat": 30.0, "bowl": 30.0, "cs": 30.0, "rw": 300.0, "rm": 60.0, "rbat": 13.0}, priors=held,
                     rounds=8, probes=4, say=lambda s: None, hold=list(held), still=0.0,
-                    keep=lambda p, T, r: seen.append(np.sqrt([np.diag(np.array(p[q])) for q in ("ridge_bat", "ridge_bowl", "walk_cs")])))
+                    keep=lambda p, T, r, W: seen.append(np.sqrt([np.diag(np.array(p[q])) for q in ("ridge_bat", "ridge_bowl", "walk_cs")])))
         a, b, c = np.array(seen[-3:])
         for x, y in ((a, b), (b, c)):
             np.testing.assert_allclose((y / x)[:2, [at("wicket"), at("r1"), at("r4")]], 1.0, atol=0.05)
@@ -497,6 +497,31 @@ class Files(OneThread):
             self.assertEqual(final_fit.hyper(config.FORMATS["odi"]), (9.0, {"bat": 1.0, "rw": 1.0, "priors": "odi"}))
             (Path(t) / "hyper_odi.json").write_text(json.dumps({"half_life": 9, "lam": {"bat": 40, "xf": None}}))
             self.assertEqual(final_fit.hyper(config.FORMATS["odi"]), (9.0, {"bat": 40}))
+
+
+
+@unittest.skipIf(priors is None, "model dependencies not installed")
+class Steps(unittest.TestCase):
+    """How far a round goes (priors.damped)."""
+
+    def go(self, wants, rounds, at=0.4):
+        """An outcome's spread over the rounds; wants: spread -> the one the round asks for."""
+        C, was, out = np.eye(priors.KM) * at ** 2, None, []
+        for _ in range(rounds):
+            s = np.sqrt(C[0, 0])
+            C, was = priors.damped(C, np.eye(priors.KM) * wants(s) ** 2, was)
+            out.append(np.sqrt(C[0, 0]))
+        return np.array(out)
+
+    def test_no_round_goes_further_than_it_wants_to(self):
+        creep = lambda s: s * np.exp(-0.07 * np.log(s / 0.1) / np.log(4))              # a small part of the way to 0.1 a round
+        s = np.concatenate([[0.4], self.go(creep, 60)])
+        np.testing.assert_allclose(s[1:], [creep(a) for a in s[:-1]], rtol=1e-9)
+        self.assertGreater(s.min(), 0.1)
+
+    def test_a_spread_that_overshoots_comes_to_rest(self):
+        s = self.go(lambda s: 0.1 * (0.1 / s) ** 1.2, 30, 0.13)                       # each round asks for more than the way back
+        self.assertLess(abs(np.log(s[-1] / 0.1)), 0.01)
 
 
 if __name__ == "__main__":

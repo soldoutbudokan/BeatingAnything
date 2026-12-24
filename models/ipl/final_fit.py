@@ -7,15 +7,21 @@ import numpy as np
 import pandas as pd
 
 from models.ipl.config import PROC, STATIC
-from models.ipl.fit import DEFAULT_LAM, build_design, fit_model, indices, load, predict_eta, probs_from_eta
+from models.ipl.fit import DEFAULT_LAM, fit_model, load
 
 
 HYPER = STATIC / "hyper.json"  # the adopted configuration (tracked, so a fresh clone reproduces the model)
 
 
-def best_hyper():
-    if HYPER.exists():
-        h = json.loads(HYPER.read_text())
+def best_hyper(path=None):
+    """(half-life, penalties, the file's content) of the adopted configuration, or of the one in `path`. A file with "priors" holds the terms
+    of the newer design (models/ipl/design.py), whose sizes are in models/intl/static/priors_<name>.json."""
+    path = path or HYPER
+    if path.exists():
+        h = json.loads(path.read_text())
+        if "priors" in h:
+            from models.intl.config import sized
+            return h["half_life"], sized(h["terms"], h["priors"], **h.get("more", {})), h
         return h["half_life"], h["lam"], h
     # no adopted configuration: the latest search on the current design takes precedence
     p = next((q for q in (PROC / "tuning_r7.json", PROC / "tuning_r6.json", PROC / "tuning_r3.json",
@@ -28,17 +34,23 @@ def best_hyper():
 
 
 # %% fit
+def saved(fitr, D, idx, H, lam, ref, **more):
+    """What a saved fit holds: the layout models.ipl.ratings.Model reads."""
+    out = dict(W=fitr.W, sd=1.0 / np.sqrt(fitr.hessian_diag()), blocks=D.blocks, p=D.p, half_life=H, lam=lam, ref_date=str(pd.Timestamp(ref).date()),
+               iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, opts=getattr(fitr, "opts", None), **more)
+    if lam.get("priors"):
+        from models.intl.fit import saved as sizes
+        out.update(sizes(fitr, fitr.frame))
+    return out
+
+
 def main(maxiter=1000):
     f, cov = load()
     H, lam, r = best_hyper()
     ref = f["date"].max()
     fitr, D, idx = fit_model(f, cov, lam, H, ref, maxiter=maxiter, tol=1e-10,
                              checkpoint=PROC / "final_fit_ckpt.npy")
-    hd = fitr.hessian_diag()
-    sd = 1.0 / np.sqrt(hd)
-    out = dict(W=fitr.W, sd=sd, blocks=D.blocks, p=D.p, half_life=H, lam=lam, ref_date=str(ref.date()),
-               iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx,
-               opts=getattr(fitr, "opts", None))
+    out = saved(fitr, D, idx, H, lam, ref)
     with open(PROC / "model.pkl.tmp", "wb") as fh:
         pickle.dump(out, fh)
     import os

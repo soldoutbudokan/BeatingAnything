@@ -39,6 +39,29 @@ class Ratings(unittest.TestCase):
             for t in ("India", "England", "Australia", "Bangladesh"):
                 self.assertAlmostEqual(got[t], R[t], places=9)
 
+    def test_catching_up_ends_where_a_new_export_would(self):
+        """The ratings after two matches and the three later results from the fixtures feed, against the ratings of all five."""
+        t = eb.SETTINGS["test"]
+        m = results().sort_values("last_date").reset_index(drop=True)
+        first = {"Australia": 1500.0, "Bangladesh": 1250.0}                                  # not met yet
+        doc = {"K": t["K"], "H": t["H"], "as_of": "2020-01-20", "ratings": {**first, **eb.ratings(m.iloc[:2], **t)}}
+        games = [dict(id=r.match_id, date=str(r.date.date()), A=r.A, B=r.B, home="A" if r.home == r.A else None, sA=r.sA) for r in m.iloc[2:].itertuples()]
+        none = dict(id="8", date="2021-03-01", A="India", B="England", home=None, sA=None)     # no result
+        got, want = eb.catch_up(doc, games + [none]), eb.ratings(m, **t)
+        self.assertEqual(set(got["ratings"]), set(want))
+        for s, r in want.items():
+            self.assertAlmostEqual(got["ratings"][s], r, delta=0.03, msg=s)                    # the feed's ratings are rounded each time
+        self.assertEqual((got["as_of"], got["since"]), ("2021-02-05", games))
+        self.assertEqual(doc["ratings"]["Australia"], 1500.0)                                  # the file's own content stays
+
+    def test_catching_up_with_a_side_that_has_no_rating(self):
+        game = [dict(id="1", date="2026-12-20", A="Nepal", B="Kuwait", home="A", sA=1.0)]
+        odi = {"K": 20.0, "H": 80.0, "as_of": "2026-12-19", "ratings": {"Nepal": 830.0}, "other": 750.0}
+        x = 1 / (1 + 10 ** (-(830 + 80 - 750) / 400))
+        self.assertEqual(eb.catch_up(odi, game)["ratings"], {"Nepal": round(830 + 20 * (1 - x), 2), "Kuwait": round(750 - 20 * (1 - x), 2)})
+        test = {k: v for k, v in odi.items() if k != "other"}                                 # Tests: every side has one
+        self.assertEqual(eb.catch_up(test, game)["ratings"], {"Nepal": 830.0})
+
     def test_blend_matches_the_backtest_blend(self):
         proj = {"p_A": 0.45, "p_B": 0.35, "p_draw": 0.2}
         elo = {"H": 120.0, "ratings": {"India": 1600.0, "England": 1550.0}, "as_of": "2026-11-27"}
@@ -56,8 +79,9 @@ class Current(unittest.TestCase):
         with mock.patch.object(eb.pd, "read_parquet", return_value=m):
             for key, other in (("test", "odi"), ("odi", "test")):
                 own = {k: eb.SETTINGS[key][k] for k in ("K", "H", "decay")}
-                for doc, want in ((dict(own, as_of="2026-12-09"), True), (dict(own, as_of="2026-11-27"), False),
-                                  (dict(own, as_of="2026-12-09", K=eb.SETTINGS[other]["K"]), False), (None, False)):
+                now = dict(own, as_of="2026-12-09", counted=["1"])
+                for doc, want in ((now, True), (dict(now, as_of="2026-11-27"), False), (dict(now, K=eb.SETTINGS[other]["K"]), False),
+                                  (dict(own, as_of="2026-12-09"), False), (None, False)):       # an older export does not say what it counts
                     with mock.patch.object(eb, "load", return_value=doc):
                         self.assertIs(eb.is_current(key), want)
 

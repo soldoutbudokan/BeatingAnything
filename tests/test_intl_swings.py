@@ -30,6 +30,7 @@ def matches(rng, n, balls, sizes, men=5):
         if b in sizes:
             u = f.groupby(by).ngroup().to_numpy()
             e += (rng.standard_normal((u.max() + 1, 8)) @ np.linalg.cholesky(sizes[b]).T)[u]
+    f.attrs["drawn"] = e.mean(0) - BASE                                                     # what the swings came to on average
     p = np.exp(e) / (1 + np.exp(e).sum(1, keepdims=True))
     y = (np.column_stack([p, 1 - p.sum(1)]).cumsum(1) > rng.random((len(f), 1))).argmax(1)
     return f, np.where(y == 8, -1, y)
@@ -156,12 +157,14 @@ class Swings(unittest.TestCase):
 
     def test_what_the_swings_of_a_match_share_is_not_counted_twice(self):
         """600 made-up matches in which match, innings and man all swing. `settle` alone adds up what is unknown of each as if the others were
-        known, and leaves the rates of an ordinary day too low; with the share that holds they come out nearer to the truth."""
+        known, and leaves the rates of an ordinary day too low; with the share that holds they come out nearer to the truth: the rates the
+        matches were made with, and what their swings came to."""
         rng, balls = np.random.default_rng(2), 60
         C = {"re_match": spread(.25, .5, .3), "re_inn": spread(.25, .5, .3), "re_bat": spread(.35, .6, .4)}
         f, y = matches(rng, 600, balls, C, men=4)
         ten = {"wide": 0, "noball": 1, "byes": 2, "wicket": 3, "r1": 5, "r23": 6, "r4": 8, "r6": 9}
         out = np.where(y >= 0, np.array([ten[k] for k in swings.KINDS])[np.maximum(y, 0)], 10)
+        out[(out == 10) & (rng.random(len(out)) < .01)] = NAMES.index("runout")    # an outcome that never happens has no level to settle
         f["y"] = np.array(FREE + [REF])[out]
         f["bat_team"], f["bowler"], f["over"] = f["inn"].astype(str), "b", 0
         D = Design()
@@ -179,15 +182,15 @@ class Swings(unittest.TestCase):
         F.solve(None, 300, 1e-9)
         F.given = F.settle(F.W)
         at = [NAMES.index(k) for k in ("wide", "noball", "byes", "wicket", "r1", "r4", "r6")]
-        true = BASE[[0, 1, 2, 3, 4, 6, 7]]
+        true = (BASE + f.attrs["drawn"])[[0, 1, 2, 3, 4, 6, 7]] - np.log(.99)
         before = F.given[0, at] - true
         F.share = swings.share(F, f)
         self.assertTrue((F.share[at] < 1).all())
         self.assertEqual(F.share[NAMES.index("runout")], 1.0)                      # no swing of its own: nothing to correct
         F.given = F.settle(F.given)
         after = F.given[0, at] - true
-        self.assertLess(np.abs(after).mean(), 0.6 * np.abs(before).mean())
-        self.assertLess(after.mean() ** 2, 0.03 ** 2)
+        self.assertLess(np.abs(after).mean(), 0.8 * np.abs(before).mean())         # four seeds: .61 to .68
+        self.assertLess(np.abs(after).mean(), 0.03)
 
     def test_the_slope_in_the_sizes(self):
         """The gradient a scoring step uses, against differences of the likelihood itself."""

@@ -288,7 +288,8 @@ async function batSection(el, p) {
     el.append(h('div', { class: 'sh-h', text: 'A typical innings' }), h('div', { class: 'sh-note', text: `Mean over ${p._team ? p._team.short : 'his team'}'s ${pr.n} precomputed matchups (bats ${pr.pos}, default XI, 10,000 sims each). Includes the chance he does not bat.` }));
     el.append(S.tiles([{ label: 'Runs', value: F.num(pr.runs_mean, 1), sub: `${F.num(pr.balls_mean, 1)} balls` }, { label: 'Fours / sixes', value: `${F.num(pr.fours_mean, 1)} / ${F.num(pr.sixes_mean, 1)}` }, { label: 'P(bats)', value: F.pct(pr.p_bat, 0) }, { label: 'Top scorer', value: F.pct(pr.p_top_bat, 1), sub: 'for his side' }]));
     const thr = Object.keys(pr.pRuns).map(Number).sort((x, y) => x - y);
-    S.bar(el.appendChild(h('div')), { title: 'P(runs ≥ t) in an innings', data: thr.map(t => ({ label: t + '+', value: pr.pRuns[t], desc: 'fair ' + I.fp(pr.pRuns[t]) })), fmt: 'pct:0', diverging: false, domain: [0, 1], barHeight: 10, rowGap: 5 });
+    const when = t => pr.pRuns[t] / (pr.p_bat > 0 ? pr.p_bat : 1);
+    S.bar(el.appendChild(h('div')), { title: 'P(runs ≥ t) in an innings, given that he bats', data: thr.map(t => ({ label: t + '+', value: when(t), desc: 'fair ' + I.fp(when(t)) })), fmt: 'pct:0', diverging: false, domain: [0, 1], barHeight: 10, rowGap: 5 });
   } else if (pr === null && p._team) el.append(h('div', { class: 'sh-note', text: 'Not in his team\'s default XI, so no precomputed innings projection. Add him in the simulator.' }));
   // observed vs expected
   const ob = [['Since 2024, all T20', b.obs_2024], ['IPL since 2024', b.obs_ipl_2024]].filter(x => x[1]);
@@ -660,10 +661,11 @@ async function props(panel, sheet) {
     { key: 'name', label: 'Player', frozen: true, width: 150, get: r => r.p.name },
     { key: 'team', label: 'Team', type: 'cat', width: 56, get: r => r.team },
     { key: 'pos', label: '#', get: r => r.p.pos, fmt: 'int', width: 40, desc: 'Batting position (blank = Impact Player, bowls only).' },
+    { key: 'bats', label: 'Bats', get: r => r.p.pBat, fmt: 'pct:0', width: 52, desc: 'Chance that he bats. His batting figures are given that he does: most books void a line on a man who does not.' },
     ...statCols,
-    { key: 'p30', label: 'P(30+)', group: 'Milestones', get: r => r.p.pRuns && r.p.pRuns[30], fmt: 'pct:1', desc: 'P(30 or more runs).' },
-    { key: 'p50', label: 'P(50+)', group: 'Milestones', get: r => r.p.pRuns && r.p.pRuns[50], fmt: 'pct:1', desc: 'P(50 or more runs).' },
-    { key: 'f50', label: '50+ fair', group: 'Milestones', get: r => r.p.pRuns && r.p.pRuns[50], fmt: p => I.fp(p), desc: 'Fair price for a fifty.' },
+    { key: 'p30', label: 'P(30+)', group: 'Milestones', get: r => I.pRuns(r.p, 30), fmt: 'pct:1', desc: 'P(30 or more runs), given that he bats.' },
+    { key: 'p50', label: 'P(50+)', group: 'Milestones', get: r => I.pRuns(r.p, 50), fmt: 'pct:1', desc: 'P(50 or more runs), given that he bats.' },
+    { key: 'f50', label: '50+ fair', group: 'Milestones', get: r => I.pRuns(r.p, 50), fmt: p => I.fp(p), desc: 'Fair price for a fifty, given that he bats.' },
     { key: 'w2', label: 'P(2+ wk)', group: 'Milestones', get: r => r.p.bowl && r.p.bowl.pW[2], fmt: 'pct:1', desc: 'P(2 or more wickets).' },
     { key: 'tb', label: 'Top bat', group: 'Milestones', get: r => r.p.pTop, fmt: 'pct:1', desc: 'P(top run-scorer for his side), dead heats split.' },
     { key: 'tbf', label: 'Fair', group: 'Milestones', get: r => r.p.pTop, fmt: p => I.fp(p), desc: 'Fair price, top team batter.' },
@@ -825,7 +827,7 @@ async function simulator(panel, sheet) {
     }
     return box;
   }
-  function markStale() { if (last && !stale) { stale = true; status.textContent = 'Settings changed. Run again to update.'; } }
+  function markStale() { if (last && !stale) { stale = true; res.classList.add('ip-stale'); status.textContent = 'Settings changed: these are the old prices. Run again to update.'; } }
   let runTok = 0;
   function go(fromUser) {
     if (job) job.cancel();
@@ -855,7 +857,7 @@ async function simulator(panel, sheet) {
     }).catch(e => { job = null; if (e && e.cancelled) return; status.textContent = ''; res.innerHTML = ''; res.append(S.errorEl(e, 'Simulation failed')); });
   }
   function drawResults(s, M, base) {
-    res.innerHTML = '';
+    res.innerHTML = ''; res.classList.remove('ip-stale');
     const vk = s.v === s.a.home_venue ? 'A' : s.v === s.b.home_venue ? 'B' : s.v === 'neutral' ? 'n' : null;
     if (!base && vk) {
       const ref = I.preMatch(s.a, s.b, vk);

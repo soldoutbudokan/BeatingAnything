@@ -127,7 +127,7 @@ def early_innings(fold):
     from models.intl.fit import map_env
     d = folds.fold_dir("lab_test_base", fold)
     out = d / "unc_innings.parquet"
-    if not out.exists():
+    if not out.exists() or out.stat().st_mtime < (d / "model.pkl").stat().st_mtime:
         m, (cut, end) = pickle.loads((d / "model.pkl").read_bytes()), folds.window(fold)
         f = lab.frame("test", "old")
         f = lab.fold_rows(f[f["date"] < end], "test", fold)

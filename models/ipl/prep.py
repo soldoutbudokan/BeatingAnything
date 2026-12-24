@@ -3,6 +3,7 @@
 import numpy as np
 import pandas as pd
 
+from models.intl.prep import ROLE_INNINGS, bat_role, bat_roles, bowl_roles, crease, free_hits
 from models.ipl.config import CLASSES, DOB, FRAME, PEOPLE, PROC, STYLES, TIER_OF, TIERS
 
 BF_EDGES = [0, 1, 3, 6, 10, 15, 20, 30, 45, 10**6]   # balls-faced buckets: 0,1-2,3-5,6-9,10-14,15-19,20-29,30-44,45+
@@ -15,14 +16,19 @@ EXP_EDGES = [0, 60, 200, 600, 1500, 4000]  # career deliveries buckets for the e
 EXP_LABELS = ["<60", "60-199", "200-599", "600-1499", "1500-3999", "4000+"]
 AGE_EDGES = [0, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]   # age buckets; index len(AGE_EDGES) = unknown DOB
 AGE_LABELS = ["<20", "20-21", "22-23", "24-25", "26-27", "28-29", "30-31", "32-33", "34-35", "36-37", "38+", "unknown"]
+BOWL_CUTS = (1.5, 2.75)        # overs a match that part a part-timer from a regular bowler, and a regular from a front-line one
+HOME_MATCHES, HOME_SHARE = 3, 0.8      # a ground's side in a league season: at least three matches there, the same side in 80% of them
 
 
 def load_dob():
+    """Birth dates by cricsheet id; ESPN's where the table has none (models/intl/players_espn.py)."""
+    from models.intl.players_espn import known
+    espn = known()["dob"].dropna()
     if not DOB.exists():
-        return pd.Series(dtype="datetime64[ns]")
+        return espn
     m = pd.read_csv(DOB, dtype={"cricsheet_id": str}).dropna(subset=["cricsheet_id", "dob"])
     m = m.drop_duplicates("cricsheet_id")
-    return pd.Series(pd.to_datetime(m["dob"].astype(float), unit="D").to_numpy(), index=m["cricsheet_id"].to_numpy())
+    return pd.Series(pd.to_datetime(m["dob"].astype(float), unit="D").to_numpy(), index=m["cricsheet_id"].to_numpy()).combine_first(espn)
 
 
 def age_bucket(age):
@@ -85,6 +91,13 @@ def load_styles(b):
     st["bowl_type"] = s["bowl_type"].reindex(allp)
     st["bowl_group"] = s["bowl_group"].reindex(allp)
     st["style_source"] = s["source"].reindex(allp)
+    # ESPN's word where the table has none
+    from models.intl.players_espn import known
+    from models.intl.prep import group_of
+    k = known().reindex(allp)
+    st["bat_hand"] = st["bat_hand"].fillna(k["bat_hand"].where(k["bat_hand"].isin(["L", "R"])))
+    new = st["bowl_type"].isna() & k["bowl_type"].map(group_of).isin(["pace", "spin"])
+    st.loc[new, "bowl_type"], st.loc[new, "bowl_group"], st.loc[new, "style_source"] = k["bowl_type"], k["bowl_type"].map(group_of), "espn"
     st["style_inferred"] = False
     # classifier for bowlers lacking a pace/spin label
     from sklearn.ensemble import GradientBoostingClassifier
@@ -111,6 +124,29 @@ def load_styles(b):
 # %% build model frame
 
 
+def home_sides(m):
+    """The side at home in each match, by match_id: of a league, the one side that plays in at least 80% of the season's matches at the
+    ground (three or more); None in internationals and at shared or neutral grounds. The fixture list says it before a ball is bowled."""
+    m = m[m["comp"].astype(str) != "T20I"]
+    m = pd.DataFrame({"id": m["match_id"].to_numpy(), "at": m["comp_season"].astype(str).to_numpy() + "|" + m["venue"].astype(str).to_numpy(),
+                      "a": m["team1"].astype(str).to_numpy(), "b": m["team2"].astype(str).to_numpy()})
+    n = m.groupby("at").size()
+    t = m.melt(id_vars=["id", "at"], value_vars=["a", "b"], value_name="side").groupby(["at", "side"]).size().rename("k").reset_index()
+    t = t[(t["at"].map(n) >= HOME_MATCHES) & (t["k"] >= HOME_SHARE * t["at"].map(n))].drop_duplicates("at", keep=False)
+    return pd.Series(m["at"].map(t.set_index("at")["side"]).to_numpy(), index=m["id"].to_numpy())
+
+
+def of_delivery(b):
+    """What the design takes from the state of play and from each man's past, as of the delivery (columns of the frame): his role and his
+    partner's, the deliveries since a wicket, the balls of the over so far, the bowler's role and his balls in the innings, free hits."""
+    out = bat_roles(b)
+    b = b.assign(**out)
+    legal = b["legal"].astype(int)
+    out |= {**crease(b), **bowl_roles(b, BOWL_CUTS), "free_hit": free_hits(b),
+            "bowl_legal_before": (legal.groupby([b["match_id"], b["inn"], b["bowler"]], observed=True).cumsum() - legal).to_numpy()}
+    return out
+
+
 def build():
     b = pd.read_parquet(PROC / "balls.parquet")
     b = b[(b["innings"].isin([1, 2])) & (~b["super_over"])].copy()
@@ -135,6 +171,12 @@ def build():
     b["bowl_subtype"] = b["bowler"].map(st["bowl_subtype"]).fillna("pace_U")
     b["bowl_spin"] = b["bowler"].map(st["bowl_group"]).eq("spin")
     b["tier"] = b["comp"].astype(str).map(TIER_OF).fillna("assoc")
+    b["inn"] = b["innings"].astype(np.int8)
+    for c, v in of_delivery(b).items():
+        b[c] = v
+    m = pd.read_parquet(PROC / "matches.parquet", columns=["match_id", "comp", "venue", "team1", "team2"])
+    home = b["match_id"].map(home_sides(m.merge(b.drop_duplicates("match_id")[["match_id", "comp_season"]], on="match_id"))).astype(object)
+    b["bat_home"], b["bowl_home"] = ((b[c].astype(str) == home).to_numpy() for c in ("bat_team", "bowl_team"))
     # experience at the time of each delivery (balls faced / bowled before it, all T20s): avoids the
     # survivorship bias of using career totals (players who failed early stay "inexperienced" forever)
     faced = (b["cls"] != "wide").astype(np.int32)
@@ -172,7 +214,8 @@ def build():
             "runs_total", "wides", "noballs", "byes", "wicket_kind", "player_out", "wkts_before",
             "score_before", "target", "bat_pos", "bat_team", "bowl_team", "reduced", "tier",
             "brun_before", "winner", "toss_winner", "toss_decision", "non_boundary", "ns_bf_before",
-            "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "day", "wear_b", "toss_bat"]
+            "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "day", "wear_b", "toss_bat", "inn", "bat_pos_mean", "role_bat_row",
+            "role_ns_row", "since_w", "over_had", "bowl_opm", "role_bowl_row", "free_hit", "bowl_legal_before", "bat_home", "bowl_home"]
     b = b[cols].reset_index(drop=True)
     for c in ["comp", "comp_season", "season", "venue", "bat_hand", "bowl_subtype", "cls", "tier"]:
         b[c] = b[c].astype("category")
@@ -203,6 +246,13 @@ def player_covariates(b, st):
     cov["bat_pos_med"] = pos.reindex(allp)
     cov["role_bowl"] = role_bowl.reindex(allp).fillna("pace_part")
     cov["overs_per_match"] = ov.reindex(allp)
+    # his roles today as the newer design counts them (models/ipl/design.py), from his last ten innings and ten matches with the ball; a man who
+    # has not batted goes in at ten
+    lately = lambda s, who: s.groupby(who).apply(lambda x: x.tail(ROLE_INNINGS).mean())
+    cov["now_bat"] = bat_role(lately(first["bat_pos"], first["batter"]).reindex(allp).fillna(10.0).to_numpy())
+    pm = b[b["legal"]].groupby(["bowler", "match_id"], sort=False).size() / 6.0
+    opm = lately(pm, pm.index.get_level_values(0)).reindex(allp).fillna(0.0).to_numpy()
+    cov["now_bowl"] = st["bowl_group"].eq("spin").to_numpy().astype(int) * 3 + np.select([opm < BOWL_CUTS[0], opm < BOWL_CUTS[1]], [0, 1], 2)
     # experience (career deliveries) -> low-sample players regress toward the weaker mean of low-sample players
     nb = b[b["cls"] != "wide"].groupby("batter").size().reindex(allp).fillna(0)
     nw = b[b["legal"]].groupby("bowler").size().reindex(allp).fillna(0)

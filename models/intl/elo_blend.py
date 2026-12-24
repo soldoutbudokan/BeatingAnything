@@ -1,8 +1,9 @@
 """Optional step for the published projections: blend the simulator's two-way price with results-only Elo.
 
 Two-way log-odds = (1 - w) x the simulator's + w x Elo's; the draw (and tie) chance stays the simulator's and the two
-sides share the rest in the blended proportion. Elo's ratings are frozen at the published model's data cut-off, so both
-use the same results; w = 0.5 is what was tested.
+sides share the rest in the blended proportion. w = 0.5 is what was tested. The ratings are those at the published model's data
+cut-off, moved on by the results since that the fixtures feed gives (catch_up): the walk-forwards were run both ways, with Elo frozen at
+each fold's cut-off and with every earlier result known.
 
 Tests: every match. Declared in reports/cricket-test-books-declaration-2026-12-20.md, scored in
 reports/cricket-test-books-2026-12-20.md.
@@ -26,6 +27,7 @@ import sys
 import numpy as np
 import pandas as pd
 
+from models.intl import recent
 from models.intl.config import FORMATS, FULL_MEMBERS
 
 ENV = {"test": "INTL_TEST_ELO_BLEND", "odi": "INTL_ODI_ELO_BLEND"}
@@ -106,7 +108,7 @@ def write(key="test", out=None, through=None):
     doc = {"as_of": str(m["date"].max().date()), "K": t["K"], "H": t["H"], "decay": t["decay"],
            "note": f"Results-only Elo after every {'Test' if key == 'test' else 'ODI'} to as_of; the home side gets H points. Read by "
                    f"models/intl/elo_blend.py when {ENV[key]} is set.",
-           "ratings": {k: round(v, 2) for k, v in sorted(ratings(m, **t).items())}}
+           "ratings": {k: round(v, 2) for k, v in sorted(ratings(m, **t).items())}, "counted": recent.counted(m)}
     if key == "odi":
         doc["other"] = t["other"]          # the rating of an associate with no ODI yet
     p = out or fmt.export / "elo.json"
@@ -125,7 +127,7 @@ def is_current(key="test"):
     times cannot tell: the export is tracked, so a checkout makes it newer than the data."""
     doc = load(key)
     last = pd.read_parquet(FORMATS[key].proc / "matches.parquet", columns=["date"])["date"].max()
-    return bool(doc) and doc.get("as_of") == str(last.date()) and all(doc[k] == SETTINGS[key][k] for k in ("K", "H", "decay"))
+    return bool(doc) and "counted" in doc and doc.get("as_of") == str(last.date()) and all(doc[k] == SETTINGS[key][k] for k in ("K", "H", "decay"))
 
 
 # %% the blend
@@ -136,6 +138,29 @@ def elo_p(elo, a, b, home):
         return None
     h = elo["H"] if home == "A" else (-elo["H"] if home == "B" else 0.0)
     return 1.0 / (1.0 + 10 ** (-(ra + h - rb) / 400.0))
+
+
+def catch_up(doc, games):
+    """elo.json's content once the results of `games` count too: dicts with id, date, A, B, home ("A", "B" or None) and sA, what A took
+    from it, oldest first. A game without a result changes nothing, nor does one with a side that `ratings` would not know either."""
+    out = dict(doc, ratings=dict(doc["ratings"]), since=[])
+    R = out["ratings"]
+    for g in games:
+        x = elo_p(out, g["A"], g["B"], g["home"])
+        if g["sA"] is None or x is None:
+            continue
+        for t, step in ((g["A"], g["sA"] - x), (g["B"], x - g["sA"])):
+            R[t] = round(R.get(t, doc.get("other")) + doc["K"] * step, 2)
+        out["since"].append(g)
+        out["as_of"] = max(out["as_of"], g["date"])
+    return out
+
+
+def for_page(elo, key, w):
+    """What the workbook's Match sheet needs to blend its own prices as the schedule's are (docs/models/cricket/app.js, CK.blend).
+    not_between: two of these sides meeting are left alone (`applies`)."""
+    out = {**{k: elo[k] for k in ("as_of", "H", "ratings", "other") if k in elo}, "weight": w}
+    return out if key == "test" else dict(out, not_between=sorted(FULL_MEMBERS))
 
 
 def apply(proj, a, b, home, elo, w):

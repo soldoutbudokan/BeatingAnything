@@ -45,7 +45,7 @@ from models.intl.fit import DISMISSED, EXTRAS, RANDOM, RW_BLOCKS, RWFitter, pred
 from models.ipl.fit import FREE, REF, _softmax_grad, _xw
 
 # what a ball's rates owe to the state of the match and to the kind of men facing each other, not to who or where they are
-SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "ev", "spin_ov", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo",
+SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "chase_hi", "ev", "spin_ov", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo",
              "mo_spin", "lead3", "setup", "pos12", "need4", "rr4", "spell", "tail", "sub", "sub_lhb", "sub_ph", "bat_role", "bowl_role")
 KM = len(FREE)
 NAMES = [CLASSES[k] for k in FREE]
@@ -676,7 +676,9 @@ def resize_walk(part, first, W, H, gain, gain1, own=OWN):
 def damped(old, new, was=None, way=1.0):
     """Blocks that share a signal are all resized at once, so together they can go too far, and come back the next round, and so on for ever.
     So an outcome's spread goes half as far as before whenever it turns round, and a fifth further than before while it does not; `way` is how
-    far the first round goes. Returns (covariance, (share of the way, move) for the next round)."""
+    far the first round goes. Never further than `new` asks for: steps up to three times as long, tried to hurry the blocks that creep, did not
+    come to rest on made-up walks, and the sizes they led to were the worse ones on held-out Tests. Returns (covariance, (share of the way,
+    move) for the next round)."""
     move = 0.5 * np.log(np.diag(new) / np.diag(old))
     share, before = was if was is not None else (np.full(KM, way), np.zeros(KM))
     share = np.where(move * before < 0, share / 2, np.minimum(1.2 * share, 1.0))
@@ -688,7 +690,9 @@ def gains(fitr, W, probes, seed, last, need=None):
     """For every part, the share of each outcome's prior variance that the data take away, averaged over its rows, its standard error, and
     what they take away of the whole covariance, from random probes of the inverse curvature. Taking prior minus posterior inside each probe
     removes most of its noise: where the data say little the two are nearly equal. The probes are the same in every round, so their noise
-    does not jog the sizes, and each solve starts from the last round's answer, kept in `last`. need: the parts whose share is wanted."""
+    does not jog the sizes, and each solve starts from the last round's answer, kept in `last`: what a round leaves undone (a few small
+    blocks that all but repeat one another; the men's shares stand after 50 steps) the next one goes on with. need: the parts whose share is
+    wanted."""
     C, out, its, rng = Curvature(fitr, W), [[] for _ in fitr.parts], 0, np.random.default_rng(seed)
     away = [np.zeros((KM, KM)) for _ in fitr.parts]
     for i in range(probes):
@@ -697,7 +701,7 @@ def gains(fitr, W, probes, seed, last, need=None):
             e = rng.choice((-1.0, 1.0), (len(q.ix), KM))
             eps.append(e)
             q.add(z, e * np.sqrt(q.s))
-        x, k = C.solve(z, last.get(i), tol=0.05, most=250, need=need)
+        x, k = C.solve(z, last.get(i), tol=0.05, most=120, need=need)
         last[i], its = x, its + k
         for q, e, o, A in zip(fitr.parts, eps, out, away):
             v = e @ q.cov - np.sqrt(q.s) * q.of(x)
@@ -763,7 +767,7 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
             say(f"round {r + 1}: fit {res.nit} steps {tf:.0f}s, probes of {its} steps, {time.time() - t:.0f}s in all; loss {res.fun:.0f}; "
                 f"spreads want to move by {100 * mean:.1f}% on average, {100 * m['moved'].max():.0f}% at most ({m.loc[m['moved'].idxmax(), 'part']})")
         if keep:
-            keep(priors, T, r)
+            keep(priors, T, r, W)
         grows = max((float((m * (np.diag(c) > 1e-4)).max()) for m, c in zip(moves, new)), default=0.0)     # a spread that starts far too small
         if mean < still and grows < 0.2:                                                                   # pins nothing down at first
             break
@@ -791,9 +795,8 @@ def publish(key, name, fold):
     """Copy a run's sizes to static/priors_<key>.json, with what was worked out with them (`write_doubt`)."""
     from models.intl.backtest import folds
     p = folds.BASE / f"priors_{key}_{name}_{fold}.json"
-    rounds, d = int(pd.read_csv(p.with_suffix(".csv"))["round"].max()), json.loads((p.parent / f"doubt_{key}_{name}_{fold}.json").read_text())
-    return write_static(json.loads(p.read_text()), key, d["doubt"], share=d["share"], sized_on=f"deliveries before {folds.cut_of(fold).date()}",
-                        variant=name, rounds=rounds)
+    d = json.loads((p.parent / f"doubt_{key}_{name}_{fold}.json").read_text())
+    return write_static(json.loads(p.read_text()), key, d["doubt"], share=d["share"], sized_on=f"deliveries before {folds.cut_of(fold).date()}", variant=name)
 
 
 def write_doubt(key, name, fold):
@@ -818,10 +821,10 @@ def write_doubt(key, name, fold):
     return out
 
 
-def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
+def run(key, name, fold, rounds=8, probes=4, start=None, hold=False, way=None):
     """Size a lab variant on a fold's training deliveries. `start`: the sizes of an earlier run (its .json; the .pkl beside it is where the
-    first fit starts); near the end the sizes of rare outcomes swing about it, so the first round then goes half of the way. hold: leave the
-    swings' sizes as they are there."""
+    first fit starts); near the end the sizes of rare outcomes swing about it, so the first round then goes half of the way unless `way` says
+    otherwise. hold: leave the swings' sizes as they are there."""
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
     from models.intl.config import FORMATS
@@ -838,15 +841,15 @@ def run(key, name, fold, rounds=8, probes=4, start=None, hold=False):
 
     hist = []
 
-    def keep(priors, T, r):
+    def keep(priors, T, r, W):       # every round, so that a run that is stopped loses one round at most
         for p in (out, out.with_suffix(f".r{r + 1}.json")):
             p.write_text(json.dumps(priors))
+        out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))     # where the next fit can start
         hist.append(T.assign(round=r + 1))
         pd.concat(hist).to_csv(out.with_suffix(".csv"), index=False)
     print(f"{key} {name}/{fold}: {len(f):,} deliveries, {D.p:,} rows", flush=True)
     pri, W, T = size(X, f["y"].to_numpy(), w, D, lam, W0, start, rounds, probes, say=lambda s: print(f"{key} {name}/{fold} {s}", flush=True), keep=keep,
-                     hold=["ridge_" + b for b in RANDOM] if hold else (), way=0.5 if start else 1.0)
-    out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))     # where the next fit can start
+                     hold=["ridge_" + b for b in RANDOM] if hold else (), way=way or (0.5 if start else 1.0))
     return pri, W, T
 
 
@@ -854,7 +857,7 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("key"), a.add_argument("variant"), a.add_argument("fold")
     a.add_argument("--rounds", type=int, default=8), a.add_argument("--probes", type=int, default=4), a.add_argument("--start")
-    a.add_argument("--hold", action="store_true"), a.add_argument("--publish", action="store_true"), a.add_argument("--doubt", action="store_true")
+    a.add_argument("--way", type=float), a.add_argument("--hold", action="store_true"), a.add_argument("--publish", action="store_true"), a.add_argument("--doubt", action="store_true")
     a = a.parse_args()
     if a.publish:
         print("wrote", publish(a.key, a.variant, a.fold))
@@ -862,4 +865,4 @@ if __name__ == "__main__":
         d = write_doubt(a.key, a.variant, a.fold)
         print(pd.DataFrame({**{k: np.sqrt(np.diag(c)) for k, c in d["doubt"].items()}, "share of the swings' lift": d["share"]}, NAMES).T.round(3).to_string())
     else:
-        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start, a.hold)[2].round(3).to_string(index=False))
+        print(run(a.key, a.variant, a.fold, a.rounds, a.probes, a.start, a.hold, a.way)[2].round(3).to_string(index=False))

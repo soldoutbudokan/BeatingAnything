@@ -25,20 +25,36 @@ BOWLS = {"odi": (3.0, 5), "test": (0.10, 4)}   # (overs a match or share of the 
 # %% who plays
 
 
-def usual_xi(sheets, bowlers=(), need=0):
-    """The eleven a side picked most over its last USUAL_MATCHES team sheets (lists of ids, oldest first), a sheet
-    USUAL_HALF_LIFE matches older counting half. With fewer than `need` of `bowlers` among them, the least picked of the
-    others make way for the most picked bowlers left out."""
+def picked(sheets):
+    """{man: weight}: how much a side has picked him over its last USUAL_MATCHES team sheets (lists of ids, oldest first), a sheet
+    USUAL_HALF_LIFE matches older counting half."""
     w = {}
     for k, xi in enumerate(reversed(sheets[-USUAL_MATCHES:])):
         for p in xi[:11]:
             w[p] = w.get(p, 0.0) + 0.5 ** (k / USUAL_HALF_LIFE)
+    return w
+
+
+def most_picked(w, bowlers=(), need=0):
+    """The eleven a side picked most (w: picked). With fewer than `need` of `bowlers` among them, the least picked of the others make way
+    for the most picked bowlers left out."""
     rank = sorted(w, key=lambda p: -w[p])
     xi, rest = rank[:11], [p for p in rank[11:] if p in bowlers]
     while rest and sum(p in bowlers for p in xi) < need:
         out = [p for p in xi if p not in bowlers][-1]
         xi[xi.index(out)] = rest.pop(0)
     return xi
+
+
+def usual_xi(sheets, bowlers=(), need=0):
+    """The eleven a side picked most over its last team sheets."""
+    return most_picked(picked(sheets), bowlers, need)
+
+
+def regulars(usage, key):
+    """The regular bowlers among men whose usual overs are known ({man: [3]}, overs or shares of the side's by phase), and how many an XI needs."""
+    floor, need = BOWLS[key]
+    return {p for p, u in usage.items() if sum(u) / (3 if key == "test" else 1) >= floor}, need
 
 
 def expected_lineup(team, date, key):
@@ -174,10 +190,8 @@ def build(key):
             return {"xi": xi, "order": order, "plan": plan, "from_match": row.match_id, "date": str(row.date.date()),
                     "venue": row.venue, "country": row.country}
 
-        last = tm.iloc[-1]
-        floor, need = BOWLS[key]
-        most = usual_xi(list(tm["xi"]), {p for p, u in usage.items() if sum(u) / (3 if key == "test" else 1) >= floor}, need)
-        usual = dict(lineup(last, most), from_match=None, venue=None, country=None)   # date: the last team sheet counted
+        last, w = tm.iloc[-1], picked(list(tm["xi"]))
+        usual = dict(lineup(last, most_picked(w, *regulars(usage, key))), from_match=None, venue=None, country=None)   # date: the last team sheet counted
         by_region = {}
         for reg in ("asia", "sena", "other"):
             rr = tm[(tm["region"] == reg) & (tm["date"] >= ref - pd.DateOffset(months=REGION_MONTHS))]
@@ -188,7 +202,7 @@ def build(key):
                  for pid, a in sorted(app.items(), key=lambda kv: (-kv[1][0], kv[0]))]
         teams[team] = dict(name=team, short=TEAM_SHORT.get(team, team[:3].upper()), region=REGION.get(team, "other"),
                            matches=int(len(recent)), last_match=str(last.date.date()), default=lineup(last),
-                           usual=usual, by_region=by_region, squad=squad)
+                           usual=usual, picked={p: round(x, 4) for p, x in w.items() if x >= .001}, by_region=by_region, squad=squad)
     return teams
 
 

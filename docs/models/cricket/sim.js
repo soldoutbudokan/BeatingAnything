@@ -702,7 +702,7 @@
   }
   var T_HISTS = ['t1', 't2', 'w1', 'fow1', 'fours', 'sixes', 'pp'], T_NUMS = ['n1', 'n2', 'decl1', 'allout1', 'ov1'];
   var P_HISTS = ['r1', 'r2', 'rm', 'f', 's', 'w1', 'wm', 'c1'];
-  var P_NUMS = ['n', 'b1', 'bat1', 'out1', 'duck1', 'top1', 'c50', 'c100', 'bb1', 'cr1', 'bbm', 'crm', 'topw1', 'nw'];
+  var P_NUMS = ['n', 'b1', 'bat1', 'batm', 'out1', 'duck1', 'top1', 'c50', 'c100', 'bb1', 'cr1', 'bbm', 'crm', 'topw1', 'nw'];
   var M_HISTS = ['total', 'sixes', 'fours', 'lead1', 'overs', 'day', 'm_runs', 'm_wkts', 'm_balls'];
   function newPlayer() { var o = {}; P_HISTS.forEach(function (k) { o[k] = []; }); P_NUMS.forEach(function (k) { o[k] = 0; }); return o; }
   function newTeam() { var o = { players: {} }; T_HISTS.forEach(function (k) { o[k] = []; }); T_NUMS.forEach(function (k) { o[k] = 0; }); return o; }
@@ -735,6 +735,7 @@
       id = S.order[k]; p = T.players[id] || (T.players[id] = newPlayer());
       var r1 = d1.runs[k], rm = r1, f = d1.f4[k], s = d1.s6[k], best = r1;
       p.n++; hadd(p.r1, r1); p.b1 += d1.balls[k]; p.bat1 += d1.batted[k]; p.out1 += d1.out[k];
+      p.batm += d1.batted[k] || (digs.length > 1 && digs[1].batted[k]) ? 1 : 0;    // matches in which he bats at all
       if (d1.out[k] && r1 === 0) p.duck1++;
       if (d1.batted[k] && r1 === top && ntop > 0) p.top1 += 1 / ntop;
       if (digs.length > 1) { var d2 = digs[1]; hadd(p.r2, d2.runs[k]); rm += d2.runs[k]; f += d2.f4[k]; s += d2.s6[k]; if (d2.runs[k] > best) best = d2.runs[k]; }

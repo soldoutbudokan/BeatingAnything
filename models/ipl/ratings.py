@@ -6,7 +6,10 @@ import pickle
 import numpy as np
 import pandas as pd
 
+from models.intl.config import ROLES_BAT as SEVEN
+from models.intl.fit import SINCE_EDGES, SINCE_END, SPELL_GAP, forecast_part
 from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, PEOPLE, PROC, PROJ_DATE, REF, TIERS
+from models.ipl.crease import pair_group, pair_rows
 from models.ipl.fit import TYPES6, build_design, predict_eta, probs_from_eta
 from models.ipl.prep import AGE_LABELS, BF_EDGES, BF_LABELS, EARLY_BF, RRR_EDGES, RRR_LABELS, SUBTYPES, age_bucket
 
@@ -22,15 +25,24 @@ IPL_RECENT = ("2024", "2025", "2026")
 
 
 class Model:
-    def __init__(self, path=None):
+    """A saved fit of either design. One with sized priors (`sized`; models/ipl/design.py) has two sets of rates: the averages over its swings, for
+    ratings and forecasts of a ball, and with given=True those given the swings, for a simulator that draws them."""
+
+    def __init__(self, path=None, given=False):
         with open(path or (PROC / "model.pkl"), "rb") as fh:
             m = pickle.load(fh)
+        self.idx, opts = m["idx"], m.get("opts") or {}
+        self.sized = "lam" in opts
+        if self.sized:                       # without the swings' own rows
+            m = forecast_part({**m, "idx": {}})
+            m["opts"] = {**opts, "lam": m["lam"]}
         self.m = m
-        self.W = np.insert(m["W"], REF, 0.0, axis=1)        # p x 11
+        self.W = np.insert(m["given"] if given and self.sized else m["W"], REF, 0.0, axis=1)        # p x 11
         self.SD = np.insert(m["sd"], REF, 0.0, axis=1)
         self.blocks = m["blocks"]
-        self.idx = m["idx"]
+        self.roles = SEVEN if self.sized else ROLES_BAT
         self.players_bat, self.players_bowl, self.venues, self.comps, self.comp_seasons = self.idx
+        self.ends = opts.get("ends") or {}                   # the calendar year in which each league season ended
         self.bat_pos = {p: i for i, p in enumerate(self.players_bat)}
         self.bowl_pos = {p: i for i, p in enumerate(self.players_bowl)}
         self.venue_pos = {v: i for i, v in enumerate(self.venues)}
@@ -39,15 +51,29 @@ class Model:
         o, labels, _ = self.blocks[name]
         return (self.SD if sd else self.W)[o:o + len(labels)]
 
+    def cols(self, names):
+        """Rows of the blocks named, those the fit has."""
+        return np.concatenate([np.arange(o, o + len(labels)) for b, (o, labels, _) in self.blocks.items() if b in names])
+
     def base_table(self):
-        io, ipw, cell = self.blk("io"), self.blk("ipw"), self.blk("cell")
-        T = np.zeros((2, 20, 8, K))
-        for i in range(2):
-            for o in range(20):
-                ph = 0 if o < 6 else (1 if o < 15 else 2)
-                for w in range(8):
-                    T[i, o, w] = io[i * 20 + o] + ipw[i * 24 + ph * 8 + w] + cell[i * 160 + o * 8 + w]
-        return T
+        """Log-odds by innings, over and wickets down; in the older design seven down stands for all beyond it."""
+        nw = len(self.blocks["ipw"][1]) // 6
+        ph = np.array([0] * 6 + [1] * 9 + [2] * 5)
+        return (self.blk("io").reshape(2, 20, 1, K) + self.blk("ipw").reshape(2, 3, nw, K)[:, ph] + self.blk("cell").reshape(2, 20, nw, K))
+
+    def season(self, label):
+        """What a league season adds to every ball, to those of the powerplay and to those of the death overs: its own terms, the league's and
+        the last calendar year's (label: "league|season")."""
+        k, comp = self.blocks["cs"][1].index(label), label.split("|")[0]
+        out = [self.blk("cs")[k], *(self.blk("cs_ph")[2 * k + i] if "cs_ph" in self.blocks else np.zeros(K) for i in (0, 1))]
+        if comp in self.comps:
+            c = self.comps.index(comp)
+            out = [out[0] + self.blk("comp")[c], *(out[1 + i] + (self.blk("comp_ph")[2 * c + i] if self.sized else 0.0) for i in (0, 1))]
+        if "gs" in self.blocks:
+            years = self.blocks["gs"][1]
+            y = min(np.searchsorted(years, self.ends[label] if label in self.ends else years[-1]), len(years) - 1)
+            out = [out[0] + self.blk("gs")[y], *(out[1 + i] + self.blk("gs_ph")[2 * y + i] for i in (0, 1))]
+        return out
 
 
 def load_people():
@@ -85,10 +111,10 @@ def folded_players(M, cov, styles, last_top=None, ref_date=None, proj_date=PROJ_
         gap = np.nan_to_num(gap, nan=10.0)
         return np.exp(-np.clip(gap - INACTIVE_GRACE, 0, None) / INACTIVE_TAU)
     cb = cov.reindex(M.players_bat)
-    rb = cb["role_bat"].map({r: i for i, r in enumerate(ROLES_BAT)}).fillna(3).astype(int).to_numpy()
+    rb = (cb["now_bat"].fillna(3) if M.sized else cb["role_bat"].map({r: i for i, r in enumerate(ROLES_BAT)}).fillna(3)).astype(int).to_numpy()
     tb = cb[["bat_tier_" + t for t in TIERS]].fillna(0).to_numpy()
     eb = cb["exp_bat"].fillna(0).astype(int).to_numpy()
-    ne = len(M.blocks["bat_exp"][1]) // len(ROLES_BAT)
+    ne = len(M.blocks["bat_exp"][1]) // len(M.roles)
     exp_b = M.blk("bat_exp")[rb * ne + eb]
     base_prior_b = bat_role[rb] + tb[:, 1:] @ bat_tier[1:]
     dob_b = cb["dob"] if "dob" in cb else pd.Series(pd.NaT, index=cb.index)
@@ -102,7 +128,7 @@ def folded_players(M, cov, styles, last_top=None, ref_date=None, proj_date=PROJ_
            "sd_b": M.blk("bat", True), "sd_pp": M.blk("bat_pp", True), "sd_de": M.blk("bat_death", True),
            "sd_sp": M.blk("bat_spin", True), "sd_ea": M.blk("bat_early", True)}
     cw = cov.reindex(M.players_bowl)
-    rw = cw["role_bowl"].map({r: i for i, r in enumerate(ROLES_BOWL)}).fillna(0).astype(int).to_numpy()
+    rw = (cw["now_bowl"].fillna(0) if M.sized else cw["role_bowl"].map({r: i for i, r in enumerate(ROLES_BOWL)}).fillna(0)).astype(int).to_numpy()
     tw = cw[["bowl_tier_" + t for t in TIERS]].fillna(0).to_numpy()
     ew = cw["exp_bowl"].fillna(0).astype(int).to_numpy()
     exp_w = M.blk("bowl_exp")[rw * ne + ew]
@@ -127,7 +153,7 @@ def folded_players(M, cov, styles, last_top=None, ref_date=None, proj_date=PROJ_
     # priors for players the model has never seen: role mean, IPL tier, least-experienced bucket, unknown age
     au = na - 1
     ab = M.blk("bat_age")[au] if has_age else 0
-    priors_bat = {r: bat_role[i] + M.blk("bat_exp")[i * ne] + ab for i, r in enumerate(ROLES_BAT)}
+    priors_bat = {r: bat_role[i] + M.blk("bat_exp")[i * ne] + ab for i, r in enumerate(M.roles)}
     priors_bowl = {r: bowl_role[i] + M.blk("bowl_exp")[i * ne]
                       + (M.blk("bowl_age")[int(r.startswith("spin")) * na + au] if has_age else 0)
                    for i, r in enumerate(ROLES_BOWL)}
@@ -137,13 +163,19 @@ def folded_players(M, cov, styles, last_top=None, ref_date=None, proj_date=PROJ_
 # %% reference sample and term substitution
 
 
+# what of a delivery's log-odds goes with the batter, and what with the bowler: both have the terms of the two together
+BAT_BLOCKS = ("bat_role", "bat_exp", "bat_age", "bat_tier", "bat", "bat_pp", "bat_death", "bat_spin", "bat_early", "bat_type", "sub_lhb", "bowl_lhb")
+BOWL_BLOCKS = ("bowl_role", "bowl_exp", "bowl_age", "bowl_tier", "bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bat_type", "bat_spin", "sub", "sub_lhb",
+               "sub_ph", "venue_spin", "cs_spin", "spin_ov")
+
+
 class RefSample:
     """A set of real deliveries whose logits we can re-evaluate with a different batter or bowler."""
 
     def __init__(self, M, f, cov, BAT, BOWL):
         self.M, self.BAT, self.BOWL = M, BAT, BOWL
         D, X = build_design(f, cov, *M.idx, opts=M.m.get("opts"))
-        self.eta = np.insert(predict_eta(X, M.m["W"]), REF, 0.0, axis=1)
+        self.eta = np.insert(predict_eta(X, np.delete(M.W, REF, axis=1)), REF, 0.0, axis=1)
         self.f = f
         self.ph = f["phase"].to_numpy()
         self.early = (f["bf_before"].to_numpy() < EARLY_BF)
@@ -158,108 +190,46 @@ class RefSample:
         self.SUBPH = np.vstack([M.blk("sub_ph"), np.zeros((1, K))])  # last row = middle overs (reference)
         self.VSP = M.blk("venue_spin")
         self.ti = f["bowl_subtype"].astype(str).map({t: i for i, t in enumerate(TYPES6)}).fillna(-1).astype(int).to_numpy()
-        # batter's own bowling-type split on this row (full, undecayed coefficient for the real delivery)
-        self.ty_row = np.zeros((len(self.ph), K))
-        okt = (self.bi >= 0) & (self.ti >= 0)
-        self.ty_row[okt] = BAT["ty_raw"][self.bi[okt], self.ti[okt]]
-        # batter x bowler head-to-head on this row
-        self.pair_row = np.zeros((len(self.ph), K))
-        opts = M.m.get("opts") or {}
-        if "pair" in M.blocks and opts.get("pairs") is not None:
-            pairs = pd.Index(opts["pairs"])
-            pi = pairs.get_indexer((f["batter"].astype(str) + "|" + f["bowler"].astype(str)).to_numpy())
-            okp = pi >= 0
-            self.pair_row[okp] = M.blk("pair")[pi[okp]]
-        self.bterm_actual = (self._bterm_rows(self.bi, self.lhb) + self._row_corr_bat(M, f) + self.ty_row
-                             + self.pair_row)
-        self.wterm_actual = (self._wterm_rows(self.wi, self.sub, self.spin) + self._row_corr_bowl(M, f) + self.ty_row
-                             + self.pair_row)
-
-    def _bterm_rows(self, bi, lhb, B=None):
-        """Batter-dependent logit terms for each row (vectorised over rows)."""
-        B = B or self.BAT
-        z = np.zeros((len(self.ph), K))
-        ok = bi >= 0
-        b = bi[ok]
-        z[ok] = (B["b"][b] + B["pp"][b] * (self.ph[ok] == 0)[:, None] + B["de"][b] * (self.ph[ok] == 2)[:, None]
-                 + B["sp"][b] * self.spin[ok][:, None] + B["ea"][b] * self.early[ok][:, None])
-        wi = np.maximum(self.wi, 0)
-        lterm = self.SUBL[self.sub] + np.where((self.wi >= 0)[:, None], self.BOWL["lh"][wi], 0)
-        return z + lhb[:, None] * lterm
-
-    def _row_corr_bat(self, M, f):
-        """The fit used experience and age *at the delivery*; projection vectors use current experience,
-        projection-date age and inactivity decay. Convert back to the row's own terms."""
-        B = self.BAT
-        z = np.zeros((len(self.ph), K))
-        ok = self.bi >= 0
-        b = self.bi[ok]
-        ne = len(M.blocks["bat_exp"][1]) // len(ROLES_BAT)
-        row_exp = M.blk("bat_exp")[B["role_i"][b] * ne + f["exp_bat_row"].to_numpy()[ok].astype(int)]
-        z[ok] = row_exp - B["exp_cur"][b] - B["age_proj"][b]
-        if "bat_age" in M.blocks:
-            z[ok] += M.blk("bat_age")[f["age_bat_b"].to_numpy()[ok].astype(int)]
-        fb = B["inactive_factor"][b][:, None]
-        ph, sp, ea = self.ph[ok], self.spin[ok], self.early[ok]
-        dev = (M.blk("bat")[b] + M.blk("bat_pp")[b] * (ph == 0)[:, None] + M.blk("bat_death")[b] * (ph == 2)[:, None]
-               + M.blk("bat_spin")[b] * sp[:, None] + M.blk("bat_early")[b] * ea[:, None])
-        z[ok] += dev * (1 - fb)
-        return z
-
-    def _row_corr_bowl(self, M, f):
-        W = self.BOWL
-        z = np.zeros((len(self.ph), K))
-        ok = self.wi >= 0
-        w = self.wi[ok]
-        ne = len(M.blocks["bowl_exp"][1]) // len(ROLES_BOWL)
-        row_exp = M.blk("bowl_exp")[W["role_i"][w] * ne + f["exp_bowl_row"].to_numpy()[ok].astype(int)]
-        z[ok] = row_exp - W["exp_cur"][w] - W["age_proj"][w]
-        if "bowl_age" in M.blocks:
-            na = len(AGE_LABELS)
-            z[ok] += M.blk("bowl_age")[self.spin[ok].astype(int) * na + f["age_bowl_b"].to_numpy()[ok].astype(int)]
-        fw = W["inactive_factor"][w][:, None]
-        ph, lhb = self.ph[ok], self.lhb[ok]
-        dev = (M.blk("bowl")[w] + M.blk("bowl_pp")[w] * (ph == 0)[:, None] + M.blk("bowl_death")[w] * (ph == 2)[:, None]
-               + M.blk("bowl_lhb")[w] * lhb[:, None])
-        z[ok] += dev * (1 - fw)
-        return z
+        # the terms of the men who were there, at the delivery's own role, experience and age; a head-to-head goes with both
+        h2h = ("pair",) if (M.m.get("opts") or {}).get("pairs") is not None else ()
+        self.lower = "pair" in M.blocks and not h2h            # who was in with whom in the lower order goes with the batter
+        X = X.tocsc()
+        part = lambda names: np.asarray(X[:, M.cols(names)] @ M.W[M.cols(names)])
+        self.bterm_actual = part((*BAT_BLOCKS, *h2h, *(("pair", "farm") if self.lower else ())))
+        self.wterm_actual = part((*BOWL_BLOCKS, *h2h))
+        row = lambda i, t: np.where((i >= 0)[:, None], t[np.maximum(i, 0)], 0.0)
+        self.lterm = self.SUBL[self.sub] + row(self.wi, M.blk("bowl_lhb"))                                    # what a left-hander meets
+        self.spterm = row(self.bi, M.blk("bat_spin")) + row(self.vi, self.VSP)                                # and a spinner
+        if "cs_spin" in M.blocks:
+            self.spterm += row(f["comp_season"].astype(str).map({c: i for i, c in enumerate(M.comp_seasons)}).fillna(-1).astype(int).to_numpy(), M.blk("cs_spin"))
+        if "spin_ov" in M.blocks:
+            self.spterm += M.blk("spin_ov")[f["over"].to_numpy().astype(int) // 2]
+        if self.lower:
+            self.partner, self.had = pair_group(f["role_ns_row"].to_numpy()), f["over_had"].to_numpy()
 
     def _subph(self, sub, ph):
         return self.SUBPH[np.where(ph == 1, len(self.SUBPH) - 1, sub * 3 + ph)]
 
-    def _wterm_rows(self, wi, sub, spin, W=None):
-        W = W or self.BOWL
-        z = np.zeros((len(self.ph), K))
-        ok = wi >= 0
-        w = wi[ok]
-        z[ok] = (W["b"][w] + W["pp"][w] * (self.ph[ok] == 0)[:, None] + W["de"][w] * (self.ph[ok] == 2)[:, None]
-                 + W["lh"][w] * self.lhb[ok][:, None])
-        z += self.SUB[sub] + self.SUBL[sub] * self.lhb[:, None] + self._subph(sub, self.ph)
-        bi = np.maximum(self.bi, 0)
-        spterm = np.where((self.bi >= 0)[:, None], self.BAT["sp"][bi], 0) + np.where((self.vi >= 0)[:, None], self.VSP[np.maximum(self.vi, 0)], 0)
-        return z + spin[:, None] * spterm
-
     def eta_with_batter(self, vecs, lhb, rows=None):
-        """vecs: dict of 11-vectors (b, pp, de, sp, ea) for one batter."""
+        """vecs: dict of 11-vectors (b, pp, de, sp, ea, and by bowling type ty) for one batter; ro: his role, for the partner he has."""
         r = slice(None) if rows is None else rows
         ph, sp, ea = self.ph[r], self.spin[r], self.early[r]
         t = (vecs["b"] + vecs["pp"] * (ph == 0)[:, None] + vecs["de"] * (ph == 2)[:, None]
              + vecs["sp"] * sp[:, None] + vecs["ea"] * ea[:, None])
-        wi = np.maximum(self.wi[r], 0)
-        lterm = self.SUBL[self.sub[r]] + np.where((self.wi[r] >= 0)[:, None], self.BOWL["lh"][wi], 0)
         if "ty" in vecs:
             ti = self.ti[r]
             t = t + np.where((ti >= 0)[:, None], vecs["ty"][np.maximum(ti, 0)], 0)
-        return self.eta[r] - self.bterm_actual[r] + t + float(lhb) * lterm
+        if self.lower:
+            for name, i in zip(("pair", "farm"), pair_rows(pair_group(vecs["ro"]), self.partner[r], self.had[r])):
+                t = t + np.where((i >= 0)[:, None], self.M.blk(name)[np.maximum(i, 0)], 0)
+        return self.eta[r] - self.bterm_actual[r] + t + float(lhb) * self.lterm[r]
 
     def eta_with_bowler(self, vecs, sub, spin, rows=None):
         r = slice(None) if rows is None else rows
         ph, lhb = self.ph[r], self.lhb[r]
         t = (vecs["b"] + vecs["pp"] * (ph == 0)[:, None] + vecs["de"] * (ph == 2)[:, None]
              + vecs["lh"] * lhb[:, None]) + self.SUB[sub] + self.SUBL[sub] * lhb[:, None] + self._subph(np.full(len(ph), sub), ph)
-        bi = np.maximum(self.bi[r], 0)
-        spterm = np.where((self.bi[r] >= 0)[:, None], self.BAT["sp"][bi], 0) + np.where((self.vi[r] >= 0)[:, None], self.VSP[np.maximum(self.vi[r], 0)], 0)
-        t = t + float(spin) * spterm
+        t = t + float(spin) * self.spterm[r]
         tnew = TYPES6.index(SUBTYPES[sub]) if SUBTYPES[sub] in TYPES6 else -1
         if tnew >= 0:  # the real batter's split against the substituted bowler's type
             t = t + np.where((self.bi[r] >= 0)[:, None], self.BAT["ty"][np.maximum(self.bi[r], 0), tnew], 0)
@@ -431,6 +401,7 @@ def r3(x, d=3):
 
 
 def main():
+    """Ratings from the fit's average rates; the simulator's tables from those given the swings it draws, where the fit has swings."""
     M = Model()
     f = pd.read_parquet(PROC / "frame.parquet")
     f = f[~f["reduced"]].reset_index(drop=True)
@@ -469,7 +440,8 @@ def main():
     fw = f.assign(wt=wt)
     mix_bat = fw.groupby(["batter", "phase"])["wt"].sum().unstack(fill_value=0).reindex(columns=[0, 1, 2], fill_value=0)
     mix_bowl = fw[fw["legal"]].groupby(["bowler", "phase"])["wt"].sum().unstack(fill_value=0).reindex(columns=[0, 1, 2], fill_value=0)
-    role_mix_bat = ref.groupby([pd.cut(ref["bat_pos"], [0, 2, 4, 7, 11], labels=ROLES_BAT), "phase"], observed=True).size().unstack(fill_value=0)
+    by_role = pd.Categorical.from_codes(ref["role_bat_row"].astype(int), M.roles) if M.sized else pd.cut(ref["bat_pos"], [0, 2, 4, 7, 11], labels=ROLES_BAT)
+    role_mix_bat = ref.groupby([by_role, "phase"], observed=True).size().unstack(fill_value=0)
 
     def row_weights(mix, mask):
         mix = np.asarray(mix, float)
@@ -497,10 +469,10 @@ def main():
         if pid in M.bat_pos:
             i = M.bat_pos[pid]
             vec = {k: BAT[k][i] for k in ("b", "pp", "de", "sp", "ea")}
-            vec["ty"] = BAT["ty"][i]
+            own = {"ty": BAT["ty"][i], "ro": int(BAT["role_i"][i])}
             lh = bool(BAT["lhb"][i])
-            P = softmax(R.eta_with_batter(vec, lh))
-            role = cov["role_bat"].get(pid, "lower")
+            P = softmax(R.eta_with_batter({**vec, **own}, lh))
+            role = M.roles[own["ro"]]
             mix = mix_bat.loc[pid].to_numpy() if pid in mix_bat.index else role_mix_bat.loc[role].to_numpy()
             rec_ = {"id": pid}
             for s, mask in strata_bat.items():
@@ -525,7 +497,7 @@ def main():
             nd = 30
             dr = {k: vec[k][None] + rng.standard_normal((nd, K)) * BAT["sd_" + k][i][None] * (np.arange(K) != REF)
                   for k in ("b", "pp", "de", "sp", "ea")}
-            ets = np.stack([R.eta_with_batter(dict({k: dr[k][d] for k in dr}, ty=vec["ty"]), lh, sub_rows)
+            ets = np.stack([R.eta_with_batter(dict({k: dr[k][d] for k in dr}, **own), lh, sub_rows)
                             for d in range(nd)])
             Pd = softmax(ets)
             wsub = row_weights(mix, None)[sub_rows]
@@ -534,7 +506,7 @@ def main():
                          "sd_rv100": float(np.std(sd["rv100"])), "sd_avg": float(np.std(sd["avg"]))})
             rows_bat.append(rec_)
             # settling curve: force balls-faced bucket
-            e0 = R.eta_with_batter(vec, lh, mid_rows)
+            e0 = R.eta_with_batter({**vec, **own}, lh, mid_rows)
             base_bf = bf_blk[1 * 9 + bfb_ref[mid_rows]]
             e0 = e0 - base_bf - vec["ea"] * R.early[mid_rows][:, None]
             curve = []
@@ -613,11 +585,14 @@ def main():
                                 d_out_pct=float(100 * d_out[j])))
     out["h2h"] = h2h
     out["n_pairs_fitted"] = int(len(opts.get("pairs", []) or []))
-    shock = estimate_match_shock(M, f, cov, BAT, BOWL, exs)
+    shock = shared_day(M, P_act.mean(0), exs) if M.sized else estimate_match_shock(M, f, cov, BAT, BOWL, exs)
     out["match_shock"] = shock
     with open(PROC / "ratings.pkl", "wb") as fh:
         pickle.dump(out, fh)
-    write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names,
+    if M.sized:
+        M = Model(given=True)
+        BAT, BOWL, pri_b, pri_w = folded_players(M, cov, styles, last_top=last_top)
+    write_sim_params(M, BAT, BOWL, pri_b, pri_w, {**ex, **lost_and_strike(f)} if M.sized else ex, pool, venues, styles, names,
                      match_shock={"sd": round(shock["sd"], 4), "innings_sd": round(shock["innings_sd"], 4),
                                   "dir": shock["dir"]},
                      conditions=build_conditions(M, venues, shock), pair_terms=pair_terms)
@@ -670,10 +645,7 @@ def league_strength(M, f, cov, BAT, BOWL, R, P_act, exs, wv):
     w = np.ones(len(R.ph))
     ipl_b = bat_stats(P_act, w, exs, wv)
     ipl_w = bowl_stats(P_act, w, exs, wv)
-    comp_blk = M.blk("comp")
-    cs_blk = M.blk("cs")
-    cs_lab = M.blocks["cs"][1]
-    env_ipl = cs_blk[cs_lab.index("IPL|2026")]
+    env_ipl = M.season("IPL|2026")[0]
     rows = []
     for c in sorted(set(comps)):
         m = comps == c
@@ -685,7 +657,7 @@ def league_strength(M, f, cov, BAT, BOWL, R, P_act, exs, wv):
         sw = bowl_stats(softmax(R.eta - R.wterm_actual + mw), w, exs, wv)
         seasons = sorted({s for s in rec.loc[m, "season"].astype(str)})
         last = seasons[-1]
-        env = (comp_blk[M.comps.index(c)] if c in M.comps else 0) + cs_blk[cs_lab.index(f"{c}|{last}")]
+        env = M.season(f"{c}|{last}")[0]
         se = bowl_stats(softmax(R.eta + env - env_ipl), w, exs, wv)
         bat_idx = float((sb["rv100"] - ipl_b["rv100"]) * 1.2)       # runs per 120 balls vs IPL batting
         bowl_idx = float((ipl_w["rv_over"] - sw["rv_over"]) * 20)    # runs saved per 20 overs vs IPL bowling
@@ -803,6 +775,52 @@ def venue_table(M, f, R, exs, wv):
 # %% match-level shock (shared pitch/day conditions)
 
 
+def shared_day(M, rates, exs):
+    """What the older design's `estimate_match_shock` says, from the swings of a fit that has them, for the page's conditions: `dir` is the day
+    one standard deviation easier to bat on than usual (sd 1, not drawn: the simulator draws the swings themselves), and an innings' own
+    swing against the other's is `chase_sd` of it."""
+    from models.intl.ratings import easy_day
+    size = lambda *names: sum(np.linalg.norm(easy_day(axes(M.m["priors"]["ridge_" + b]), rates, exs)) ** 2 for b in names if b in M.m["swings"]) ** 0.5
+    day = easy_day(axes(M.m["priors"]["ridge_re_match"]), rates, exs)
+    return {"sd": 0.0, "innings_sd": 0.0, "easy": 1.0, "chase_sd": float(2 ** 0.5 * size("re_inn", "re_side") / np.linalg.norm(day)), "dir": r3(day, 4)}
+
+
+def ipl_day(M, f, cov, BAT, BOWL, exs, h=0.05):
+    """`shared_day` for the IPL deliveries f, and what a unit of its direction is worth in runs a delivery."""
+    R = RefSample(M, f, cov, BAT, BOWL)
+    P = softmax(R.eta)
+    day = shared_day(M, P.mean(0), exs)
+    more = conceded_per_row(softmax(R.eta + h * np.asarray(day["dir"])), exs) - conceded_per_row(P, exs)
+    return {**day, "runs_per_ball_per_unit": float(more.mean() / h)}
+
+
+def axes(C, least=1e-4):
+    """The principal axes of a 10 x 10 covariance times their standard deviations, as 11-vectors: what a simulator multiplies by normals."""
+    v, U = np.linalg.eigh(np.asarray(C, float))
+    return np.insert((U * np.sqrt(np.maximum(v, 0.0))).T[v > least][::-1], REF, 0.0, axis=1)
+
+
+SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "short": "re_short", "bat": "re_bat", "bowl": "re_bowl", "spell": "re_spell"}
+
+
+def swings_of(M):
+    """{draw: [11-vectors]} for the simulator, from the covariances the fit had for its swings and what it does not know of a match, a side and
+    a man (models/intl/priors.py doubt). A side bats once: its doubt goes with its innings."""
+    S = {k: np.asarray(M.m["priors"]["ridge_" + b], float) for k, b in SWINGS.items() if b in M.m["swings"]}
+    doubt = {k: np.asarray(c, float) for k, c in (M.m.get("doubt") or {}).items()}
+    for k, c in doubt.items():
+        S[k] = S.get(k, 0.0) + c
+    return {k: r3(axes(c), 4) for k, c in S.items()}
+
+
+def lost_and_strike(f, date=PROJ_DATE):
+    """What the older simulator left out: wickets off wides and no-balls, and who faces after a wicket (models/intl/ratings.py). f: the
+    deliveries so far; date: the day of the matches to come, for the law in force."""
+    from models.intl.ratings import extras_dists as dists
+    from models.intl.ratings import strike_shares
+    return {"lost": dists(f, f["date"].min())[0]["lost"], "strike": strike_shares(f, date)}
+
+
 def estimate_match_shock(M, f, cov, BAT, BOWL, exs, since="2022-01-01", direction=None):
     """Both innings of a match share conditions the per-ball model cannot see. Measure it as the covariance
     between the two innings' residual scoring rates (actual minus model-expected runs per delivery) in IPL
@@ -857,7 +875,7 @@ def build_conditions(M, venues, shock):
         q = v[col].quantile(0.8 if top else 0.2)
         sel = v[v[col] >= q] if top else v[v[col] <= q]
         return block[sel["i"].to_numpy()].mean(0) - block[v["i"].to_numpy()].mean(0)
-    sd = float(shock.get("sd", 0.0))
+    sd = float(shock.get("easy", shock.get("sd", 0.0)))
     d = np.asarray(shock.get("dir", [0.0] * K), float)
     v["dew_ratio"] = v["inn2_rpo_mult"] / v["inn1_rpo_mult"]
     z = np.zeros(K)
@@ -878,21 +896,15 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
                      default_env="IPL|2026", match_shock=None, conditions=None, pair_terms=None):
     base = M.base_table()
     cs_lab = M.blocks["cs"][1]
-    cs = M.blk("cs")
-    csp = M.blk("cs_ph") if "cs_ph" in M.blocks else None
     env, env_phase = {}, {}
     z = [0.0] * K
-    for lab in cs_lab:
-        if lab.startswith("IPL|"):
-            k = cs_lab.index(lab)
-            env[lab] = r3(cs[k])
-            env_phase[lab] = [r3(csp[2 * k]), z, r3(csp[2 * k + 1])] if csp is not None else [z, z, z]
+    terms = {lab: M.season(lab) for lab in cs_lab if lab.startswith("IPL|")}
+    for lab, (every, pp, death) in terms.items():
+        env[lab], env_phase[lab] = r3(every), [r3(pp), z, r3(death)]
     recent = [l for l in cs_lab if l.startswith("IPL|") and l.split("|")[1] in IPL_RECENT]
     if recent:
-        ks = [cs_lab.index(l) for l in recent]
-        env["IPL|2024-26"] = r3(np.mean([cs[k] for k in ks], axis=0))
-        env_phase["IPL|2024-26"] = ([r3(np.mean([csp[2 * k] for k in ks], axis=0)), z,
-                                     r3(np.mean([csp[2 * k + 1] for k in ks], axis=0))] if csp is not None else [z, z, z])
+        every, pp, death = (np.mean([terms[l][i] for l in recent], axis=0) for i in range(3))
+        env["IPL|2024-26"], env_phase["IPL|2024-26"] = r3(every), [r3(pp), z, r3(death)]
     env_phase_inn = {}
     if "cs_ph_inn" in M.blocks:
         cpi = M.blk("cs_ph_inn")
@@ -904,16 +916,20 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
         if recent:
             env_phase_inn["IPL|2024-26"] = [[r3(np.mean([np.asarray(env_phase_inn[l][i][p_]) for l in recent], axis=0))
                                             for p_ in range(3)] for i in range(2)]
+    env_spin = {lab: r3(M.blk("cs_spin")[cs_lab.index(lab)]) for lab in terms} if "cs_spin" in M.blocks else {}
+    if recent and env_spin:
+        env_spin["IPL|2024-26"] = r3(np.mean([env_spin[l] for l in recent], axis=0))
     for a, b in (env_alias or {}).items():   # e.g. holdout model: unseen IPL|2026 -> IPL|2025
-        if b in env_phase_inn:
-            env_phase_inn[a] = env_phase_inn[b]
-        env[a], env_phase[a] = env[b], env_phase[b]
+        for table in (env, env_phase, env_phase_inn, env_spin):
+            if b in table:
+                table[a] = table[b]
     bats, bowls = {}, {}
     for pid in pool:
         if pid in M.bat_pos:
             i = M.bat_pos[pid]
             bats[pid] = {"b": r3(BAT["b"][i]), "pp": r3(BAT["pp"][i]), "de": r3(BAT["de"][i]),
-                         "sp": r3(BAT["sp"][i]), "ea": r3(BAT["ea"][i]), "hand": "L" if BAT["lhb"][i] else "R"}
+                         "sp": r3(BAT["sp"][i]), "ea": r3(BAT["ea"][i]), "hand": "L" if BAT["lhb"][i] else "R",
+                         **({"ro": int(BAT["role_i"][i])} if M.sized else {})}
             ty = {t: r3(BAT["ty"][i, k]) for k, t in enumerate(TYPES6) if np.abs(BAT["ty"][i, k]).max() >= 0.01}
             if ty:
                 bats[pid]["ty"] = ty
@@ -935,7 +951,7 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
     params = {
         "pairs": pairs_out,
         "version": 1, "classes": CLASSES, "ref_class": REF,
-        "base": r3(base.ravel()), "base_shape": [2, 20, 8, K],
+        "base": r3(base.ravel()), "base_shape": list(base.shape),
         "bf": r3(M.blk("bf").ravel()), "bf_shape": [3, 9, K], "bf_edges": BF_EDGES[:-1], "bf_labels": BF_LABELS,
         "early_bf": EARLY_BF,
         "chase": r3(M.blk("chase").ravel()), "chase_shape": [3, 8, K], "rrr_edges": RRR_EDGES[1:-1],
@@ -953,11 +969,26 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
         "conditions": conditions or {},
         "venues": ven, "venue_neutral": {"base": z, "i2": z, "spin": z},
         "batters": bats, "bowlers": bowls,
-        "batter_priors": {r: {"b": r3(v), "pp": z, "de": z, "sp": z, "ea": z, "hand": "R"} for r, v in pri_b.items()},
+        "batter_priors": {r: {"b": r3(v), "pp": z, "de": z, "sp": z, "ea": z, "hand": "R", **({"ro": M.roles.index(r)} if M.sized else {})}
+                          for r, v in pri_b.items()},
         "bowler_priors": {r: {"b": r3(v), "pp": z, "de": z, "lh": z, "sub": "spin_U" if r.startswith("spin") else "pace_U",
                               "spin": int(r.startswith("spin"))} for r, v in pri_w.items()},
         "extras": ex,
     }
+    if env_spin:
+        params["env_spin"] = env_spin
+    if M.sized:
+        from models.ipl.design import MARKS
+        for b in ("since", "pair", "farm", "had", "mark", "fresh", "spin_ov"):
+            if b in M.blocks:
+                params[b] = r3(M.blk(b).ravel())
+        params.update({"since_edges": SINCE_EDGES, "since_end": SINCE_END, "mark_edges": MARKS})
+        if "ev" in M.blocks:
+            params.update(free_hit=r3(M.blk("ev")[0]), last_ball=r3(M.blk("ev")[1]))
+        if "ha" in M.blocks:
+            params["ha"] = {"bat_home": r3(M.blk("ha")[0]), "bowl_home": r3(M.blk("ha")[1])}
+        if M.m.get("swings"):
+            params.update(swings=swings_of(M), short_overs=int(M.m["lam"].get("short_overs", 5)), spell_gap=SPELL_GAP)
     (path or (EXPORT / "sim_params.json")).write_text(json.dumps(params, separators=(",", ":")))
     return params
 

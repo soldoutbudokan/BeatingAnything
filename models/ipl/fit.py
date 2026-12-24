@@ -130,7 +130,11 @@ PAIR_MIN = 24  # batter x bowler pairs need this many deliveries in the fitting 
 
 
 def design_opts(f, lam):
-    """Optional blocks are switched on by the presence of their penalty key in lam."""
+    """Optional blocks are switched on by the presence of their penalty key in lam. Settings with sized priors are those of the newer design
+    (models/ipl/design.py), which takes them whole."""
+    if lam.get("priors"):
+        years = f["date"].dt.year
+        return {"lam": lam, "years": sorted(years.astype(str).unique()), "ends": years.groupby(f["comp_season"].astype(str)).max().astype(str).to_dict()}
     o = {k: True for k in ("bat_type", "bowl_arch", "day", "wear", "toss", "pair", "cs_i2", "chase_w", "chase_hi", "cs_rw")
          if k in lam}
     if "pair" in lam:
@@ -156,8 +160,11 @@ def rw_pairs(blocks):
 
 
 def build_design(f, cov, players_bat, players_bowl, venues, comps, comp_seasons, opts=None):
-    opts = opts or {}
     """Returns design (registry) and COO pieces for the frame f."""
+    opts = opts or {}
+    if "lam" in opts:
+        from models.ipl.design import build
+        return build(f, cov, players_bat, players_bowl, venues, comps, comp_seasons, opts)
     D = Design()
     n = len(f)
     inn = f["innings"].to_numpy().astype(np.int64) - 1
@@ -478,14 +485,24 @@ DEFAULT_LAM = dict(l0=1.0, cov=2.0, cell=30.0, comp=2.0, cs=200.0, venue=300.0, 
                    bat=150.0, bat_split=400.0, bowl=150.0, bowl_split=400.0)
 
 
-def fit_model(f, cov, lam, half_life, ref_date, maxiter=400, idx=None, verbose=False, tol=1e-7, checkpoint=None):
+def fit_model(f, cov, lam, half_life, ref_date, maxiter=400, idx=None, verbose=False, tol=1e-7, checkpoint=None, start=None):
+    """lam: the penalties, or with "priors" the terms of the newer design and the file of static/ that has their sizes (models/intl/priors.py);
+    such a fit also has `given`, `sizes` and `doubt`, and `frame`, its deliveries. start: (coefficients, blocks) of a like fit to begin from."""
     idx = idx or indices(f)
+    sized = bool(lam.get("priors"))
+    if sized:                                # there the IPL is a league like the others
+        idx = (*idx[:3], sorted({*idx[3], "IPL"}), idx[4])
     w = weights(f["date"], ref_date, half_life)
     keep = w > 0.01
     fk = f[keep].reset_index(drop=True)
     opts = design_opts(fk, lam)
     D, X = build_design(fk, cov, *idx, opts=opts)
-    fitr = Fitter(X, fk["y"].to_numpy(), w[keep], D, lam)
+    if sized:
+        from models.intl.fit import make_fitter
+        fitr = make_fitter(X, fk["y"].to_numpy(), w[keep], D, lam)
+        fitr.frame, checkpoint = fk, None    # it takes minutes: nothing to save on the way
+    else:
+        fitr = Fitter(X, fk["y"].to_numpy(), w[keep], D, lam)
     fitr.opts = opts
     t = time.time()
     W0 = None
@@ -495,6 +512,9 @@ def fit_model(f, cov, lam, half_life, ref_date, maxiter=400, idx=None, verbose=F
             W0 = np.load(str(checkpoint))
             if W0.shape != (D.p, KM):
                 W0 = None
+    if start is not None:
+        from models.intl.backtest.warm import warm_start
+        W0 = warm_start(*start, D.blocks, D.p)[0]
     fitr.fit(W0=W0, maxiter=maxiter, tol=tol, checkpoint=checkpoint)
     if verbose:
         print(f"fit n={len(fk):,} p={D.p:,} iters={fitr.res.nit} {time.time()-t:.0f}s loss={fitr.res.fun:.1f}")
