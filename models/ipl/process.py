@@ -35,6 +35,10 @@ HALF_LIFE_MATCHES = 5.0
 N_SIMS = 4000
 WORK_HALF_LIFE, WORK_PREV = 10.0, 0.5  # usual overs: an IPL match counts half as much every ten back, last season's half again
 WORK_DAYS = 730                       # the other T20s behind the usual overs of a man without an IPL match in the window
+# the newer design's sides (chosen on 2015-18: 9.28 of the eleven named right before the team news against 8.73 by the older rule, and the
+# first seven 0.72 of a place off, both elevens known, against 0.88)
+LAST_FIRST = 0.5                      # half-life in matches of an appearance: the last side first, then the one before it
+PLACE_HALF_LIFE, PLACE_PREV, PLACE_OTHER, PLACE_USUAL = 2.0, 0.2, 0.3, 0.15   # places: last season's count a fifth, a third of that for another side
 NEWCOMER_SPLIT = (0.30, 0.45, 0.25)   # powerplay, middle, death shares of a man with no T20 record
 NEWS_BY = pd.Timedelta(hours=7)       # UTC, on the day: three hours before the earlier match of a double-header
 
@@ -69,6 +73,7 @@ class History:
                             columns=["match_id", "comp", "date", "innings", "phase", "batter", "bowler", "bat_pos",
                                      "bat_team", "legal", "runs_total"])
         self.work = workload(pd.read_parquet(PROC / "matches.parquet", columns=["match_id", "date", "comp", "players"]), f)
+        self.places = places(f)
         f = f[f["comp"] == "IPL"]
         self.pos = f.drop_duplicates(["match_id", "batter"])[["match_id", "date", "batter", "bat_pos"]]
         i1 = f[f["innings"] == 1]
@@ -102,7 +107,30 @@ def workload(m, f):
     return {i: (g["date"].to_numpy("datetime64[D]"), g["ipl"].to_numpy(bool), g[[0, 1, 2]].to_numpy(float)) for i, g in a.groupby("id")}
 
 
+def places(f):
+    """{player: (dates, whether the match was in the IPL, places he batted at, sides)} over every T20 he batted in, by date."""
+    p = f.drop_duplicates(["match_id", "batter"]).sort_values(["date", "match_id"], kind="stable")
+    p = p.assign(ipl=p["comp"].astype(str) == "IPL", side=p["bat_team"].astype(str).map(canon_team))
+    return {i: (g["date"].to_numpy("datetime64[D]"), g["ipl"].to_numpy(bool), g["bat_pos"].to_numpy(float), g["side"].to_numpy(str))
+            for i, g in p.groupby("batter", observed=True)}
+
+
 # %% lineup projection from earlier matches only
+
+
+def usual_place(places, pid, team, date, year):
+    """Where a man bats: the mean place in his IPL matches of this season and last, lately and for this side above all, with a little weight on
+    his place in all T20s of the two years before (or of his career). None if he has never batted."""
+    day = np.datetime64(pd.Timestamp(date), "D")
+    d, ipl, x, side = places.get(pid, (np.array([], "datetime64[D]"), np.array([], bool), np.array([]), np.array([], str)))
+    d, ipl, x, side = (a[d < day] for a in (d, ipl, x, side))
+    if not len(x):
+        return None
+    y = d.astype("datetime64[Y]").astype(int) + 1970
+    k = ipl & (y >= year - 1)
+    n, late = int(k.sum()), d >= day - WORK_DAYS
+    w = 0.5 ** ((n - 1 - np.arange(n)) / PLACE_HALF_LIFE) * np.where(y[k] == year, 1.0, PLACE_PREV * np.where(side[k] == team, 1.0, PLACE_OTHER))
+    return float((w @ x[k] + PLACE_USUAL * x[late if late.any() else slice(None)].mean()) / (w.sum() + PLACE_USUAL))
 
 
 def usual_overs(work, pid, date, year):
@@ -135,7 +163,7 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
     for a fixed list of bowlers, and the usual overs a captain goes by (models/ipl/captain.py). fixed: the players who
     took part, if known; fill completes such a list to twelve with the side's next most-used available players. Before the
     Impact Player rule (2023) a side is eleven."""
-    size = side_size(year)
+    size, word = side_size(year), getattr(H, "words", None)                      # word: the newer design's
     a = H.apps[(H.apps["date"] < date) & H.apps["year"].isin([year, year - 1])]
     mine = a[a["team"] == team]
     chosen = [] if fixed is None else list(fixed)
@@ -144,7 +172,8 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
         return None
     if len(mids) and (fixed is None or (fill and len(chosen) < size)):
         n = len(mids)
-        w = 0.5 ** ((n - 1 - np.arange(n)) / HALF_LIFE_MATCHES) * np.where(mids["year"] == year, 1.0, PREV_SEASON_WEIGHT)
+        half, prev = (HALF_LIFE_MATCHES, PREV_SEASON_WEIGHT) if word is None else (LAST_FIRST, 1.0)
+        w = 0.5 ** ((n - 1 - np.arange(n)) / half) * np.where(mids["year"] == year, 1.0, prev)
         wapps = mine["match_id"].map(dict(zip(mids["match_id"], w))).groupby(mine["id"]).sum()
         # a player whose latest appearance this season is for another side has moved
         last_team = a[a["year"] == year].drop_duplicates("id", keep="last").set_index("id")["team"]
@@ -159,13 +188,17 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
             nos += int(H.overseas(pid))
     n_prior = int((mids["year"] == year).sum())
     # batting position and overs per phase: each player's own IPL matches this season and last, any side
-    win = a[a["id"].isin(chosen)]
-    pos = H.pos[H.pos["match_id"].isin(win["match_id"]) & H.pos["batter"].isin(chosen)].groupby("batter")["bat_pos"].mean()
-    q, word = {pid: usual_overs(H.work, pid, date, year) for pid in chosen}, getattr(H, "words", None)
+    q = {pid: usual_overs(H.work, pid, date, year) for pid in chosen}
     q = newcomers_overs(q) if word is None else newmen.overs(q, word)
     tot = {p: sum(v) for p, v in q.items()}
-    sortpos = {p: pos.get(p, H.cov["bat_pos_med"].get(p, np.nan)) for p in chosen}
-    sortpos = {p: (v if pd.notna(v) else 12 + (4 - tot[p]) if word is None else newmen.place(word.get(p))) for p, v in sortpos.items()}
+    if word is None:
+        win = a[a["id"].isin(chosen)]
+        pos = H.pos[H.pos["match_id"].isin(win["match_id"]) & H.pos["batter"].isin(chosen)].groupby("batter")["bat_pos"].mean()
+        sortpos = {p: pos.get(p, H.cov["bat_pos_med"].get(p, np.nan)) for p in chosen}
+        sortpos = {p: v if pd.notna(v) else 12 + (4 - tot[p]) for p, v in sortpos.items()}
+    else:
+        sortpos = {p: usual_place(H.places, p, team, date, year) for p in chosen}
+        sortpos = {p: newmen.place(word.get(p)) if v is None else v for p, v in sortpos.items()}
     order12 = sorted(chosen, key=lambda p: sortpos[p])
     if len(order12) > 11:  # the 12th bowls but does not bat: lowest-ordered frontline bowler
         cand = [p for p in reversed(order12) if tot[p] >= 2.0]
@@ -202,7 +235,7 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
     A = {"name": r.team1, **{k: sides[r.team1][k] for k in ("order", "plan", "attack")}}
     B = {"name": r.team2, **{k: sides[r.team2][k] for k in ("order", "plan", "attack")}}
     if getattr(H, "words", None) is not None:
-        P.new = {p: x for s in sides.values() for p, x in newmen.records(P, s["order"], s["plan"], *H.style).items()}
+        P.new = {p: x for s in sides.values() for p, x in newmen.records(P, s["order"], [*s["plan"], *s["attack"]], *H.style).items()}
     first = H.bat_first.get(r.match_id)
     bf = None if state == "pre_news" else ("A" if first == r.team1 else "B")
     home = {r.team1: "A", r.team2: "B"}.get(H.home.get(r.match_id)) if P.raw.get("ha") is not None else None

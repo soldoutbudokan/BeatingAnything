@@ -6,11 +6,10 @@ import pickle
 import numpy as np
 import pandas as pd
 
+from models.intl.diagnostics import swing_card
 from models.ipl.config import CLASSES, EXPORT, PROC
-from models.ipl.final_fit import best_hyper
-from models.ipl.fit import build_design, fit_model, indices, load, predict_eta, probs_from_eta
-from models.ipl.sim import Params, bowling_schedule, sim_innings
-from models.ipl.tune import CUTOFF, map_env
+from models.ipl.holdout import fold
+from models.ipl.sim import Params
 
 REPLAY_SEASONS = (2025, 2026)
 REPLAY_SIMS = 400
@@ -118,7 +117,8 @@ def main():
     rep = replay_insample(P)
     from models.ipl import oos
     o = oos.main()
-    diag = {"holdout": {"cutoff": str(CUTOFF.date()), **cal},
+    F = fold()
+    diag = {"holdout": {"cutoff": str(F.cut.date()), **cal},
             "tuning": [{k: r.get(k) for k in ("label", "half_life", "lam", "iters", "ll_all", "ll_ipl", "n_test", "n_ipl")} for r in tuning],
             "tuning_round2": [{k: r.get(k) for k in ("label", "half_life", "lam", "iters", "ll_all", "ll_ipl", "n_test", "n_ipl")} for r in tuning2],
             "tuning_round3": [{k: r.get(k) for k in ("label", "half_life", "lam", "iters", "ll_all", "ll_ipl", "n_test", "n_ipl")} for r in tuning3],
@@ -127,13 +127,17 @@ def main():
             "tuning_round6": [{k: r.get(k) for k in ("label", "half_life", "lam", "iters", "ll_all", "ll_ipl", "n_test", "n_ipl")} for r in tuning6],
             "tuning_round7": [{k: r.get(k) for k in ("label", "half_life", "lam", "iters", "ll_all", "ll_ipl", "n_test", "n_ipl")} for r in tuning7],
             "holdout_final": {"ll_all": cal["all"]["logloss"], "ll_ipl": cal["ipl"]["logloss"],
-                              "note": f"final configuration fitted to convergence on data before {CUTOFF.date()}"},
+                              "note": f"final configuration fitted to convergence on data before {F.cut.date()}"},
             "replay": rep, "oos": o, "match_shock": R.get("match_shock")}
+    if F.sized:             # its choices were made on 2015-18, not in these rounds, and its days swing in more ways than one
+        with open(PROC / "model.pkl", "rb") as fh:
+            m = pickle.load(fh)
+        diag = {k: v for k, v in diag.items() if not k.startswith("tuning") and k != "match_shock"} | {"swings": swing_card(m, m["lam"])}
     from models.ipl import replay as rp
     Rm = rp.run(P, (2022, 2023, 2024, 2025, 2026), n_sims=300, seed=5)
     diag["replay"]["margin"] = {"seasons": [2022, 2023, 2024, 2025, 2026], "sims_per_match": 300, **rp.margin_table(Rm)}
     with open(PROC / "oos.pkl", "rb") as fh:
-        diag["oos"]["margin"] = {"season": 2026, **rp.margin_table(pickle.load(fh)["R"])}
+        diag["oos"]["margin"] = {"season": F.season, **rp.margin_table(pickle.load(fh)["R"])}
     (EXPORT / "diagnostics.json").write_text(json.dumps(diag, separators=(",", ":"), default=float))
     for r in rep["rows"]:
         print(f"{r['metric']:30s} sim {r['sim_mean']:7.2f} ({r['sim_sd']:5.1f})  actual {r['actual_mean']:7.2f} ({r['actual_sd']:5.1f})")

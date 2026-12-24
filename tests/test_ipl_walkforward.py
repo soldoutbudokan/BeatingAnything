@@ -17,6 +17,11 @@ from models.ipl import newmen, process
 from models.ipl import walkforward as wf
 from models.ipl.market import walkforward_score as ws
 
+try:
+    import numba
+except ImportError:   # not in the locked test requirements
+    numba = None
+
 
 def season(rows):
     m = pd.DataFrame(rows, columns=["match_id", "date", "team1", "team2", "winner", "result"])
@@ -291,6 +296,22 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertNotIn("loss", said.getvalue())
 
 
+class HeldOut(unittest.TestCase):
+    @unittest.skipIf(numba is None, "numba not installed")
+    def test_the_diagnostics_hold_out_the_season_of_the_design_in_use(self):
+        from models.ipl import holdout
+        m = season([("1", "2026-03-28", "A", "B", "A", "win"), ("2", "2026-03-29", "A", "B", "B", "win"), ("3", "2025-03-22", "A", "B", "A", "win")])
+        with mock.patch.object(wf, "ipl_matches", lambda: m):
+            with mock.patch.object(holdout, "best_hyper", lambda: (4.0, {}, {})):
+                F = holdout.fold()
+            self.assertEqual((F.sized, F.season, F.cut, F.model.name, F.cov), (False, 2026, holdout.CUTOFF, "model_holdout.pkl", None))
+            with mock.patch.object(holdout, "best_hyper", lambda: (4.0, {"priors": "t20"}, {})):
+                F = holdout.fold()
+        self.assertEqual((F.sized, F.season, F.cut), (True, 2026, pd.Timestamp("2026-03-28")))
+        self.assertEqual([p.name for p in (F.model, F.cov, F.params)], ["model_wf_t20_2026.pkl", "covariates_wf_t20_2026.parquet", "sim_params_roll_t20_2026.json"])
+        self.assertEqual(wf.model_path(2026).name, "model_wf_2026.pkl")                 # and the names are the older design's again
+
+
 class UsualOvers(unittest.TestCase):
     def work(self, *rows):
         d, ipl, ov = zip(*rows)
@@ -338,8 +359,9 @@ class TwelfthMan(unittest.TestCase):
         cov = pd.DataFrame({"overs_per_match": 0.0, "bat_pos_med": 8.0}, index=[f"p{i}" for i in range(20)])
         work = {p: (np.array([a[1] for a in apps if a[4] == p], "datetime64[D]"), np.ones(sum(a[4] == p for a in apps), bool),
                     np.array([[1.0, 2.0, 1.0] if 6 <= int(p[1:]) < 12 else [0.0] * 3 for a in apps if a[4] == p])) for p in {a[4] for a in apps}}
+        f = pd.DataFrame([(a[0], a[1], "IPL", a[4], int(a[4][1:]) + 1, a[3]) for a in apps], columns=["match_id", "date", "comp", "batter", "bat_pos", "bat_team"])
         return types.SimpleNamespace(
-            apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov, work=work,
+            apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov, work=work, places=process.places(f),
             pos=pd.DataFrame([(a[0], a[4], int(a[4][1:]) + 1) for a in apps], columns=["match_id", "batter", "bat_pos"]),
             overseas=lambda pid: pid in {"p0", "p1", "p2", "p3", "p11"})
 
@@ -370,6 +392,9 @@ class TwelfthMan(unittest.TestCase):
         cut = lambda w: tuple(x[w[0] < np.datetime64("2024-04-02")] for x in w)
         early = types.SimpleNamespace(**{**vars(H), "apps": H.apps[H.apps["date"] < day], "pos": H.pos[H.pos["match_id"] < 2], "work": {p: cut(w) for p, w in H.work.items()}})
         self.assertEqual(process.project(early, "A", day, 2024), want)
+        # the newer design's rules too: a man's place, and which men, are read off the matches before
+        words = dict(words={"p13": "Bowler"})
+        new = process.project(types.SimpleNamespace(**vars(H), **words), "A", day, 2024)
         # that match is turned upside down: other players, the order reversed, others bowling
         apps = H.apps.copy()
         apps.loc[apps["match_id"] == 2, "id"] = [f"q{i}" for i in range(int((apps["match_id"] == 2).sum()))]
@@ -378,7 +403,31 @@ class TwelfthMan(unittest.TestCase):
         # one man is said to have bowled nearly all of it
         last = {p: np.where((w[0] == np.datetime64("2024-04-02"))[:, None], [30.0, 0.0, 0.0] if p == "p9" else [0.0, 0.0, 0.1], w[2]) for p, w in H.work.items()}
         work = {p: (w[0], w[1], last[p]) for p, w in H.work.items()}
-        self.assertEqual(process.project(types.SimpleNamespace(**{**vars(H), "apps": apps, "pos": pos, "work": work}), "A", day, 2024), want)
+        turned = {p: (w[0], w[1], np.where(w[0] == np.datetime64("2024-04-02"), 20.0 - w[2], w[2]), w[3]) for p, w in H.places.items()}
+        later = {**vars(H), "apps": apps, "pos": pos, "work": work, "places": turned}
+        self.assertEqual(process.project(types.SimpleNamespace(**later), "A", day, 2024), want)
+        self.assertEqual(process.project(types.SimpleNamespace(**later, **words), "A", day, 2024), new)
+
+    def test_the_newer_design_names_the_last_side(self):
+        # p0 and p1 played every match but the last; four new men played that one with the other ten
+        H = self.history(2022)
+        H.apps.loc[H.apps["match_id"] == 2, "id"] = [f"p{i}" for i in range(2, 12)] + ["n1", "n2", "n3", "n4"]
+        H.overseas = lambda pid: False
+        side = lambda **k: set(process.project(types.SimpleNamespace(**vars(H), **k), "A", pd.Timestamp("2022-04-06"), 2022)["xii"])
+        self.assertTrue({"p0", "p1"} & side())                                               # the older rule: how often lately
+        self.assertFalse({"p0", "p1"} & side(words={}))
+
+    def test_a_place_is_where_he_has_batted_lately_and_for_this_side(self):
+        f = pd.DataFrame([(k, pd.Timestamp(d), c, "x", p, t) for k, (d, c, p, t) in enumerate([
+            ("2010-01-01", "T20I", 1, "Elsewhere"), ("2023-04-01", "IPL", 8, "B"), ("2023-04-05", "IPL", 6, "A"), ("2024-03-25", "IPL", 5, "A"), ("2024-04-02", "IPL", 3, "A")])],
+            columns=["match_id", "date", "comp", "batter", "bat_pos", "bat_team"])
+        at = lambda day, year=2024, team="A", w=process.places(f): process.usual_place(w, "x", team, pd.Timestamp(day), year)
+        self.assertIsNone(at("2009-06-01"))
+        self.assertEqual(at("2015-06-01", 2015), 1.0)                                          # nothing in two years: his career
+        lately, before = at("2024-04-06"), at("2024-04-02")
+        self.assertTrue(3.0 < lately < 5.0 < before < 7.0)                                     # the match of the day itself is not read
+        self.assertLess(at("2024-03-20", team="A"), at("2024-03-20", team="B"))
+        self.assertIsNone(process.usual_place({}, "x", "A", pd.Timestamp("2024-04-06"), 2024))
 
     def test_each_state_is_given_only_what_was_known(self):
         day = pd.Timestamp("2024-04-06")

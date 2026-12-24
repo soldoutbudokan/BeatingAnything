@@ -100,6 +100,40 @@ class Attack(unittest.TestCase):
         np.testing.assert_array_equal(one["A"]["score"], two["A"]["score"])
         np.testing.assert_array_equal(one["winA"], two["winA"])
 
+    def test_who_bowled_when_is_counted(self):
+        for men in self.men[:2]:
+            res, v = innings(self.P, men, self.teams[-1]["order"], 400)
+            when = np.zeros((20, len(men)))
+            np.add.at(when, (v[:, 1].astype(int), v[:, 2].astype(int)), 1 / 400)
+            np.testing.assert_allclose(res["bowl_when"], when, atol=1e-9)
+            self.assertAlmostEqual(float(res["bowl_when"][0].sum()), 1.0)
+
+    @unittest.skipIf(shared is None, "numba not installed")
+    def test_the_export_says_who_bowls_when(self):
+        from models.ipl.export import bowling, history
+        men = [{"id": "a", "usual": [2.0, 1.0, 1.0]}, {"id": "b", "usual": [0.5, 2.0, 0.0]}]
+        a, b = np.zeros((20, 2)), np.zeros((20, 2))
+        a[0, 0], b[0, 1] = 1.0, 1.0
+        out = bowling({"name": "X", "attack": men}, [{"when": {"X": a, "Y": b}}, {"when": {"X": b}}, {"when": {"Z": b}}])
+        self.assertEqual([x["id"] for x in out], ["a", "b"])
+        self.assertEqual([x["when"][0] for x in out], [0.5, 0.5])
+        self.assertEqual([x["usual"] for x in out], [x["usual"] for x in men])
+        self.assertIsNone(bowling({"name": "X", "attack": None}, []))
+        self.assertIsNone(history(sim.Params({k: v for k, v in self.raw.items() if k != "captain"}), None))   # the older design names its sides by the season
+
+    @unittest.skipIf(not HAS_NODE, "node not installed")
+    def test_the_page_lets_the_captain_choose(self):
+        A, B = ({k: t[k] for k in ("name", "order", "plan")} for t in self.teams[:2])
+        script = ("(async()=>{globalThis.self=globalThis;self.IPLSim=S;const m=await import(d.run),opts={venue:null},P=S.prepare(d.raw),of=(A,B)=>S.simMatchRaw(P,A,B,{venue:null,n:300,seed:7*7919+1}),"
+                  "go=(A,B)=>m.run({sp:d.raw,A,B,opts,sims:300},{shard:0,shards:1,seed:7,progress(){}}).main,one=x=>JSON.stringify(x),list=t=>({...t,schedule:S.bowlingSchedule(t.plan)});"
+                  "console.log(one([one(go({...d.A,captain:true},{...d.B,captain:true}))===one(of(d.A,d.B)),one(go(d.A,d.B))===one(of(list(d.A),list(d.B))),one(of(d.A,d.B))===one(of(list(d.A),list(d.B)))]))})()")
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as t:
+            json.dump({"raw": self.raw, "A": A, "B": B, "run": JS.replace("sim.js", "sim-run.js")}, t)
+            t.flush()
+            js = f"const S=require({json.dumps(JS)}),d=JSON.parse(require('fs').readFileSync(process.argv[1]));{script}"
+            got = json.loads(subprocess.run(["node", "-e", js, t.name], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(got, [True, True, False])
+
     def test_a_term_nobody_knows_is_refused(self):
         with self.assertRaisesRegex(ValueError, "wind"):
             captain.Attack(sim.Params({**self.raw, "captain": {"share0": 1.0, "wind": 1.0}}), self.men[0])

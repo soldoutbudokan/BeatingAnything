@@ -1,6 +1,6 @@
-"""Out-of-sample checks with the pre-June-2025 holdout model:
+"""Out-of-sample checks with the held-out fit (models/ipl/holdout.py):
 (a) shrinkage calibration by sample size (do small-sample, extreme ratings regress more than the model says?),
-(b) player- and match-level calibration of the simulator on IPL 2026 with real XIs."""
+(b) player- and match-level calibration of the simulator on the last IPL season with real XIs."""
 # %% imports
 import json
 import pickle
@@ -8,40 +8,40 @@ import pickle
 import numpy as np
 import pandas as pd
 
-from models.ipl.config import PROC
-from models.ipl.ratings import (Model, RefSample, extras_dists, folded_players, last_played, load_people,
-                                outs_per_row, runs_per_row, softmax, write_sim_params)
+from models.ipl.config import EXPORT, PROC
+from models.ipl.holdout import fold
+from models.ipl.ratings import Model, RefSample, folded_players, last_played, outs_per_row, runs_per_row, softmax, write_sim_params
 from models.ipl.replay import aggregate_rows, match_calibration, phase_table, player_calibration, run
 from models.ipl.sim import Params
-from models.ipl.tune import CUTOFF
+from models.ipl.tune import map_env
 
 BUCKETS = [0, 100, 300, 500, 1500, 10**9]
 BLABELS = ["<100", "100-299", "300-499", "500-1499", "1500+"]
 
 
-def holdout_model():
-    Mh = Model(PROC / "model_holdout.pkl")
+def holdout_model(F):
+    Mh = Model(F.model)
     f = pd.read_parquet(PROC / "frame.parquet")
     f = f[~f["reduced"]].reset_index(drop=True)
-    cov = pd.read_parquet(PROC / "covariates.parquet")
     styles = pd.read_parquet(PROC / "styles.parquet")
-    train = f[f["date"] < CUTOFF]
-    # experience bucket as of the cut-off (the career totals in covariates.parquet include the test period)
-    from models.ipl.prep import EXP_EDGES
-    cov = cov.copy()
-    nb = train[train["cls"].astype(str) != "wide"].groupby("batter").size().reindex(cov.index).fillna(0)
-    nw = train[train["legal"]].groupby("bowler").size().reindex(cov.index).fillna(0)
-    cov["exp_bat"] = np.searchsorted(EXP_EDGES, nb.to_numpy(), side="right") - 1
-    cov["exp_bowl"] = np.searchsorted(EXP_EDGES, nw.to_numpy(), side="right") - 1
-    BAT, BOWL, pb, pw = folded_players(Mh, cov, styles, last_top=last_played(train), ref_date=CUTOFF,
-                                       proj_date="2026-04-15")
+    train = f[f["date"] < F.cut]
+    if F.sized:
+        cov = pd.read_parquet(F.cov)
+    else:
+        # experience bucket as of the cut-off (the career totals in covariates.parquet include the test period)
+        from models.ipl.prep import EXP_EDGES
+        cov = pd.read_parquet(PROC / "covariates.parquet")
+        nb = train[train["cls"].astype(str) != "wide"].groupby("batter").size().reindex(cov.index).fillna(0)
+        nw = train[train["legal"]].groupby("bowler").size().reindex(cov.index).fillna(0)
+        cov["exp_bat"] = np.searchsorted(EXP_EDGES, nb.to_numpy(), side="right") - 1
+        cov["exp_bowl"] = np.searchsorted(EXP_EDGES, nw.to_numpy(), side="right") - 1
+    BAT, BOWL, pb, pw = folded_players(Mh, cov, styles, last_top=last_played(train), ref_date=F.cut,
+                                       proj_date=f"{F.season}-04-15")
     return Mh, f, cov, styles, train, BAT, BOWL, pb, pw
 
 
 def shrinkage_calibration(Mh, f, cov, train, BAT, BOWL, exs):
-    test = f[f["date"] >= CUTOFF].reset_index(drop=True)
-    from models.ipl.tune import map_env
-    test = map_env(train, test)
+    test = map_env(train, f[f["date"] > train["date"].max()].reset_index(drop=True))
     R = RefSample(Mh, test, cov, BAT, BOWL)
     ipl = (test["comp"].astype(str) == "IPL").to_numpy()
     avgB = np.stack([R.bterm_actual[ipl & (R.ph == p)].mean(0) for p in range(3)])
@@ -123,32 +123,34 @@ def bat_first_rate(train, since="2023-01-01"):
 
 
 def main(n_sims=400):
-    Mh, f, cov, styles, train, BAT, BOWL, pb, pw = holdout_model()
+    F = fold()
+    Mh, f, cov, styles, train, BAT, BOWL, pb, pw = holdout_model(F)
     with open(PROC / "ratings.pkl", "rb") as fh:
         RT = pickle.load(fh)
     exs, ex = RT["exs"], RT["ex"]
     shrink = shrinkage_calibration(Mh, f, cov, train, BAT, BOWL, exs)
-    # holdout sim params: every player the holdout model knows (unseen players fall back to priors)
-    ipl26 = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == 2026)]
-    pool = sorted(set(ipl26["batter"]) | set(ipl26["bowler"]) | set(ipl26["non_striker"]) | set(RT["pool"]))
-    pool = [p for p in pool if p in Mh.bat_pos or p in Mh.bowl_pos]
-    sp_path = PROC / "sim_params_holdout.json"
-    final_params = json.loads((PROC.parent.parent.parent / "docs/models/ipl/data/sim_params.json").read_text())
-    write_sim_params(Mh, BAT, BOWL, pb, pw, ex, pool, list(Mh.venue_pos), styles, RT["names"], path=sp_path,
-                     env_alias={"IPL|2026": "IPL|2025"}, default_env="IPL|2025",
-                     match_shock=final_params.get("match_shock"))
-    P = Params.load(sp_path)
-    R = run(P, (2026,), n_sims=n_sims, seed=11)
-    R["base_rate_bat1"] = bat_first_rate(f[f["date"] < CUTOFF])
-    res = {"model_cutoff": str(CUTOFF.date()), "season": 2026, "sims_per_match": n_sims,
-           "env_note": "IPL 2026 uses the IPL 2025 season environment (the latest the holdout model saw)",
+    this, last = f"IPL|{F.season}", f"IPL|{F.season - 1}"
+    if not F.sized:
+        # holdout sim params: every player the holdout model knows (unseen players fall back to priors)
+        now = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == F.season)]
+        pool = sorted(set(now["batter"]) | set(now["bowler"]) | set(now["non_striker"]) | set(RT["pool"]))
+        pool = [p for p in pool if p in Mh.bat_pos or p in Mh.bowl_pos]
+        final_params = json.loads((EXPORT / "sim_params.json").read_text())
+        write_sim_params(Mh, BAT, BOWL, pb, pw, ex, pool, list(Mh.venue_pos), styles, RT["names"], path=F.params,
+                         env_alias={this: last}, default_env=last, match_shock=final_params.get("match_shock"))
+    P = Params.load(F.params)
+    R = run(P, (F.season,), n_sims=n_sims, seed=11)
+    R["base_rate_bat1"] = bat_first_rate(train)
+    res = {"model_cutoff": str(F.cut.date()), "season": F.season, "sims_per_match": n_sims,
+           "env_note": f"IPL {F.season} is played at the level of IPL {F.season - 1}, the last the held-out fit saw" if F.sized
+                       else f"IPL {F.season} uses the IPL {F.season - 1} season environment (the latest the holdout model saw)",
            "shrinkage_calibration": shrink, "players": player_calibration(R), "phase": phase_table(R),
            "match": match_calibration(R, venue_baseline(train)), "rows": aggregate_rows(R)}
     with open(PROC / "oos.pkl", "wb") as fh:
         pickle.dump(dict(res=res, R=R), fh)
     (PROC / "oos.json").write_text(json.dumps(res, default=float))
     m = res["match"]
-    print(f"OOS 2026: matches={m['n_matches']} wp_ll={m['wp_logloss']:.4f} brier={m['wp_brier']:.4f} "
+    print(f"OOS {F.season}: matches={m['n_matches']} wp_ll={m['wp_logloss']:.4f} brier={m['wp_brier']:.4f} "
           f"t1 rmse model={m['t1_rmse_model']:.1f} venue={m.get('t1_rmse_venue_mean', float('nan')):.1f} "
           f"cover={m['t1_quantile_coverage']}")
     for k in ("runs", "balls", "fours", "sixes"):

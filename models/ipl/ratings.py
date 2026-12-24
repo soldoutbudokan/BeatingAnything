@@ -8,7 +8,7 @@ import pandas as pd
 
 from models.intl.config import ROLES_BAT as SEVEN
 from models.intl.fit import SINCE_EDGES, SINCE_END, SPELL_GAP, forecast_part, men_change
-from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, PEOPLE, PROC, PROJ_DATE, REF, TIERS, twelve
+from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, NEXT, PEOPLE, PROC, PROJ_DATE, REF, TIERS, twelve
 from models.ipl.captain import weights
 from models.ipl.crease import pair_group, pair_rows
 from models.ipl.fit import TYPES6, build_design, predict_eta, probs_from_eta
@@ -607,7 +607,7 @@ def main():
     write_sim_params(M, BAT, BOWL, pri_b, pri_w, {**ex, **lost_and_strike(f)} if M.sized else ex, pool, venues, styles, names,
                      match_shock={"sd": round(shock["sd"], 4), "innings_sd": round(shock["innings_sd"], 4),
                                   "dir": shock["dir"]},
-                     conditions=build_conditions(M, venues, shock), pair_terms=pair_terms,
+                     conditions=build_conditions(M, venues, shock), pair_terms=pair_terms, default_env=NEXT if M.sized else M.seen(NEXT),
                      captain=weights(f["date"].max() + pd.Timedelta(days=1)) if M.sized else None)
     print(f"ratings: pool={len(pool)} batters={len(bat_df)} bowlers={len(bowl_df)} venues={len(venues)}")
 
@@ -658,7 +658,7 @@ def league_strength(M, f, cov, BAT, BOWL, R, P_act, exs, wv):
     w = np.ones(len(R.ph))
     ipl_b = bat_stats(P_act, w, exs, wv)
     ipl_w = bowl_stats(P_act, w, exs, wv)
-    env_ipl = M.season("IPL|2026")[0]
+    env_ipl = M.season(M.seen(NEXT))[0]
     rows = []
     for c in sorted(set(comps)):
         m = comps == c

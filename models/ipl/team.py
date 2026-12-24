@@ -107,7 +107,10 @@ def integer_plan(q):
 # %% build
 
 
-def build(season=None):
+def build(season=None, H=None):
+    """({side: its squad, twelve, order and bowling}, nationality, SMAT players) of the season, the latest by default. H: what models/ipl/process.py
+    goes by (History); with it the twelve, their order and their usual overs are its projection for the day after the season's last match, as in
+    the walk-forward."""
     m = pd.read_parquet(PROC / "matches.parquet")
     f = pd.read_parquet(PROC / "frame.parquet",
                         columns=["match_id", "comp", "season", "date", "innings", "over", "phase", "batter",
@@ -180,13 +183,18 @@ def build(season=None):
         q = {p: [float(bowlers.loc[p, "ov_pp"]), float(bowlers.loc[p, "ov_mid"]), float(bowlers.loc[p, "ov_death"])]
              for p in bowlers.index[:7]}
         plan = integer_plan(q)
-        plan = [{"id": p, "pp": a[0], "mid": a[1], "death": a[2]} for p, a in plan.items() if sum(a) > 0]
+        plan, attack = [{"id": p, "pp": a[0], "mid": a[1], "death": a[2]} for p, a in plan.items() if sum(a) > 0], None
+        if H is not None:
+            from models.ipl.process import project
+            s = project(H, team, cur["date"].max() + pd.Timedelta(days=1), season)
+            chosen, order, plan, attack = (s[k] for k in ("xii", "order", "plan", "attack"))
+            drop = next((p for p in chosen if p not in order), None)
         # home venue: most frequent venue in this and the previous season (this season counted double)
         hv = ipl_m[((ipl_m["team1"] == team) | (ipl_m["team2"] == team)) & (ipl_m["year"] >= season - 1)]
         vc = (hv["venue"].where(hv["year"] == season).value_counts() * 2).add(hv["venue"].value_counts(), fill_value=0)
         teams[team] = dict(name=team, short=SHORT.get(team, team[:3].upper()), season=season,
                            matches=nmt, home_venue=vc.idxmax(), venues_used=vc.sort_values(ascending=False).head(3).index.tolist(),
-                           squad=sq, xii=chosen, order=order, impact=drop, plan=plan)
+                           squad=sq, xii=chosen, order=order, impact=drop, plan=plan, attack=attack)
     return teams, nat, smat
 
 

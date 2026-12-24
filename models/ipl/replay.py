@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from models.ipl.config import PROC
-from models.ipl.sim import sim_match
+from models.ipl.sim import bowling_schedule, sim_match
 
 QS = (10, 25, 50, 75, 90)
 
@@ -65,7 +65,7 @@ def run(P, seasons, n_sims=400, seed=7, env_fmt="IPL|{}"):
         ek, venue = env_fmt.format(season), str(g["venue"].iloc[0])
         specs = _specs(g, json.loads(m.loc[mid, "players"]), cov)
         # specs[inn]["plan"] = the bowlers who actually bowled in innings inn, so the other side's
-        one, two = ({"order": specs[i]["order"], "plan": specs[j]["plan"]} for i, j in ((1, 2), (2, 1)))
+        one, two = ({"order": specs[i]["order"], "schedule": bowling_schedule(specs[j]["plan"])} for i, j in ((1, 2), (2, 1)))
         first = g[g["innings"] == 1].iloc[0]
         home = ("A" if first["bat_home"] else "B" if first["bowl_home"] else None) if P.raw.get("ha") is not None else None
         res = sim_match(P, one, two, venue, n=n_sims, seed=1000 * seed + at, bat_first="A", env_key=ek if ek in P.env else None, home=home)

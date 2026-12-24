@@ -25,6 +25,7 @@ reports/cricket-ipl-walkforward-2015-2022-declaration-2026-12-21.md. Scoring aga
 models/ipl/market/walkforward_score.py.
 """
 # %% imports
+import contextlib
 import json
 import os
 import pickle
@@ -49,6 +50,17 @@ ELO_START, ELO_BASE = 2008, 1500.0
 ELO_GRID = dict(K=(8, 12, 16, 20, 24, 32), carry=(0.5, 0.7, 0.85, 1.0))
 ELO_TUNE_FROM = 2012        # Elo settings are picked on seasons from here to the one before the first scored season
 DESIGN = ""                 # "_t20": the design with sized priors
+
+
+@contextlib.contextmanager
+def design(name):
+    """The files and settings of the design `name` ("" or "_t20") for as long as the block lasts."""
+    global DESIGN
+    was, DESIGN = DESIGN, name
+    try:
+        yield
+    finally:
+        DESIGN = was
 
 
 def model_path(year):
@@ -160,14 +172,13 @@ def balls(year):
     which has seen the season: DataFrame(match_id, balls, published, sized)."""
     from models.ipl.fit import load
     from models.ipl.holdout import forecast
-    global DESIGN
     f = load()[0]
     f = f[(f["comp"].astype(str) == "IPL") & (f["date"].dt.year == year)].reset_index(drop=True)
-    y, was, out = f["y"].to_numpy(), DESIGN, {}
-    for name, DESIGN in (("published", ""), ("sized", "_t20")):
-        P = forecast(model_path(year), f, pd.read_parquet(cov_path(year)))
+    y, out = f["y"].to_numpy(), {}
+    for name, files in (("published", ""), ("sized", "_t20")):
+        with design(files):
+            P = forecast(model_path(year), f, pd.read_parquet(cov_path(year)))
         out[name] = -np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1))
-    DESIGN = was
     return pd.DataFrame({"match_id": f["match_id"].astype(str), "balls": 1, **out}).groupby("match_id", sort=False).sum().reset_index()
 
 

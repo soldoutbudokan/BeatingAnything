@@ -49,7 +49,7 @@ def main():
             tune.run(mod.GRID)
         # --retune only refreshes the evidence; the adopted configuration is models/ipl/static/hyper.json
     step("final fit", [PROC / "model.pkl"], final_fit.main, force, [PROC / "frame.parquet", final_fit.HYPER])
-    step("holdout model", [PROC / "model_holdout.pkl", PROC / "holdout_pred.parquet"], holdout.main, force,
+    step("holdout model", [holdout.fold().model, PROC / "holdout_pred.parquet"], holdout.main, force,
          [PROC / "frame.parquet"])
     step("win probability", [PROC / "wpa.pkl"], wp.main, force, [PROC / "frame.parquet"])
     step("ratings + sim params", [PROC / "ratings.pkl", EXPORT / "sim_params.json"], ratings.main, force, [PROC / "model.pkl"])

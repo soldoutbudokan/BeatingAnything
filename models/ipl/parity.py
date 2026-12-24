@@ -59,9 +59,24 @@ def fit_gap(M, BAT, BOWL, cov, styles, raw, sides, venue, season, n=40, seed=0):
     return pd.concat(out, ignore_index=True)
 
 
+def published_gap(raw, teams):
+    """The widest gap in fit_gap between the published parameters and the published fit, for the first two sides of men the fit has met; None for
+    a fit without sized priors, whose simulator has corrections of its own."""
+    from models.ipl.ratings import Model, folded_players, last_played
+    M = Model(given=True)
+    if not M.sized:
+        return None
+    cov, styles = pd.read_parquet(PROC / "covariates.parquet"), pd.read_parquet(PROC / "styles.parquet")
+    f = pd.read_parquet(PROC / "frame.parquet", columns=["batter", "bowler", "date"])
+    BAT, BOWL, *_ = folded_players(M, cov, styles, last_top=last_played(f))
+    known = [t for t in teams.values() if all(p in M.bat_pos for p in t["order"]) and all(b["id"] in M.bowl_pos for b in t["plan"])][:2]
+    return float(fit_gap(M, BAT, BOWL, cov, styles, raw, known, known[0]["home_venue"], raw["default_env"])["gap"].max())
+
+
 def main():
     P = Params.load()
     teams = {t["name"]: t for t in json.loads((EXPORT / "teams.json").read_text())["teams"]}
+    gap = published_gap(P.raw, teams)
     names = sorted(teams)
     pairs = [(names[0], names[1]), (names[2], names[3]), (names[4], names[5]), (names[6], names[7]), (names[8], names[9]),
              (names[1], names[6])]
@@ -70,13 +85,12 @@ def main():
     t_py = []
     py = []
     for k, (a, b) in enumerate(pairs):
-        A = {"name": a, "order": teams[a]["order"], "plan": teams[a]["plan"]}
-        B = {"name": b, "order": teams[b]["order"], "plan": teams[b]["plan"]}
+        A, B = ({x: teams[t][x] for x in ("name", "order", "plan", "attack") if teams[t].get(x)} for t in (a, b))
         v = teams[a]["home_venue"]
         t = time.time()
-        s = summarize(sim_match(P, A, B, v, n=N, seed=k + 1, conditions=conds[k]), A, B)
+        s = summarize(sim_match(P, A, B, v, n=N, seed=k + 1, conditions=conds[k], home="A"), A, B)
         t_py.append((time.time() - t) * 10000 / N)
-        cases.append({"A": A, "B": B, "venue": v, "n": N, "conditions": conds[k]})
+        cases.append({"A": A, "B": B, "venue": v, "home": "A", "n": N, "conditions": conds[k]})
         py.append(s)
     ref = PROC / "parity_py.json"
     ref.write_text(json.dumps({"cases": cases}))
@@ -103,7 +117,7 @@ def main():
             for pid in c[side]["order"][:4]:
                 a, b = s_py[side]["players"][pid]["runs_mean"], s_js[side]["players"][pid]["runs_mean"]
                 cmp(f"{side} {pid} runs_mean", a, b, max(a, 5.0))
-            for pl in c[side]["plan"][:3]:
+            for pl in (c[side].get("attack") or c[side]["plan"])[:3]:
                 pid = pl["id"]
                 a, b = s_py[side]["players"][pid]["wkts_mean"], s_js[side]["players"][pid]["wkts_mean"]
                 cmp(f"{side} {pid} wkts_mean", a, b, 0.9)
@@ -111,10 +125,11 @@ def main():
     res = {"n_sims_each": N, "cases": len(cases), "comparisons": len(rows), "max_abs_z": float(np.abs(zs).max()),
            "share_abs_z_gt_2": float(np.mean(np.abs(zs) > 2)), "mean_abs_z": float(np.mean(np.abs(zs))),
            "py_sec_per_10k": float(np.mean(t_py)), "js_sec_per_10k_node": float(np.median(js["timings"])),
-           "rows": rows, "pass": bool(np.abs(zs).max() < 4.5 and np.mean(np.abs(zs) > 2) < 0.12)}
+           "rows": rows, "fit_gap": gap, "pass": bool(np.abs(zs).max() < 4.5 and np.mean(np.abs(zs) > 2) < 0.12 and (gap is None or gap < CLOSE))}
     (PROC / "parity.json").write_text(json.dumps(res, indent=1))
     print(f"parity: {len(rows)} comparisons, max|z|={res['max_abs_z']:.2f}, share|z|>2={res['share_abs_z_gt_2']:.3f}, "
-          f"py {res['py_sec_per_10k']:.2f}s/10k, js {res['js_sec_per_10k_node']:.2f}s/10k, pass={res['pass']}")
+          f"py {res['py_sec_per_10k']:.2f}s/10k, js {res['js_sec_per_10k_node']:.2f}s/10k, "
+          + (f"widest gap to the fit {gap:.4f}, " if gap is not None else "") + f"pass={res['pass']}")
     return res
 
 

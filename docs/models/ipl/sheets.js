@@ -106,7 +106,7 @@ function bowlCols() {
     { key: 'inf', label: 'Inferred', group: 'Profile', type: 'cat', get: r => r.style_inferred ? 'inferred' : '', width: 64, desc: 'Pace/spin label came from a classifier, not the styles file.' },
     { key: 'rb', label: 'Workload', group: 'Profile', type: 'cat', get: r => ({ part: 'Part-time', reg: 'Regular', front: 'Frontline' })[(r.role_bowl || '').split('_')[1]] || '', width: 74, desc: 'Prior group by career overs per match: part-time (<1.5), regular (1.5–2.75), frontline (>2.75).' },
     { key: 'os', label: 'OS', group: 'Profile', type: 'cat', get: r => r.overseas ? 'OS' : '', width: 42, desc: 'Overseas player.' },
-    { key: 'inplan', label: 'In plan', group: 'Profile', type: 'cat', get: r => r.bowl && r.bowl.in_plan === true ? 'Yes' : r.bowl && r.bowl.in_plan === false && r._team ? 'No' : '', width: 60, desc: 'Has overs in his team\'s default 20-over bowling plan. "No" = squad player who bowls a little in his role (under 1 projected over) but is not in the integer plan the simulator bowls.' },
+    { key: 'inplan', label: 'In plan', group: 'Profile', type: 'cat', get: r => r.bowl && r.bowl.in_plan === true ? 'Yes' : r.bowl && r.bowl.in_plan === false && r._team ? 'No' : '', width: 60, desc: D.captain ? 'One of the men his side\'s captain turns to in the simulator. "No" = squad player who bowls, but not in the default side.' : 'Has overs in his team\'s default 20-over bowling plan. "No" = squad player who bowls a little in his role (under 1 projected over) but is not in the integer plan the simulator bowls.' },
     { key: 'iplb', label: 'IPL balls', group: 'Sample', get: get('bowl.obs_ipl_2024.balls'), fmt: 'int', desc: 'Legal balls bowled in the IPL since 2024.' },
     { key: 'allb', label: 'All balls', group: 'Sample', get: get('bowl.obs_2024.balls'), fmt: 'int', desc: 'Legal balls bowled in all T20 since 2024.' },
     ...mixCols,
@@ -205,7 +205,7 @@ function simOutHash(t, opp, pid) {
   if (!best) return o;
   if (pid === ip) o.ai = best; else { order[order.indexOf(pid)] = best; o.ao = order.join(','); }
   plan = plan.map(x => x.id === pid ? Object.assign(x, { id: best }) : x);
-  if (plan.some(x => x.id === best)) o.ap = planStr(plan);
+  if (plan.some(x => x.id === best)) o[planKey('a')] = planStr(plan);
   return o;
 }
 function bestReplacement(t, pid) {
@@ -224,7 +224,7 @@ function simInHash(p) {
   const outs = (bowler ? plan.map(x => x.id) : order.slice(0, 7)).filter(id => id !== t.impact_player).sort((x, y) => val(x) - val(y));
   const out = outs[0]; const o = { a: t.short, b: opp.short };
   order[order.indexOf(out)] = p.id; o.ao = order.join(',');
-  if (plan.some(x => x.id === out)) o.ap = planStr(plan.map(x => x.id === out ? Object.assign(x, { id: p.id }) : x));
+  if (plan.some(x => x.id === out)) o[planKey('a')] = planStr(plan.map(x => x.id === out ? Object.assign(x, { id: p.id }) : x));
   return o;
 }
 function actualVsProj(el, p, bowls) {
@@ -330,7 +330,7 @@ async function bowlSection(el, p) {
   });
   const t = p._team, pl = t && (t.plan || []).find(x => x.id === p.id);
   if (Array.isArray(w.phase_mix)) {
-    S.bar(el.appendChild(h('div')), { title: 'Where he bowls', subtitle: 'Share of his recency-weighted balls by phase' + (pl ? `; ${t.short}'s default plan gives him ${pl.pp}/${pl.mid}/${pl.death} overs (PP/Mid/Death).` : '.'), data: I.PH.map((k, i) => ({ label: I.PH_LABEL[k], value: w.phase_mix[i], desc: I.PH_OVERS[k] })), fmt: 'pct:0', diverging: false, domain: [0, 1], barHeight: 12, rowGap: 6 });
+    S.bar(el.appendChild(h('div')), { title: 'Where he bowls', subtitle: 'Share of his recency-weighted balls by phase' + (pl ? `; ${D.captain ? `he usually bowls` : `${t.short}'s default plan gives him`} ${I.PH.map(k => I.overs(pl[k])).join('/')} overs${D.captain ? ' a match' : ''} (PP/Mid/Death).` : '.'), data: I.PH.map((k, i) => ({ label: I.PH_LABEL[k], value: w.phase_mix[i], desc: I.PH_OVERS[k] })), fmt: 'pct:0', diverging: false, domain: [0, 1], barHeight: 12, rowGap: 6 });
   }
   await I.loadMatchups().catch(() => null); const pr = I.proj(p.id);
   if (pr && isNum(pr.overs_mean)) {
@@ -356,11 +356,11 @@ async function overview(panel) {
   const intro = I.card(panel, null, null, 'ip-intro');
   intro.append(h('div', { class: 'sh-md', html: S.md(
     '**What this is.** Every batter and bowler gets "true" rates (strike rate, average, economy, wicket rate, boundary and dot rates, by phase and against pace/spin or left/right-handers) from one ball-by-ball model fitted jointly on every men\'s 20-over T20 match on cricsheet, with leagues, venues and seasons netted out. ' +
-    'A ball-by-ball simulator then plays each match thousands of times from the two XIs, batting orders and bowling plans, so the winner, totals, powerplay, sixes and every player line come from the same simulated matches. ' +
+    'A ball-by-ball simulator then plays each match thousands of times from the two XIs, batting orders and bowlers, so the winner, totals, powerplay, sixes and every player line come from the same simulated matches. ' +
     'Nothing here was fitted to or tested against betting prices: fair odds are the model\'s no-vig prices, not a claim of an edge.\n\n' +
     '**How to read it.** Strike rate is runs per 100 balls, economy runs per over, overs are written O.B. Phases: Powerplay (overs 1–6), Middle (7–15), Death (16–20). Rates are shown "in IPL 2024–26 conditions". ' +
     'In grids, blue means better and red worse, so for bowlers a lower economy shades blue. Value is runs per match above a replacement-level player. Hover any header or chart for definitions; odds switch between American and decimal in the header. ' +
-    'Click a player for his card, a matchup cell for the match, and use **Simulator** to change XIs, batting orders and bowling plans.') }));
+    'Click a player for his card, a matchup cell for the match, and use **Simulator** to change XIs, batting orders and who bowls.') }));
   const cols = h('div', { class: 'sh-cols' }); panel.append(cols);
   const c1 = I.card(cols, 'Team strength', 'Bottom-up from each default XI (+ Impact Player). Win% = mean P(win) against the other nine at a neutral ground; runs for/against are mean simulated totals over the 18 home/away matchups. Value = sum of the XI\'s batting and bowling value above replacement, runs per match. Click a team.');
   const tb = h('div'); c1.append(tb);
@@ -389,7 +389,7 @@ async function overview(panel) {
     const dg = await S.load.optional('data/diagnostics.json').catch(() => null), ms = dg && dg.match_shock;
     const ishock = ms && isNum(ms.innings_sd) ? 'SD ' + F.num(ms.innings_sd, 3) + ' (logit, drawn separately for each innings)' : '–';
     const sp = meta.sim || {}, par = sp.parity || {};
-    c5.append(S.kv([['Data cut-off', meta.data_cutoff], ['Last IPL match', meta.ipl_last_match], ['Built', String(meta.build_utc || '').replace('T', ' ').replace('Z', ' UTC')], ['Matches / deliveries', `${F.int(meta.counts && meta.counts.matches)} / ${F.int(meta.counts && meta.counts.deliveries)}`], ['Deliveries in the fit', F.int(meta.counts && meta.counts.deliveries_modelled)], ['Reduced / DLS excluded', F.int(meta.counts && meta.counts.matches_reduced_or_dls_excluded)], ['Recency half-life', isNum(meta.model && meta.model.half_life_years) ? meta.model.half_life_years + ' years' : '–'], ['Coefficients', F.int(meta.model && meta.model.n_coefficients)], ['JS sim speed', isNum(sp.js_node_sec_per_10k) ? F.num(sp.js_node_sec_per_10k, 2) + ' s per 10,000 matches' : '–'], ['JS vs Python parity', par.comparisons ? `${par.pass ? 'pass' : 'FAIL'}: ${par.comparisons} checks, mean |z| ${F.num(par.mean_abs_z, 2)}, max ${F.num(par.max_abs_z, 2)}` : '–'], ['1 run of expected margin', isNum(sp.runs_to_win_prob) ? F.pct(sp.runs_to_win_prob, 2) + ' win probability' + (sp.runs_to_win_prob_detail && sp.runs_to_win_prob_detail.pairs ? ` (simulated, ${sp.runs_to_win_prob_detail.pairs.length} matchups)` : '') : '–'], ['Match-conditions shock', isNum(sp.match_shock) ? 'SD ' + F.num(sp.match_shock, 3) + ' (logit, shared by both innings)' : '–'], ['Innings-level shock', ishock], ['Sims per precomputed match', D.M ? F.int(D.M.n_sims) : '20,000']]));
+    c5.append(S.kv([['Data cut-off', meta.data_cutoff], ['Last IPL match', meta.ipl_last_match], ['Built', String(meta.build_utc || '').replace('T', ' ').replace('Z', ' UTC')], ['Matches / deliveries', `${F.int(meta.counts && meta.counts.matches)} / ${F.int(meta.counts && meta.counts.deliveries)}`], ['Deliveries in the fit', F.int(meta.counts && meta.counts.deliveries_modelled)], ['Reduced / DLS excluded', F.int(meta.counts && meta.counts.matches_reduced_or_dls_excluded)], ['Recency half-life', isNum(meta.model && meta.model.half_life_years) ? meta.model.half_life_years + ' years' : '–'], ['Coefficients', F.int(meta.model && meta.model.n_coefficients)], ['JS sim speed', isNum(sp.js_node_sec_per_10k) ? F.num(sp.js_node_sec_per_10k, 2) + ' s per 10,000 matches' : '–'], ['JS vs Python parity', par.comparisons ? `${par.pass ? 'pass' : 'FAIL'}: ${par.comparisons} checks, mean |z| ${F.num(par.mean_abs_z, 2)}, max ${F.num(par.max_abs_z, 2)}` : '–'], ['1 run of expected margin', isNum(sp.runs_to_win_prob) ? F.pct(sp.runs_to_win_prob, 2) + ' win probability' + (sp.runs_to_win_prob_detail && sp.runs_to_win_prob_detail.pairs ? ` (simulated, ${sp.runs_to_win_prob_detail.pairs.length} matchups)` : '') : '–'], ...(dg && dg.swings ? [] : [['Match-conditions shock', isNum(sp.match_shock) ? 'SD ' + F.num(sp.match_shock, 3) + ' (logit, shared by both innings)' : '–'], ['Innings-level shock', ishock]]), ['Sims per precomputed match', D.M ? F.int(D.M.n_sims) : '20,000']]));
   }
   I.loadPlayers().then(() => {
     const top = (f, n) => D.players.filter(p => p._team && isNum(f(p))).sort((a, b) => f(b) - f(a)).slice(0, n);
@@ -472,7 +472,7 @@ async function teams(panel, sheet) {
     ]));
     const cols = h('div', { class: 'sh-cols' }); body.append(cols);
     // XI
-    const c1 = I.card(cols, `Default XI and Impact Player`, 'Batting order (recency-weighted mean position this season). Rates are true rates in IPL 2024–26 conditions; value is runs per match above replacement in this slot. The Impact Player bowls but does not bat.');
+    const c1 = I.card(cols, `Default XI and Impact Player`, (t.attack ? 'The side of its last matches, each man where he has batted lately.' : 'Batting order (recency-weighted mean position this season).') + ' Rates are true rates in IPL 2024–26 conditions; value is runs per match above replacement in this slot. The Impact Player bowls but does not bat.');
     const xt = h('div'); c1.append(xt);
     const xr = t.order.map((id, k) => ({ id, pos: k + 1, p: I.player(id) })).concat(t.impact_player ? [{ id: t.impact_player, pos: null, p: I.player(t.impact_player) }] : []);
     const pr = id => I.proj(id);
@@ -485,14 +485,17 @@ async function teams(panel, sheet) {
     ], xr);
     drawXI(); I.clickRows(xt, xr, r => I.playerCard(r.id, { focus: r.pos ? 'bat' : 'bowl', nav: { prev() {}, next() {} } }));
     // plan
-    const c2 = I.card(cols, 'Bowling plan', 'Whole overs per phase from this season\'s workloads (6 / 9 / 5, at most 4 each); the strip is the over-by-over order the simulator\'s captain heuristic produces from it.');
+    const c2 = t.attack ? I.card(cols, 'Who bowls', 'Overs a match by phase, from each man\'s IPL matches of this season and last, the latest counting most. In every simulated innings the captain picks the bowler over by over: from these, from how each man is doing and from who is batting. The grid: how often each bowls each over at an average ground.')
+      : I.card(cols, 'Bowling plan', 'Whole overs per phase from this season\'s workloads (6 / 9 / 5, at most 4 each); the strip is the over-by-over order the simulator\'s captain heuristic produces from it.');
     const plan = t.plan.slice().sort((a, b) => (b.pp + b.mid + b.death) - (a.pp + a.mid + a.death));
     const ids = plan.map(x => x.id);
-    I.overStrip(c2.appendChild(h('div')), { sched: t.schedule && t.schedule.length === 20 ? t.schedule : [], bowlers: ids });
+    if (t.attack) I.overGrid(c2.appendChild(h('div')), { men: t.attack });
+    else I.overStrip(c2.appendChild(h('div')), { sched: t.schedule && t.schedule.length === 20 ? t.schedule : [], bowlers: ids });
+    const ovf = t.attack ? 'num:1' : 'int';
     const pt = h('div', { style: { marginTop: '8px' } }); c2.append(pt);
     S.table(pt, [
       { key: 'n', label: 'Bowler', get: x => I.pname(x.id) }, { key: 'ty', label: 'Type', get: x => { const p = I.player(x.id); return p ? p.bowl_type || p.bowl_subtype : ''; } },
-      { key: 'pp', label: 'PP', fmt: 'int' }, { key: 'mid', label: 'Mid', fmt: 'int' }, { key: 'death', label: 'Death', fmt: 'int' }, { key: 'tot', label: 'Overs', get: x => x.pp + x.mid + x.death, fmt: 'int' },
+      { key: 'pp', label: 'PP', fmt: ovf }, { key: 'mid', label: 'Mid', fmt: ovf }, { key: 'death', label: 'Death', fmt: ovf }, { key: 'tot', label: 'Overs', get: x => x.pp + x.mid + x.death, fmt: ovf },
       { key: 'ec', label: 'Econ', get: x => { const p = I.player(x.id); return p && p.bowl ? p.bowl.all.econ : null; }, fmt: 'num:2', desc: 'True economy (lower is better)' },
       { key: 'w', label: 'Wkt%', get: x => { const p = I.player(x.id); return p && p.bowl ? p.bowl.all.wkt_pct : null; }, fmt: 'num:2' },
       { key: 'v', label: 'Value', get: x => { const p = I.player(x.id); return p && p.bowl ? p.bowl.value.varp_4ov * (x.pp + x.mid + x.death) / 4 : null; }, fmt: 'signed:1', desc: 'Value per 4 overs × planned overs / 4, runs per match' },
@@ -503,7 +506,7 @@ async function teams(panel, sheet) {
     const md = S.ui.segmented({ label: 'Show', options: [{ value: 'all', label: 'Bat + bowl' }, { value: 'bat', label: 'Batting' }, { value: 'bowl', label: 'Bowling' }], value: mode, onChange: v => { sheet.set({ mode: v === 'all' ? null : v }); draw(); } });
     const items = [];
     if (mode !== 'bowl') t.order.forEach((id, k) => { const p = I.player(id); if (p && p.bat) items.push({ label: `${k + 1}. ${p.name}`, value: p.bat.value.varp_runs, id, desc: `batting, slot ${k + 1}: (${F.num(p.bat.value.rv100_slot, 1)} − ${F.num(p.bat.value.rep_rv100, 1)}) per 100 × ${F.num(p.bat.value.exp_balls, 1)} balls` }); });
-    if (mode !== 'bat') t.plan.forEach(x => { const p = I.player(x.id), ov = x.pp + x.mid + x.death; if (p && p.bowl) items.push({ label: `${p.name} (${ov} ov)`, value: p.bowl.value.varp_4ov * ov / 4, id: x.id, desc: `bowling: ${F.signed(p.bowl.value.varp_4ov, 2)} per 4 overs × ${ov}/4` }); });
+    if (mode !== 'bat') t.plan.forEach(x => { const p = I.player(x.id), ov = x.pp + x.mid + x.death; if (p && p.bowl) items.push({ label: `${p.name} (${I.overs(ov)} ov)`, value: p.bowl.value.varp_4ov * ov / 4, id: x.id, desc: `bowling: ${F.signed(p.bowl.value.varp_4ov, 2)} per 4 overs × ${I.overs(ov)}/4` }); });
     items.sort((a, b) => b.value - a.value);
     const c3 = I.card(cols2, 'How the team strength adds up', `Each player's value above a replacement-level player of his role, runs per match. Batting: in his slot of the default order; bowling: at his planned overs. Sums: batting ${F.num(R.xi_bat_varp, 1)}, bowling ${F.num(R.xi_bowl_varp, 1)}, total ${F.num(R.xi_varp, 1)}.`);
     c3.append(S.ui.row(md));
@@ -711,11 +714,18 @@ async function props(panel, sheet) {
 }
 
 /* ───────── Simulator ───────── */
-const planStr = plan => plan.filter(x => x.pp + x.mid + x.death > 0).map(x => `${x.id}:${x.pp}.${x.mid}.${x.death}`).join(',');
-const parsePlan = s => (s || '').split(',').filter(Boolean).map(t => { const [id, q] = t.split(':'); const [pp, mid, death] = (q || '').split('.').map(Number); return { id, pp: pp || 0, mid: mid || 0, death: death || 0 }; }).filter(x => x.id);
+// in a link: whole overs under ap/bp, or tenths of the usual overs a captain goes by under au/bu
+const inLink = () => D.captain ? 10 : 1, planKey = side => side + (D.captain ? 'u' : 'p');
+const planStr = plan => plan.filter(x => x.pp + x.mid + x.death > 0).map(x => `${x.id}:${I.PH.map(k => Math.round(x[k] * inLink())).join('.')}`).join(',');
+const parsePlan = s => (s || '').split(',').filter(Boolean).map(t => { const [id, q] = t.split(':'); const [pp, mid, death] = (q || '').split('.').map(v => Number(v) / inLink()); return { id, pp: pp || 0, mid: mid || 0, death: death || 0 }; }).filter(x => x.id);
 function checkPlan(plan, xii) {
   const tot = { pp: 0, mid: 0, death: 0 }, errs = [];
-  plan.forEach(x => { I.PH.forEach(p => { tot[p] += x[p]; }); const o = x.pp + x.mid + x.death; if (o > 4) errs.push(`${I.pname(x.id)} has ${o} overs (max 4)`); if (!xii.includes(x.id)) errs.push(`${I.pname(x.id)} is not in the XII`); });
+  plan.forEach(x => { I.PH.forEach(p => { tot[p] += x[p]; }); const o = x.pp + x.mid + x.death; if (o > 4.05) errs.push(`${I.pname(x.id)} has ${I.overs(o)} overs (max 4)`); if (!xii.includes(x.id)) errs.push(`${I.pname(x.id)} is not in the XII`); });
+  if (D.captain) {
+    const men = plan.filter(x => x.pp + x.mid + x.death > 0).length;
+    if (men < 5) errs.push('at least 5 men have to bowl (nobody bowls more than 4 overs)'); if (men > 8) errs.push(`the captain goes by 8 men at most, not ${men}`);
+    return { tot, errs };
+  }
   if (tot.pp !== 6) errs.push(`powerplay has ${tot.pp} of 6 overs`); if (tot.mid !== 9) errs.push(`middle has ${tot.mid} of 9 overs`); if (tot.death !== 5) errs.push(`death has ${tot.death} of 5 overs`);
   if (plan.filter(x => x.pp + x.mid + x.death > 0).length < 5) errs.push('at least 5 bowlers are needed (no one may bowl consecutive overs)');
   return { tot, errs };
@@ -738,7 +748,7 @@ async function simulator(panel, sheet) {
     const side = (k, t) => {
       let order = (sheet.get(k + 'o') || '').split(',').filter(Boolean); if (order.length !== 11) order = t.order.slice();
       let ip = sheet.get(k + 'i') || t.impact_player; if (order.includes(ip)) ip = t.impact_player && !order.includes(t.impact_player) ? t.impact_player : null;
-      let plan = sheet.get(k + 'p') ? parsePlan(sheet.get(k + 'p')) : t.plan.map(x => Object.assign({}, x));
+      let plan = sheet.get(planKey(k)) ? parsePlan(sheet.get(planKey(k))) : t.plan.map(x => Object.assign({}, x));
       return { t, order, ip, plan, xii: order.concat(ip ? [ip] : []) };
     };
     const tw = sheet.get('tw') === 'a' || sheet.get('tw') === 'b' ? sheet.get('tw') : '', td = sheet.get('td') === 'bowl' ? 'bowl' : 'bat';
@@ -749,11 +759,11 @@ async function simulator(panel, sheet) {
     return { a, b, v, tw, td, batFirst, pitch, dew, conditions, n: +(sheet.get('n') || 20000), A: side('a', a), B: side('b', b) };
   };
   const sideDefault = sd => sd.order.join() === sd.t.order.join() && sd.ip === sd.t.impact_player && planStr(sd.plan) === planStr(sd.t.plan);
-  const spec = sd => ({ name: sd.t.name, order: sd.order, plan: sd.plan.filter(x => x.pp + x.mid + x.death > 0), schedule: sideDefault(sd) ? sd.t.schedule : null });
+  const spec = sd => ({ name: sd.t.name, order: sd.order, plan: sd.plan.filter(x => x.pp + x.mid + x.death > 0).sort((x, y) => D.captain ? y.pp + y.mid + y.death - x.pp - x.mid - x.death : 0), captain: D.captain, schedule: sideDefault(sd) ? sd.t.schedule : null });
   function drawControls() {
     const s = st(); left.innerHTML = '';
     const set = (o, re = true) => { sheet.set(o); markStale(); if (re) drawControls(); };
-    const clearSides = { ao: null, ai: null, ap: null, bo: null, bi: null, bp: null };
+    const clearSides = { ao: null, ai: null, ap: null, au: null, bo: null, bi: null, bp: null, bu: null };
     const opts = D.teams.map(t => ({ value: t.short, label: `${t.short} · ${t.name}` }));
     const sa = S.ui.select({ label: 'Team A', options: opts, value: s.a.short, onChange: v => set(Object.assign({ a: v, b: v === s.b.short ? s.a.short : s.b.short, v: null }, clearSides)) });
     const sb = S.ui.select({ label: 'Team B', options: opts, value: s.b.short, onChange: v => set(Object.assign({ b: v, a: v === s.a.short ? s.b.short : s.a.short, v: null }, clearSides)) });
@@ -773,7 +783,7 @@ async function simulator(panel, sheet) {
     const errsA = checkPlan(s.A.plan, s.A.xii).errs, errsB = checkPlan(s.B.plan, s.B.xii).errs;
     if (errsA.length || errsB.length) run.disabled = true;
     left.append(S.ui.row(sa, sb), S.ui.row(ven, sims), pi || dw ? S.ui.row(pi || h('span'), dw || h('span')) : h('span'), S.ui.row(tw, s.tw ? td : h('span')), S.ui.row(run, reset));
-    if (pi || dw) left.append(h('div', { class: 'sh-note', text: 'Pitch and dew are scenario dials estimated from the data, not fitted to a match. Flat = +1 SD of the shared match-conditions shock on every ball; slow/low = −1 SD plus the spin edge of the most spin-friendly fifth of grounds; seaming = −0.5 SD plus the pace-wicket edge of the most seam-friendly fifth. Heavy / no dew shift scoring on 2nd-innings balls by the 90th / 10th percentile of the real match-level chase advantage (IPL 2022–26, sampling noise removed). Every simulated match also draws a shared match shock and a separate shock per innings. See Method.' }));
+    if (pi || dw) left.append(h('div', { class: 'sh-note', text: 'Pitch and dew are scenario dials estimated from the data, not fitted to a match. Flat = +1 SD of the shared match-conditions shock on every ball; slow/low = −1 SD plus the spin edge of the most spin-friendly fifth of grounds; seaming = −0.5 SD plus the pace-wicket edge of the most seam-friendly fifth. Heavy / no dew shift scoring on 2nd-innings balls by the 90th / 10th percentile of the real match-level chase advantage (IPL 2022–26, sampling noise removed). Every simulated match also draws ' + (SP.swings ? 'its own swings for the match, each innings and each man' : 'a shared match shock and a separate shock per innings') + '. See Method.' }));
     if (s.tw) left.append(h('div', { class: 'sh-note', text: `${s.batFirst === 'A' ? s.a.short : s.b.short} bat first.` }));
     if (errsA.length || errsB.length) left.append(h('div', { class: 'sh-note bad', text: 'Fix the bowling plan before running: ' + [...errsA.map(e => s.a.short + ': ' + e), ...errsB.map(e => s.b.short + ': ' + e)].join('; ') + '.' }));
     left.append(sideEditor(s, 'a'), sideEditor(s, 'b'));
@@ -781,9 +791,9 @@ async function simulator(panel, sheet) {
   }
   function sideEditor(s, k) {
     const sd = k === 'a' ? s.A : s.B, t = sd.t, box = h('div', { class: 'ip-roster' });
-    const setSide = (o) => { sheet.set({ [k + 'o']: o.order ? (o.order.join() === t.order.join() ? null : o.order.join(',')) : undefined, [k + 'i']: o.ip !== undefined ? (o.ip === t.impact_player ? null : o.ip) : undefined, [k + 'p']: o.plan ? (planStr(o.plan) === planStr(t.plan) ? null : planStr(o.plan)) : undefined }); markStale(); drawControls(); };
+    const setSide = (o) => { sheet.set({ [k + 'o']: o.order ? (o.order.join() === t.order.join() ? null : o.order.join(',')) : undefined, [k + 'i']: o.ip !== undefined ? (o.ip === t.impact_player ? null : o.ip) : undefined, [planKey(k)]: o.plan ? (planStr(o.plan) === planStr(t.plan) ? null : planStr(o.plan)) : undefined }); markStale(); drawControls(); };
     const setSideClean = o => { const x = {}; for (const kk in o) if (o[kk] !== undefined) x[kk] = o[kk]; setSide(x); };
-    box.append(h('div', { class: 'ip-rhead' }, h('div', { class: 'sh-h', text: `${t.short} XI` }), sideDefault(sd) ? h('span', { class: 'sh-note', text: 'default' }) : S.ui.button({ label: 'Reset ' + t.short, onClick: () => { sheet.set({ [k + 'o']: null, [k + 'i']: null, [k + 'p']: null }); markStale(); drawControls(); } })));
+    box.append(h('div', { class: 'ip-rhead' }, h('div', { class: 'sh-h', text: `${t.short} XI` }), sideDefault(sd) ? h('span', { class: 'sh-note', text: 'default' }) : S.ui.button({ label: 'Reset ' + t.short, onClick: () => { sheet.set({ [k + 'o']: null, [k + 'i']: null, [planKey(k)]: null }); markStale(); drawControls(); } })));
     const lab = id => { const p = I.player(id); return p && p.bat ? `SR ${F.num(p.bat.all.sr, 0)} · avg ${F.num(p.bat.all.avg, 0)}` : 'no batting rating'; };
     const dl = S.ui.dragList({ label: 'Batting order (drag, or focus and Alt+↑/↓)', items: sd.order.map(id => ({ id, label: I.pname(id) + (rated(id) ? '' : ' *'), sub: lab(id) })), onChange: ids => setSideClean({ order: ids }) });
     box.append(dl);
@@ -812,16 +822,17 @@ async function simulator(panel, sheet) {
       const row = sd.plan.find(x => x.id === id) || { id, pp: 0, mid: 0, death: 0 }, p = I.player(id);
       const tr = h('tr', null, h('td', { class: 'ip-pn', text: I.pname(id) + (p && p.bowl_type ? ' · ' + p.bowl_type : '') }));
       I.PH.forEach(ph => {
-        const inp = h('input', { type: 'number', min: 0, max: 4, step: 1, class: 'ip-ov', value: row[ph], 'aria-label': `${I.pname(id)} ${I.PH_LABEL[ph]} overs` });
-        inp.addEventListener('change', () => { const v = Math.max(0, Math.min(4, Math.round(+inp.value || 0))); const plan = sd.plan.map(x => Object.assign({}, x)); let r = plan.find(x => x.id === id); if (!r) { r = { id, pp: 0, mid: 0, death: 0 }; plan.push(r); } r[ph] = v; setSideClean({ plan }); });
+        const inp = h('input', { type: 'number', min: 0, max: 4, step: 1 / inLink(), class: 'ip-ov', value: Math.round(row[ph] * inLink()) / inLink(), 'aria-label': `${I.pname(id)} ${I.PH_LABEL[ph]} overs` });
+        inp.addEventListener('change', () => { const v = Math.max(0, Math.min(4, Math.round((+inp.value || 0) * inLink()) / inLink())); const plan = sd.plan.map(x => Object.assign({}, x)); let r = plan.find(x => x.id === id); if (!r) { r = { id, pp: 0, mid: 0, death: 0 }; plan.push(r); } r[ph] = v; setSideClean({ plan }); });
         tr.append(h('td', { class: 'n' }, inp));
       });
       tr.append(h('td', { class: 'n muted', text: p && p.bowl ? F.num(p.bowl.all.econ, 2) : '–' }));
       bd.append(tr);
     });
-    bd.append(h('tr', { class: 'ip-tot' }, h('td', { text: 'Total (need 6 / 9 / 5)' }), ...I.PH.map(ph => h('td', { class: 'n' + (ck.tot[ph] !== { pp: 6, mid: 9, death: 5 }[ph] ? ' bad' : ''), text: String(ck.tot[ph]) })), h('td')));
-    box.append(h('div', { class: 'ui-l', text: 'Bowling plan (overs per phase)' }), h('div', { class: 'sh-tbl-wrap' }, tb));
-    if (!ck.errs.length && window.IPLSim) {
+    if (!D.captain) bd.append(h('tr', { class: 'ip-tot' }, h('td', { text: 'Total (need 6 / 9 / 5)' }), ...I.PH.map(ph => h('td', { class: 'n' + (ck.tot[ph] !== { pp: 6, mid: 9, death: 5 }[ph] ? ' bad' : ''), text: String(ck.tot[ph]) })), h('td')));
+    box.append(h('div', { class: 'ui-l', text: D.captain ? 'Usual overs by phase' : 'Bowling plan (overs per phase)' }), h('div', { class: 'sh-tbl-wrap' }, tb));
+    if (D.captain) box.append(h('div', { class: 'sh-note', text: 'The captain picks the bowler of every over from these and from the state of the innings; they need not add up to 20. Raise a man\'s overs in a phase and he bowls there more often.' }));
+    else if (!ck.errs.length && window.IPLSim) {
       const sched = window.IPLSim.bowlingSchedule(sd.plan.filter(x => x.pp + x.mid + x.death > 0));
       I.overStrip(box.appendChild(h('div')), { sched, bowlers: [...new Set(sched)] });
     }
@@ -838,7 +849,7 @@ async function simulator(panel, sheet) {
     const personnel = !sideDefault(s.A) || !sideDefault(s.B), changed = personnel || !!s.batFirst || Object.keys(s.conditions).length > 0;
     const bkey = [s.a.short, s.b.short, s.v, s.n].join('|');
     const needBase = changed && !baseCache.has(bkey);
-    const params = { A: spec(s.A), B: spec(s.B), opts: { venue, batFirst: s.batFirst, conditions: Object.keys(s.conditions).length ? s.conditions : null }, sims: s.n, base: needBase ? { A: I.defTeam(s.a), B: I.defTeam(s.b), opts: { venue } } : null };
+    const params = { A: spec(s.A), B: spec(s.B), opts: { venue, home: I.homeSide(venue, s.a, s.b), batFirst: s.batFirst, conditions: Object.keys(s.conditions).length ? s.conditions : null }, sims: s.n, base: needBase ? { A: I.defTeam(s.a), B: I.defTeam(s.b), opts: { venue, home: I.homeSide(venue, s.a, s.b) } } : null };
     prog.set(0); status.textContent = `Running ${F.int(s.n)} matches${needBase ? ' plus the default for comparison' : ''}…`; stale = false;
     const t0 = performance.now();
     I.simulate(params, f => { if (tok === runTok) prog.set(f); }).then(w => { if (tok !== runTok) { w.job.cancel(); const e = new Error('superseded'); e.cancelled = true; throw e; } job = w.job; return w.job.promise; }).then(r => {
@@ -1036,7 +1047,12 @@ async function diagnostics(panel, sheet) {
     if (rp.phase) phaseCal(c4, rp.phase, 'Replay, runs by phase');
     if (rp.players) playerCal(c4, rp.players, 'Replay, player lines');
   }
-  const known = ['holdout', 'tuning', 'replay', 'oos', 'match_shock', 'holdout_final'];
+  if (Dg.swings) {
+    const cs = I.card(sec('What the simulator draws in every match'), 'Swings', Dg.swings.note);
+    cs.classList.add('ip-wide');
+    cs.append(S.kv(Dg.swings.rows, { cols: 2 }));
+  }
+  const known = ['holdout', 'tuning', 'replay', 'oos', 'match_shock', 'swings', 'holdout_final'];
   const extra = Object.keys(Dg).filter(k => !known.includes(k) && !/^tuning_round\d+$/.test(k));
   if (extra.length) { const c3 = sec('Further checks', 'Added by a later model export; shown as exported.'); extra.forEach(k => genericDiag(c3, k, Dg[k])); }
   const jump = () => { if (sheet && sheet.get('s') === 'margins') { const t = panel.querySelector('#diag-margins'); if (t && t.previousElementSibling) panel.scrollTop = t.previousElementSibling.offsetTop - 10; } };
@@ -1068,7 +1084,7 @@ function round2Diag(panel, Dg, sec) {
   }
   const rounds = Object.keys(Dg).filter(k => /^tuning_round\d+$/.test(k)).sort((x, y) => +x.match(/\d+/)[0] - +y.match(/\d+/)[0]);
   const ms = Dg.match_shock;
-  if (rounds.length || ms || Dg.holdout_final) {
+  if (rounds.length || ms) {
     const c = sec('Design choices: what was kept and rejected', 'Each model block tested on the forward holdout (fit before 1 June 2025, score everything after), and the shared match-conditions shock.');
     if (rounds.length) {
       const toks = l => { const t = String(l || '').split(';').slice(1).join(';').split(',').map(x => x.trim()).filter(Boolean); return t; };

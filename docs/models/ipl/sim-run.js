@@ -7,7 +7,8 @@ import './sim.js';
 const I = self.IPLSim;
 const CHUNK = 1000;
 const share = (total, k, parts) => Math.floor(total / parts) + (k < total % parts ? 1 : 0);
-const team = t => ({ name: t.name, order: t.order.slice(0, 11), plan: t.plan, schedule: t.schedule && t.schedule.length === 20 ? t.schedule : I.bowlingSchedule(t.plan) });
+// a side whose captain picks the bowlers has no fixed order of overs: the engine lets him choose
+const team = t => t.captain ? { name: t.name, order: t.order.slice(0, 11), plan: t.plan } : ({ name: t.name, order: t.order.slice(0, 11), plan: t.plan, schedule: t.schedule && t.schedule.length === 20 ? t.schedule : I.bowlingSchedule(t.plan) });
 
 export function run(params, ctx) {
   if (!I || !I.simMatchRaw) throw new Error('sim.js did not load (IPLSim.simMatchRaw missing)');

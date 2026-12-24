@@ -212,7 +212,7 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
         dW, dP, dH, on, at = np.zeros((n, nbw, NC)), np.zeros((n, nbw, NC)), np.zeros((n, NC)), np.zeros((n, nbw), bool), np.full((n, nbw), -99)
     if chosen:
         sched.begin(n)
-        fell = np.zeros(n, int)
+        fell, when = np.zeros(n, int), np.zeros((max_overs, nbw))
 
     def rates(i, o, ph):
         """(batters, 11): what bowler i's balls to each of them have in common in over o."""
@@ -244,6 +244,7 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
         ph = PHASE_OF[o] if max_overs == 20 else 2
         if chosen:
             j = sched.pick(rng.random(n), o, wb, wr, ww, score, wk, wk - fell, LHB[stk] + LHB[nst])
+            when[o] = np.bincount(j[~done], minlength=nbw) / n
             fell, before = wk.copy(), (wr[ar, j], ww[ar, j])
             M = np.stack([rates(i, o, ph) for i in range(nbw)])
         else:
@@ -437,6 +438,8 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
     if track:
         res.update(bat_runs=br, bat_balls=bf, bat_4=b4, bat_6=b6, bat_out=out, batted=batted,
                    bowl_ids=bowl_ids, bowl_balls=wb, bowl_runs=wr, bowl_wkts=ww)
+        if chosen:
+            res["bowl_when"] = when              # (overs, men): how often each bowled each over
     return res
 
 

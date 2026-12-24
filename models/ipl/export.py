@@ -1,18 +1,21 @@
 """Team defaults, player value, precomputed matchups, and the site JSON exports."""
 # %% imports
+import itertools
 import json
+import multiprocessing
+import os
 import pickle
 import time
-from datetime import date
 
 import numpy as np
 import pandas as pd
 
-from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, PROC, TIERS
+from models.ipl import newmen, process
+from models.ipl.config import EXPORT, PROC, TIER_OF, TIERS
 from models.ipl.figures import raw_counts
 from models.ipl.ratings import IPL_RECENT, ROLES_BAT
-from models.ipl.sim import Params, bowling_schedule, sim_match, summarize
-from models.ipl.team import SHORT, build as build_teams, canon_team
+from models.ipl.sim import Params, _concat, bowling_schedule, sim_match, summarize
+from models.ipl.team import build as build_teams, canon_team
 
 N_SIMS = 10000
 
@@ -138,7 +141,8 @@ def player_value(R, cov, f, teams_pos, plan_overs=None):
 
 
 def team_spec(t):
-    return {"name": t["name"], "order": t["order"], "plan": t["plan"]}
+    """A side for the simulators. `attack`: the usual overs its captain goes by, in the design that has one (models/ipl/captain.py)."""
+    return {k: t[k] for k in ("name", "order", "plan", "attack") if t.get(k)}
 
 
 def pmf(x, tail=1e-4):
@@ -212,44 +216,52 @@ def condition_pmfs(part, A, B):
     return out
 
 
+def at_home(job):
+    """One pair at one side's ground, n matches with either batting first: ((summary, chances by who bats first), seconds)."""
+    A, B, venue, home, seed, n = job
+    t = time.time()
+    rA, rB = (sim_match(SIM, A, B, venue, n=n, seed=seed + k, bat_first=first, home=home) for k, first in ((1, "A"), (2, "B")))
+    return summarize(_concat(rA, rB), A, B), [condition_pmfs(rA, A, B), condition_pmfs(rB, A, B)], time.time() - t
+
+
+def nowhere(job):
+    """One pair at an average ground: the summary, and how often each man bowled each over where a captain picks them."""
+    A, B, seed, n = job
+    raw = sim_match(SIM, A, B, None, n=n, seed=seed)
+    when = {bowls["name"]: np.mean([p[bats]["bowl_when"] for p in raw["parts"]], axis=0) for bats, bowls in (("B", A), ("A", B))
+            if "bowl_when" in raw["parts"][0][bats]}
+    return summarize(raw, A, B), when
+
+
+def on_every_core(what, P, jobs):
+    """[what(job) for each], in as many processes as there are cores. Every job has its own seed, so the split changes nothing."""
+    global SIM
+    SIM = P
+    with multiprocessing.get_context("fork").Pool(min(os.cpu_count() or 1, len(jobs))) as pool:
+        return pool.map(what, jobs, chunksize=1)
+
+
 def run_matchups(P, teams, n_each=N_SIMS):
     """Every pair at each side's home venue: n_each sims with A batting first and n_each with B batting
     first. The summary (matchups.json) pools both (= a 50/50 toss); pmfs are kept per condition."""
-    from models.ipl.sim import _concat
-    names = sorted(teams)
-    res = []
-    t0 = time.time()
-    for a in range(len(names)):
-        for b in range(a + 1, len(names)):
-            A, B = teams[names[a]], teams[names[b]]
-            for host in (A, B):
-                v = host["home_venue"]
-                k = len(res)
-                rA = sim_match(P, team_spec(A), team_spec(B), v, n=n_each, seed=4 * k + 1, bat_first="A")
-                rB = sim_match(P, team_spec(A), team_spec(B), v, n=n_each, seed=4 * k + 2, bat_first="B")
-                s = summarize(_concat(rA, rB), team_spec(A), team_spec(B))
-                res.append(dict(A=A["name"], B=B["name"], venue=v, home=host["name"], summary=s,
-                                pmfs=[condition_pmfs(rA, A, B), condition_pmfs(rB, A, B)]))
-    secs = time.time() - t0
+    pairs = [(teams[a], teams[b]) for a, b in itertools.combinations(sorted(teams), 2)]
+    at = [(A, B, host) for A, B in pairs for host in (A, B)]
+    sims = on_every_core(at_home, P, [(team_spec(A), team_spec(B), host["home_venue"], "A" if host is A else "B", 4 * k, n_each)
+                                      for k, (A, B, host) in enumerate(at)])
+    res = [dict(A=A["name"], B=B["name"], venue=host["home_venue"], home=host["name"], summary=s, pmfs=pmfs)
+           for (A, B, host), (s, pmfs, _) in zip(at, sims)]
     neutral = []
-    for a in range(len(names)):
-        for b in range(a + 1, len(names)):
-            A, B = teams[names[a]], teams[names[b]]
-            raw = sim_match(P, team_spec(A), team_spec(B), None, n=N_SIMS, seed=1000 + len(neutral))
-            s = summarize(raw, team_spec(A), team_spec(B))
-            neutral.append(dict(A=A["name"], B=B["name"], p_win_A=s["p_win_A"], runs_A=s["A"]["total_mean"],
-                                runs_B=s["B"]["total_mean"], summary=s))
-    return res, neutral, secs / max(2 * len(res), 1)
+    for (A, B), (s, when) in zip(pairs, on_every_core(nowhere, P, [(team_spec(A), team_spec(B), 1000 + k, n_each) for k, (A, B) in enumerate(pairs)])):
+        neutral.append(dict(A=A["name"], B=B["name"], p_win_A=s["p_win_A"], runs_A=s["A"]["total_mean"],
+                            runs_B=s["B"]["total_mean"], summary=s, when=when))
+    return res, neutral, sum(t for *_, t in sims) / max(2 * len(res), 1)
 
 
 def runs_to_wp(P, teams, neutral, n_pairs=8, delta=0.06, n=10000):
     import copy
-    from models.ipl.sim import Params as _P, _concat
-    d = np.asarray(P.raw.get("match_shock", {}).get("dir") or [0] * 11, float)
-    if not np.any(d):
-        e = P.raw["env"]
-        d = np.asarray(e["IPL|2026"]) - np.asarray(e["IPL|2021"])
-        d = d / np.linalg.norm(d)
+    from models.ipl.sim import Params as _P
+    d = np.asarray(P.raw["match_shock"]["dir"], float)       # what makes a day easier to bat on
+    d = d / np.linalg.norm(d)
     pairs = sorted(neutral, key=lambda x: abs(x["p_win_A"] - 0.5))[:n_pairs]
     dw, dr, rows = [], [], []
     for k, pr in enumerate(pairs):
@@ -272,6 +284,23 @@ def runs_to_wp(P, teams, neutral, n_pairs=8, delta=0.06, n=10000):
 # %% main
 
 
+def history(P, styles):
+    """What the sides are projected from in the design with a captain, as in its walk-forward; None for the older one, whose sides are the season's own."""
+    if not P.raw.get("captain"):
+        return None
+    H = process.History()
+    H.words, H.style = newmen.words(), newmen.facts(styles)
+    return H
+
+
+def bowling(t, neutral):
+    """The men a captain can turn to: usual overs by phase, and how often each bowls each over of the side's simulated matches at an average ground."""
+    if not t.get("attack"):
+        return None
+    when = np.mean([m["when"][t["name"]] for m in neutral if t["name"] in m["when"]], axis=0)
+    return [{**x, "when": when[:, k].tolist()} for k, x in enumerate(t["attack"])]
+
+
 def main():
     f = pd.read_parquet(PROC / "frame.parquet")
     f = f[~f["reduced"]].reset_index(drop=True)
@@ -290,7 +319,7 @@ def main():
     R["mix_bowl"].columns = [0, 1, 2]
     names = R["names"]
     P = Params.load()
-    teams, nat, smat = build_teams()
+    teams, nat, smat = build_teams(H=history(P, styles))
     teams_pos = {}
     for t in teams.values():
         for k, pid in enumerate(t["order"]):
@@ -299,8 +328,8 @@ def main():
     # scaled so the 12 share exactly 20 overs (each capped at 4); squad players outside the 12 keep their usage
     plan_overs = {}
     for t in teams.values():
-        sq = t["squad"].set_index("id")
-        u = sq.loc[t["xii"], "overs_pm"].clip(0, 4)
+        usual = pd.Series({x["id"]: sum(x["usual"]) for x in t["attack"]}, dtype=float) if t["attack"] else t["squad"].set_index("id")["overs_pm"]
+        u = usual.reindex(t["xii"]).fillna(0.0).clip(0, 4)
         tot = float(u.sum())
         if tot > 0:
             u = u * (20.0 / tot)
@@ -314,7 +343,7 @@ def main():
         for pid, v in u.items():
             plan_overs[pid] = float(v)
     vb, vw, rep_b, rep_w, slot_bp, slot_mix = player_value(R, cov, f, teams_pos, plan_overs)
-    in_plan_ids = {p["id"] for t in teams.values() for p in t["plan"] if p["pp"] + p["mid"] + p["death"] > 0}
+    in_plan_ids = {p["id"] for t in teams.values() for p in t["attack"] or t["plan"] if t["attack"] or p["pp"] + p["mid"] + p["death"] > 0}
 
     # ---------------- matchups
     res, neutral, sec_per = run_matchups(P, teams)
@@ -516,7 +545,7 @@ def main():
             "name": t["name"], "short": t["short"], "season": t["season"], "matches_in_season": t["matches"],
             "home_venue": t["home_venue"], "venues_used": t["venues_used"],
             "xii": t["xii"], "order": t["order"], "impact_player": t["impact"], "plan": t["plan"],
-            "schedule": bowling_schedule(t["plan"]),
+            **({"attack": bowling(t, neutral)} if t["attack"] else {"schedule": bowling_schedule(t["plan"])}),
             "squad": [{"id": r["id"], "name": names.get(r["id"], r["id"]), "apps": int(r["apps"]), "last_app": r["last"],
                        "overseas": bool(r["overseas"]), "bat_pos": None if pd.isna(r["bat_pos"]) else float(r["bat_pos"]),
                        "overs_pm": float(r["overs_pm"]), "ov_pp": float(r["ov_pp"]), "ov_mid": float(r["ov_mid"]),
@@ -573,7 +602,7 @@ def main():
                          "resources": {"overs": list(range(20)), "er": R["ER"].tolist(), "wicket_value": R["WV"].tolist(),
                                        "scale_to_ipl": R["er_scale"]}})
     lg = R["leagues"].copy()
-    lg["tier"] = lg["comp"].map(lambda c: __import__("models.ipl.config", fromlist=["TIER_OF"]).TIER_OF.get(c, "assoc"))
+    lg["tier"] = lg["comp"].map(lambda c: TIER_OF.get(c, "assoc"))
     dump("leagues.json", {"leagues": lg.to_dict(orient="records"),
                           "env_ipl": {k: v for k, v in P.raw["env"].items()}})
     with open(PROC / "export_state.pkl", "wb") as fh:

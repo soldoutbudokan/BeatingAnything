@@ -38,6 +38,9 @@ const slug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').repl
 I.loadTeams = () => I._t || (I._t = S.load('data/teams.json').then(T => {
   D.season = T.season;
   D.teams = (T.teams || []).slice().sort((a, b) => String(a.short).localeCompare(String(b.short)));
+  // a captain picks the bowlers: his plan is the men's usual overs by phase, in decimals, and no order of overs is fixed
+  D.captain = D.teams.some(t => t.attack);
+  D.teams.forEach(t => { if (t.attack) t.plan = t.attack.map(x => ({ id: x.id, pp: x.usual[0], mid: x.usual[1], death: x.usual[2] })); });
   D.tByShort = new Map(D.teams.map(t => [t.short, t]));
   D.tByName = new Map(D.teams.map(t => [t.name, t]));
   D.squadOf = new Map();
@@ -285,7 +288,9 @@ I.statFromDist = statFromDist;
 
 /* ════════ matches ════════ */
 /** default team spec (for sim.js) */
-I.defTeam = t => ({ name: t.name, order: t.order.slice(0, 11), plan: t.plan.map(x => Object.assign({}, x)), schedule: (t.schedule || []).slice(), ip: t.impact_player });
+I.defTeam = t => ({ name: t.name, order: t.order.slice(0, 11), plan: t.plan.map(x => Object.assign({}, x)), captain: !!t.attack, schedule: (t.schedule || []).slice(), ip: t.impact_player });
+I.homeSide = (venue, a, b) => venue && venue === a.home_venue ? 'A' : venue && venue === b.home_venue ? 'B' : null;
+I.overs = x => F.num(x, D.captain ? 1 : 0);
 I.venueKey = (vk, a, b) => vk === 'n' ? 'neutral' : vk === 'B' ? b.home_venue : vk === 'A' || !vk ? a.home_venue : vk;
 const APPROX_T = 'Approximate shape: a smooth curve through the simulated 5th/25th/50th/75th/95th percentiles (matchups.json carries no full distribution).';
 function preSide(ts, t, row, sideKey) {
@@ -518,7 +523,7 @@ I.exactFor = (a, b, vk, bf) => {
   const venue = I.venueKey(vk, a, b), key = a.short + '|' + b.short + '|' + venue + '|' + (bf || '');
   if (D.exact.has(key)) return D.exact.get(key);
   const p = (async () => {
-    const { job } = await I.simulate({ A: I.defTeam(a), B: I.defTeam(b), opts: { venue: venue === 'neutral' ? null : venue, batFirst: bf || null }, sims: 20000 });
+    const { job } = await I.simulate({ A: I.defTeam(a), B: I.defTeam(b), opts: { venue: venue === 'neutral' ? null : venue, home: I.homeSide(venue, a, b), batFirst: bf || null }, sims: 20000 });
     const r = await job.promise;
     return I.fromRaw(r.main, a, b, { venue, vk, batFirst: bf || null, source: 'in-browser simulation of the default XIs', orders: { A: a.order, B: b.order } });
   })();
@@ -656,6 +661,22 @@ I.overStrip = (el, o) => chartBase(el, (el, Wd) => {
   const legend = `<div class="sc-legend">${ids.map((id, i) => `<span><i class="b${i % 8 + 1}"></i>${esc(I.pname(id))}${o.sub ? ' <span class="muted">' + esc(o.sub(id)) + '</span>' : ''}</span>`).join('')}</div>`;
   el.innerHTML = titleHtml(o) + legend + s;
   hover(el.querySelector('svg'), '[data-o]', t => { const ov = +t.dataset.o, id = o.sched[ov]; return S.tip.html(`Over ${ov + 1} · ${ov < 6 ? 'Powerplay' : ov < 15 ? 'Middle' : 'Death'}`, [{ value: I.pname(id), label: 'bowler', key: 'b' + (idx(id) % 8 + 1) }]); });
+});
+
+/** Who bowls when: a row for each man ({id, when: 20 chances}), a cell for each over, darker the more often he bowls it */
+I.overGrid = (el, o) => chartBase(el, (el, Wd) => {
+  const lw = Math.min(130, Wd * 0.3), cw = (Wd - lw - 4) / 20, ch = 20, mt = 14, top = Math.max(...o.men.flatMap(m => m.when), 0.01);
+  const name = id => { const n = I.pname(id); return n.length * 6.2 > lw - 6 ? n.split(' ').slice(-1)[0] : n; };
+  let s = `<svg width="${Wd}" height="${mt + o.men.length * (ch + 2) + 16}" role="img" aria-label="${esc(o.title || 'Who bowls when')}">`;
+  [[0, 'Powerplay'], [6, 'Middle'], [15, 'Death']].forEach(([k, t]) => { s += `<text class="al" x="${lw + k * cw + 1}" y="${mt - 4}">${t}</text>`; });
+  o.men.forEach((m, r) => {
+    const y = mt + r * (ch + 2);
+    s += `<text class="al" x="${lw - 6}" y="${y + ch / 2}" dy="0.32em" text-anchor="end">${esc(name(m.id))}</text>`;
+    m.when.forEach((p, k) => { s += `<rect class="cell f1" data-c="${r},${k}" x="${lw + k * cw + 1}" y="${y}" width="${cw - 2}" height="${ch}" rx="2" opacity="${(0.06 + 0.94 * p / top).toFixed(3)}"/>`; });
+  });
+  for (let k = 0; k < 20; k += cw < 15 ? 5 : 1) s += `<text class="al" x="${lw + (k + 0.5) * cw}" y="${mt + o.men.length * (ch + 2) + 11}" text-anchor="middle">${k + 1}</text>`;
+  el.innerHTML = titleHtml(o) + s + '</svg>';
+  hover(el.querySelector('svg'), '[data-c]', t => { const [r, k] = t.dataset.c.split(',').map(Number), m = o.men[r]; return S.tip.html(`Over ${k + 1} · ${I.pname(m.id)}`, [{ value: F.pct(m.when[k], 0), label: 'of the matches he bowls it' }, { value: F.num(m.when.reduce((a, b) => a + b, 0), 1), label: 'overs a match' }]); });
 });
 
 /* ════════ line pricer: input + summary + ladder centred on the entered line ════════ */
