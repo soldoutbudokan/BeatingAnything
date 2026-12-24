@@ -120,7 +120,7 @@ def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None, slots=None
                 "home": home, "batFirst": None, "night": str(r.match_id) in night}
         jobs.append({"id": str(r.match_id), "A": spec[a], "B": spec[b], "n": n, "seed": 17 + len(jobs), "opts": opts})
         jobs.append({"id": str(r.match_id) + "|toss", "A": spec[a], "B": spec[b], "n": n, "seed": 9017 + len(jobs),
-                     "opts": dict(opts, batFirst="A" if first == a else "B")})
+                     "opts": dict(opts, batFirst="A" if first == a else "B", toss=r.toss_decision if r.toss_decision in ("bat", "field") else None)})
         res = "draw" if r.result == "draw" else ("tie" if r.result == "tie" else ("A" if r.winner == a else "B"))
         rows.append({"match_id": str(r.match_id), "date": r.date, "A": a, "B": b, "country": r.country, "venue": r.venue, "home": home,
                      "first": "A" if first == a else "B", "res": res, "unrated": unk, "fold": fold,

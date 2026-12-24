@@ -352,9 +352,10 @@ class Confirming(unittest.TestCase):
                                           ("odi", odi.TERMS, (odi.SPECS["odi_sized"]["half_life"], odi.SPECS["odi_sized"]["lam"]))):
             years, tried = lab.settings(key, confirm.KIN[key])
             self.assertEqual(years, memory, key)
-            mine = {k for k in tried if not any(k.startswith(x) for x in ("ridge_", "wkt_", "ext_", "walk_", "rw_")) and not k.endswith(("_mult", "_overs"))}
+            more = ("stage_overs", "short_overs", "fade")                  # how long the swings last that pass, and what changes in a man
+            mine = {k for k in tried if not any(k.startswith(x) for x in ("ridge_", "wkt_", "ext_", "walk_", "rw_")) and not k.endswith("_mult") and k not in more}
             self.assertEqual(mine, set(terms), key)
-            for k in ("stage_overs", "short_overs"):                       # how long the swings last that pass
+            for k in more:
                 self.assertEqual(tried.get(k), lam.get(k), (key, k))
 
 

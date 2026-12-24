@@ -111,6 +111,14 @@ VARIANTS["osize4"] = on_top("osize3", tier=10.0, new=10.0, half_life=6.0)
 # both with the sizes of the published models, found on every delivery before 2019: what the finished designs make of 2015 to 2018
 VARIANTS["size4now"] = dict(on_top("size4", priors="size4_h2019a"), warm="size3markcov")
 VARIANTS["osize4now"] = dict(on_top("osize4", priors="osize4_h2019a"), warm="osize3tier")
+# the same terms with sizes that know what a faded delivery says (priors.fading, 24 December), and then men who change with the years
+VARIANTS["size5now"], VARIANTS["osize5now"] = dict(VARIANTS["size4now"], warm="size4now"), dict(VARIANTS["osize4now"], warm="osize4now")
+CAREER = dict(fade=5.0)
+VARIANTS["size6"], VARIANTS["osize6"] = dict(on_top("size4", **CAREER), warm="size5now"), dict(on_top("osize4", half_life=9.0, **CAREER), warm="osize5now")
+VARIANTS["size6now"], VARIANTS["osize6now"] = on_top("size6", priors="size6_h2019a"), on_top("osize6", priors="osize6_h2019a")
+# a Test's first innings by what the winner of the toss chose: the final Test design
+VARIANTS["size7"] = dict(on_top("size6", toss=100.0), warm="size6now")
+VARIANTS["size7now"] = on_top("size7", priors="size7_h2019a")
 
 
 # %% data

@@ -33,8 +33,8 @@ def design(**labels):
 
 def matrix(D, cols):
     n = len(cols[0])
-    j = np.concatenate([c + o for c, (o, _, _) in zip(cols, D.blocks.values())])
-    return sp.csr_matrix((np.ones(n * len(cols), np.float32), (np.tile(np.arange(n), len(cols)), j)), shape=(n, D.p))
+    i, j = np.tile(np.arange(n), len(cols)), np.concatenate([np.where(c < 0, -1, c + o) for c, (o, _, _) in zip(cols, D.blocks.values())])
+    return sp.csr_matrix((np.ones((j >= 0).sum(), np.float32), (i[j >= 0], j[j >= 0])), shape=(n, D.p))     # -1: no row of that block
 
 
 def draw(X, W, rng):
@@ -83,7 +83,7 @@ class Small(OneThread):
     def test_without_sizes_it_is_the_ridge_fitter(self):
         lam = {**LAM, "wkt_bat": 2.0, "ext_re_inn": 4.0, "wkt_walk_cs": 3.0}
         W = np.random.default_rng(2).normal(size=(self.D.p, priors.KM)) * 0.3
-        a, b = (F(self.X, self.y, self.w, self.D, lam).fg(W.ravel()) for F in (RWFitter, priors.PriorFitter))
+        a, b = (F(self.X, self.y, np.ones(len(self.y)), self.D, lam).fg(W.ravel()) for F in (RWFitter, priors.PriorFitter))     # none is old
         self.assertAlmostEqual(a[0], b[0], places=6)
         np.testing.assert_allclose(a[1], b[1], atol=1e-8)
 
@@ -136,6 +136,21 @@ class Small(OneThread):
             slow = f.solve(None, 500, 1e-8)
         self.assertLess(2 * quick.nit, slow.nit)
         self.assertAlmostEqual(quick.fun, slow.fun, places=2)
+
+    def test_a_walk_with_small_steps_is_solved_as_a_whole(self):
+        """Each level of such a walk is as good as settled by its neighbours, but the chain is not: it belongs with the shared rows."""
+        K, o = priors.KM, self.D.blocks["cs"][0]
+        f = priors.PriorFitter(self.X, self.y, self.w, self.D, LAM, {"ridge_bat": self.cov, "walk_cs": 4e-6 * np.eye(K), "ridge_re_inn": self.cov / 2})
+        W, few = np.zeros((self.D.p, K)), 7
+        self.assertEqual(priors.Scales(f, W, few).ix.tolist(), [0, 1, *range(o, o + 5)])      # the two levels of the state, and both walks
+        C, B, off = priors.Curvature(f, W), np.random.default_rng(5).normal(size=W.shape), {}
+        exact = np.linalg.solve(np.stack([C.times(np.eye(W.size)[i].reshape(W.shape)).ravel() for i in range(W.size)]), B.ravel()).reshape(W.shape)
+        for n in (0, few):
+            C.scales = priors.Scales(f, W, n)
+            x, _ = C.solve(B, tol=1e-9, most=20)
+            off[n] = np.abs(x - exact)[o:].max() / np.abs(exact)[o:].max()
+        self.assertLess(off[few], 0.02)
+        self.assertGreater(off[0], 5 * off[few])
 
     def test_many_deliveries_do_not_round_the_shared_rows_away(self):
         """Blocks whose rows all add up to the same one, with next to no prior: summed in single precision, over this many deliveries their
@@ -214,6 +229,47 @@ class Small(OneThread):
         self.assertLess(np.abs(got["bowl"]).max(), 1e-12)   # one bowler an innings: nothing of his own
         self.assertGreater(np.trace(got["bat"]), 0.0)
 
+    def test_what_is_not_known_of_men_who_change(self):
+        """The doubt about a man in the matches to come, against dense algebra: his two halves as far as his years pin them down, and by then a
+        part of the changing one is new."""
+        K, rng, fade, n = priors.KM, np.random.default_rng(5), 3.0, 4000
+        played = [f"{m:02d}|{y:02d}" for m in range(20) for y in (1, 2, 4) if (m + y) % 5]                 # some have missed a year or more
+        year = np.array([int(x[3:]) for x in played])
+        D = design(level=(["all"], "lv"), bat=([f"{m:02d}" for m in range(20)], "bat"), cs=(["x|1"], "cs"), bat_was=(played, "bat"))
+        at = rng.integers(0, len(played), n)
+        man = np.array([int(x[:2]) for x in played])[at]
+        X, C = matrix(D, [np.zeros(n, int), man, np.zeros(n, int), at]), 0.04 * np.eye(K)
+        f = priors.PriorFitter(X, rng.choice(11, n, p=RATES / RATES.sum()), np.ones(n), D, {**LAM, "lv": 1.0, "cs": 1e4, "fade": fade}, {"ridge_bat": C})
+        f.solve(None, 400, 1e-12)
+        g = pd.DataFrame({"date": pd.Timestamp("2020-01-01"), "match_id": np.arange(n) % 40, "inn": np.arange(n) % 80 // 40, "batter": man, "bowler": 0})
+        g["bat_team"] = np.where(g["inn"] == 0, "A", "B")
+        got = priors.doubt(f, g, draws=300, seed=1)["bat"]
+        to, left = f.X.toarray().astype(float), np.zeros(20)
+        o = D.blocks["bat_was"][0]
+        to[:, o:] = 0.0
+        for m in range(20):                                                                                # each man's own row, and what is left of his last year
+            i = min(i for i, x in enumerate(played) if int(x[:2]) == m)
+            left[m] = np.exp(-(year[i] - 0.25) / fade)
+            to[man == m, o + i] = left[m]
+        k = priors.NAMES.index("r1")
+        P = f.probs(f.W)[:, k]
+        q = f.parts[1]
+        A = np.zeros((len(q.ix), D.p))
+        for i in range(D.p):
+            A[:, i] = q.of(np.eye(D.p)[:, [i]])[:, 0]
+        prec = f.X.toarray().T @ (f.X.toarray() * (P * (1 - P))[:, None]) + A.T @ (q.s * A) / 0.04 + np.diag(np.r_[1.0, np.zeros(20), 1e4, np.zeros(len(played))])
+        V = to @ np.linalg.inv(prec) @ to.T                                                                # of every pair of deliveries' errors, by themselves in r1
+        inn = np.arange(n) % 80
+        own, w = 0.0, 0.0
+        for j in range(80):
+            i = np.flatnonzero(inn == j)
+            for m in np.unique(man[i]):
+                a = np.where(man[i] == m, 1 / (man[i] == m).sum(), 0.0) - 1 / len(i)
+                own, w = own + (man[i] == m).sum() * a @ V[np.ix_(i, i)] @ a, w + (man[i] == m).sum()
+        new = 0.04 * (1 - left[man] ** 2).mean()
+        self.assertAlmostEqual(got[k, k] / (own / w + new), 1.0, delta=0.1)
+        self.assertGreater(new, 0.2 * got[k, k])                                                           # the part that is new is no small part
+
     def test_a_row_alone_in_the_design_is_pinned_down_as_informed_says(self):
         D = design(io=(1, "l0"), bat=(3, "bat"), cs=(["x|1"], "cs"))
         X = matrix(D, [np.zeros(600, int), np.arange(600) % 3, np.zeros(600, int)])
@@ -253,30 +309,180 @@ class Small(OneThread):
             self.assertAlmostEqual(slope, 0.5 * float(np.trace(P @ (S - R) @ P @ E)) / h, delta=1e-3 * max(1, abs(slope)))
 
 
-    def test_a_chain_of_seasons_is_weighed_as_a_whole(self):
-        """Chains' sums against dense algebra, for hosts with four, two and three seasons."""
-        K, rng = priors.KM, np.random.default_rng(0)
-        part = priors.Part("walk_cs", np.array([1, 2, 3, 6, 8, 9]), np.array([0, 1, 2, 5, 7, 8]), np.ones((6, 1)), 0.04 * np.eye(K))
-        c = priors.Chains(part)
-        self.assertEqual(c.at.tolist(), [[0, 1, 2, 3], [5, 6, -1, -1], [7, 8, 9, -1]])
-        I, x, first, var = rng.uniform(1, 80, (10, K)), rng.normal(size=(10, K)) * 0.2, rng.uniform(0.01, 0.2, K), rng.uniform(0.001, 0.1, (3, K))
-        ll, one, left = c.solve(c.of(I), c.of(I * x), first, var)
-        for g, a in ((0, 0), (1, 4), (2, 9)):
-            want, ones, steps = 0.0, [], []
-            for ch in ([0, 1, 2, 3], [5, 6], [7, 8, 9]):
-                D = np.eye(len(ch)) - np.eye(len(ch), k=-1)                  # the first level and the steps
-                P = D.T @ np.diag([1 / first[a]] + [1 / var[g, a]] * (len(ch) - 1)) @ D
-                V, b = np.linalg.inv(P + np.diag(I[ch, a])), I[ch, a] * x[ch, a]
-                want += 0.5 * (b @ V @ b + np.linalg.slogdet(V)[1] + np.linalg.slogdet(P)[1])
-                ones.append(V[0, 0])
-                steps += np.diag(D @ V @ D.T)[1:].tolist()
-            self.assertAlmostEqual(ll[g, a], want, places=8)
-            self.assertAlmostEqual(one[g, a], np.mean(ones), places=12)
-            self.assertAlmostEqual(left[g, a], np.mean(steps), places=12)
+    def test_what_the_deliveries_say_of_a_walk_leaves_the_swings_open(self):
+        """`evidence` against dense algebra: the swings are averaged out, the other rows held, and an old delivery counts in full."""
+        f, W = self.f, self.f.W
+        rows, R = f.rows(["cs"]), f.rows(["re_inn"])
+        X, Z, P = (self.X[:, i].toarray().astype(float) for i in (rows, R)), None, f.probs(W)
+        X, Z = X
+        q = next(q for q in f.parts if q.name == "ridge_re_inn")
+        for k, (J, b) in enumerate(priors.evidence(f, W, rows)):
+            d, y = P[:, k] * (1 - P[:, k]), self.y == priors.FREE[k]
+            z = (y - P[:, k]) / d + X @ W[rows, k] + Z @ W[R, k]                 # each delivery's own value, seen with variance 1 / d
+            V = np.linalg.inv(np.diag(1 / d) + Z @ Z.T * q.cov[k, k])
+            np.testing.assert_allclose(J, X.T @ V @ X, rtol=1e-6, atol=1e-6)
+            np.testing.assert_allclose(b, X.T @ V @ z, rtol=1e-6, atol=1e-6)
+
+    def test_what_the_deliveries_say_of_a_man_s_years_in_all_outcomes_together(self):
+        """`across` against dense algebra: matches, innings, stages and spells whose swings move together across the outcomes, all averaged out
+        at once; some deliveries lie outside every match; the fit has not come to rest, so the swings pull too."""
+        K, rng, n = priors.KM, np.random.default_rng(3), 480
+        D = design(io=(2, "l0"), bat=(4, "bat"), rows=(9, "bat"), re_match=(4, "rm"), re_inn=(8, "ri"), re_short=(16, "rsh"), re_spell=(30, "rsp"), cs=(["x|1"], "cs"))
+        inside, m = np.arange(n) < 460, np.arange(n) // 115
+        col = lambda v: np.where(inside, v, -1)
+        X = matrix(D, [rng.integers(0, 2, n), rng.integers(0, 4, n), rng.integers(-1, 9, n), col(m), col(np.arange(n) // 58), col(np.minimum(np.arange(n) // 29, 15)),
+                       col(np.minimum(m * 7 + rng.integers(0, 8, n), 29)), np.zeros(n, int)])
+        near = lambda by: by * (lambda A: A @ A.T / K + 0.3 * np.ones((K, K)) + 0.1 * np.eye(K))(rng.normal(size=(K, K)))
+        cov = {"ridge_re_match": near(0.05), "ridge_re_inn": near(0.03), "ridge_re_short": near(0.1), "ridge_re_spell": near(0.08)}
+        lam = {**LAM, "rm": 1.0, "rsh": 1.0, "rsp": 1.0, "cs": 100.0}
+        f = priors.PriorFitter(X, rng.choice(11, n, p=RATES / RATES.sum()), np.ones(n), D, lam, cov)
+        W = rng.normal(0, 0.1, (D.p, K)) + np.log(RATES[priors.FREE] / RATES[priors.REF]) * (np.arange(D.p) < 2)[:, None]
+        rows, R = f.rows(["rows"]), f.rows(list(k[6:] for k in cov))
+        I, g = priors.across(f, W, rows)
+        P, A, Z = f.probs(W), X[:, rows].toarray().astype(float), X[:, R].toarray().astype(float)
+        C = np.einsum("ia,ab->iab", P, np.eye(K)) - np.einsum("ia,ib->iab", P, P)
+        r = (f.y[:, None] == np.array(priors.FREE)) - P
+        block = lambda U, V: np.einsum("ij,iab,ik->jakb", U, C, V, optimize=True).reshape(U.shape[1] * K, V.shape[1] * K)
+        S, prec = block(Z, Z), np.zeros((len(R) * K,) * 2)
+        for j, z in enumerate(R):
+            name = next(q.name for q in f.parts if z in q.ix)
+            prec[j * K:j * K + K, j * K:j * K + K] = np.linalg.inv(cov[name])
+        V = np.linalg.inv(S + prec)
+        T, h = block(A, Z), (Z.T @ r).ravel() - prec @ W[R].ravel()
+        J, u = block(A, A) - T @ V @ T.T, (A.T @ r).ravel() - T @ V @ h
+        for j in range(len(rows)):
+            np.testing.assert_allclose(I[j], J[j * K:j * K + K, j * K:j * K + K], rtol=1e-8, atol=1e-8)
+        np.testing.assert_allclose(g.ravel(), u, rtol=1e-8, atol=1e-8)
+        some = np.r_[:15, D.p - 1]                                                                  # and a fit without swings
+        bare = priors.PriorFitter(X[:, some], f.y, np.ones(n), design(io=(2, "l0"), bat=(4, "bat"), rows=(9, "bat"), cs=(["x|1"], "cs")), LAM)
+        I, g = priors.across(bare, W[some], rows)
+        P = bare.probs(W[some])
+        np.testing.assert_allclose(g, A.T @ ((f.y[:, None] == np.array(priors.FREE)) - P), atol=1e-8)
+        np.testing.assert_allclose(np.einsum("jaa->ja", I), A.T @ (P * (1 - P)), atol=1e-8)
+
+    def test_a_man_s_years_are_weighed_as_a_whole(self):
+        """`Careers` against dense algebra, for men who played three years, one and four, some with years off between them."""
+        K, rng, fade, played = priors.KM, np.random.default_rng(0), 5.0, {"a": (1, 2, 5), "b": (3,), "c": (1, 2, 3, 6)}
+        D = design(io=(1, "l0"), bat=(list(played), "bat"), bat_was=([f"{m}|{y:02d}" for m, ys in played.items() for y in ys], "bat"))
+        cov = np.diag(rng.uniform(0.01, 0.2, K))
+        q = priors.Careers(D.blocks, "bat_was", fade, np.ones(D.p), cov)
+        V, J = np.zeros((len(q.ix), D.p)), rng.uniform(1, 80, (len(q.year), K))
+        for i in range(D.p):
+            V[:, i] = q.of(np.eye(D.p)[:, [i]])[:, 0]
+        left, unsure = [np.exp(-0.75 / fade), np.exp(-2.75 / fade), np.exp(-0.75 / fade)], q.unsure(J)
+        self.assertTrue(np.allclose(q.after[q.last], left))
+        for k in (0, 3, 7):
+            C = np.linalg.inv((V.T @ np.diag(q.s[:, 0] / cov[k, k]) @ V)[1:, 1:])                    # of the three men's halves and their years'
+            for m, (name, ys) in enumerate(played.items()):
+                r, y = [3 + i for i in np.flatnonzero(q.man == m)], np.array(ys, float)
+                self.assertAlmostEqual(C[m, m], cov[k, k])                                           # each half has the part's spread
+                self.assertTrue(np.allclose(C[np.ix_(r, r)], cov[k, k] * np.exp(-np.abs(y[:, None] - y) / fade)))
+                self.assertTrue(np.allclose(C[m, r], 0))
+                G = np.zeros((len(ys) + 1, len(C)))                                                  # the levels of his years, and the one to come
+                G[:, m], G[range(len(ys)), r], G[-1, r[0]] = 1.0, 1.0, left[m]
+                S = G @ C @ G.T
+                S[-1, -1] += cov[k, k] * (1 - left[m] ** 2)
+                A = S[-1, -1] - S[-1, :-1] @ np.linalg.solve(S[:-1, :-1] + np.diag(1 / J[q.man == m, k]), S[:-1, -1])
+                self.assertAlmostEqual(unsure[m, k], A, places=10)
+                e = np.linalg.eigvalsh(np.sqrt(np.outer(J[q.man == m, k], J[q.man == m, k])) * S[:-1, :-1] / cov[k, k])
+                self.assertTrue(np.allclose(np.sort(q.through(J[:, k])[0][m])[-len(ys):], e))
+
+    def test_careers_are_as_likely_as_dense_algebra_says(self):
+        """`by_career`: the likelihood, its slope and its curvature in the covariance, for men of three, one and four years whose outcomes the
+        deliveries know together; and `most_likely` ends where no nearby covariance does better."""
+        K, rng, fade, played = priors.KM, np.random.default_rng(1), 5.0, {"a": (1, 2, 5), "b": (3,), "c": (1, 2, 3, 6)}
+        D = design(io=(1, "l0"), bat=(list(played), "bat"), bat_was=([f"{m}|{y:02d}" for m, ys in played.items() for y in ys], "bat"))
+        q = priors.Careers(D.blocks, "bat_was", fade, np.ones(D.p), np.eye(K))
+        near = lambda k, by: (lambda Z: Z @ Z.transpose(0, 2, 1) * by)(rng.normal(size=(k, K, 2 * K)) / np.sqrt(2 * K))
+        I, C, E = near(8, 30.0), near(1, 0.05)[0], near(1, 1.0)[0] * 0.01
+        B = np.einsum("jab,jb->ja", I, rng.normal(0, 0.3, (8, K)))
+        R = np.zeros((8, 8))
+        for m, ys in enumerate(played.values()):
+            y, i = np.array(ys, float), np.flatnonzero(q.man == m)
+            R[np.ix_(i, i)] = 1 + np.exp(-np.abs(y[:, None] - y) / fade)
+        J = np.zeros((8 * K, 8 * K))
+        for i in range(8):
+            J[i * K:i * K + K, i * K:i * K + K] = I[i]
+
+        def dense(C):                                                                               # up to a constant
+            S = np.kron(R, C)
+            return 0.5 * (B.ravel() @ S @ np.linalg.solve(np.eye(8 * K) + J @ S, B.ravel()) - np.linalg.slogdet(np.eye(8 * K) + J @ S)[1])
+        L, Li = priors.root(C), priors.root(C, -0.5)
+        ll, M, G, know = priors.by_career(q, I, B)(C, L, Li)
+        self.assertAlmostEqual(ll, dense(C), places=8)
+        h, X = 1e-3, Li @ E @ Li
+        self.assertAlmostEqual(0.5 * np.trace(X @ M), (dense(C + h * E) - dense(C - h * E)) / (2 * h), places=5)
+        S = np.kron(R, C)                                                                           # the curvature expected of such data
+        V = S - S @ np.linalg.solve(np.linalg.inv(J) + S, S)
+        Q = np.kron(np.linalg.inv(np.linalg.cholesky(R)), Li) @ (S - V) @ np.kron(np.linalg.inv(np.linalg.cholesky(R)), Li).T
+        X8 = np.kron(np.eye(8), X)
+        self.assertAlmostEqual(np.einsum("abcd,bc,da->", G.reshape(K, K, K, K), X, X), np.trace(X8 @ Q @ X8 @ Q), places=8)
+        self.assertTrue(np.allclose(know, sum(Q[i * K:i * K + K, i * K:i * K + K] for i in range(8))))
+        apart, own = 0.05 * np.eye(K), 8.0
+        worth = lambda C: dense(C) - 0.5 * own * (np.linalg.slogdet(C)[1] + np.trace(apart @ np.linalg.inv(C)))
+        best = priors.most_likely(apart, priors.by_career(q, I, B), own)
+        for _ in range(10):
+            Z = priors.root(best) @ (np.eye(K) + 0.05 * (lambda A: A + A.T)(rng.normal(size=(K, K)))) @ priors.root(best)
+            self.assertLess(worth(Z), worth(best) + 1e-6)
+
+    def test_the_sizes_of_the_walks_are_the_most_likely_ones(self):
+        """`resize_walks` against the density of what the deliveries say, for any one size a little larger or smaller."""
+        f, W = self.f, self.f.W
+        rows, K = f.rows(["cs"]), priors.KM
+        at = {r: i for i, r in enumerate(rows)}
+        with mock.patch.object(priors, "FEW", 1), mock.patch.object(priors, "spreads", lambda ll: np.exp(priors.LV[ll.argmax(0)])):
+            out = priors.resize_walks(f, W, sweeps=60)
+        self.assertEqual(sorted(out), ["ridge_cs", "walk_cs"])
+        named, seen = {q.name: q for q in f.parts}, list(priors.evidence(f, W, rows))
+
+        def ll(k, v):
+            A = np.zeros((len(rows), len(rows)))
+            for name, x in v.items():
+                q = named[name]
+                for i, r in enumerate(q.ix):
+                    d = np.zeros(len(rows))
+                    d[at[r]] = 1.0
+                    if q.prev is not None:
+                        d[at[q.prev[i]]] = -1.0
+                    A += np.outer(d, d) / x
+            J, b = seen[k]
+            return 0.5 * (b @ np.linalg.solve(J + A, b) - np.linalg.slogdet(J + A)[1] + np.linalg.slogdet(A)[1])
+        for k in range(K):
+            best = {n: c[k, k] for n, (c, _) in out.items()}
+            for n in best:
+                for z in (0.8, 1.25):
+                    x = {**best, n: best[n] * z}
+                    if priors.SMALL ** 2 < x[n] < priors.LARGE ** 2:
+                        self.assertLess(ll(k, x), ll(k, best) + 1e-6, (n, k, z))
+        for c, g in out.values():
+            self.assertGreater(np.linalg.eigvalsh(c).min(), 0.0)
+            self.assertTrue(((g > 0) & (g <= 1)).all())
 
 
 # %% known answers
 class Recovery(OneThread):
+    def test_a_spread_is_found_though_old_deliveries_fade(self):
+        """400 men with 100 deliveries each, which count 0.3 or 0.5. Taken for so many fewer deliveries, they would say that the men hardly
+        differ: what looks like the noise of 40 balls is what 100 leave."""
+        K, rng, n = priors.KM, np.random.default_rng(3), 40000
+        at = priors.NAMES.index
+        D = design(io=(1, "l0"), bat=(400, "bat"), cs=(["x|1"], "cs"))
+        X = matrix(D, [np.zeros(n, int), rng.integers(0, 400, n), np.zeros(n, int)])
+        W = np.vstack([np.log(RATES[priors.FREE] / RATES[priors.REF])[None], rng.normal(0, 0.3, (400, K)), np.zeros((1, K))])
+        y, w, lam = draw(X, W, rng), np.where(rng.random(n) < 0.5, 0.3, 0.5), {**LAM, "l0": 0.1, "cs": 100.0, "bat": 100.0}
+        got = {}
+        for name in ("fading", "none"):
+            with mock.patch.object(priors, "fading", priors.fading if name == "fading" else lambda X, w: np.ones(X.shape[1])):
+                got[name] = np.sqrt(np.diag(np.array(priors.size(X, y, w, D, lam, rounds=8, probes=4, say=lambda s: None)[0]["ridge_bat"])))
+        ks = [at(o) for o in ("r1", "r2", "r4")]
+        self.assertAlmostEqual((got["fading"] / W[1:401].std(0))[ks].mean(), 1.0, delta=0.08)       # against the men who were drawn
+        self.assertLess((got["none"] / W[1:401].std(0))[ks].max(), 0.6)
+        f = priors.PriorFitter(X, y, w, D, lam)
+        half = priors.PriorFitter(X, y, 0.5 * w, D, lam)
+        np.testing.assert_allclose(half.count, 0.5 * f.count, rtol=1e-6)
+        i = X[:, 7].nonzero()[0]
+        self.assertAlmostEqual(f.count[7], (w[i] ** 2).sum() / w[i].sum(), places=6)
+
     def test_the_steps_of_a_walk_are_found_from_either_side(self):
         """12 hosts over 11 seasons in 24,000 balls, every step 0.08: weighed one by one the steps came out at several times that."""
         K, rng, n, sd = priors.KM, np.random.default_rng(2), 24000, 0.08
@@ -293,6 +499,69 @@ class Recovery(OneThread):
             ends.append(np.sqrt(np.diag(np.array(pri["walk_cs"])))[runs])
         self.assertLess(np.abs(np.log(np.array(ends) / sd)).max(), np.log(2.0), ends)        # one draw of 120 steps, seen through 1.2 innings each
         self.assertLess(np.abs(np.log(ends[0] / ends[1])).max(), np.log(1.3), ends)          # the data cannot tell a fifth more from a fifth less
+
+    def test_men_who_change(self):
+        """400 men over six years of 60 balls each, half of whose spread comes and goes: it comes back from either side, and what the fit expects of
+        them next is neither too bold nor too shy. Read as if men never changed, the same deliveries make it too bold."""
+        K, rng, men, years, balls, fade = priors.KM, np.random.default_rng(6), 400, 6, 60, 3.0
+        n = men * years * balls
+        man, k = np.arange(n) // (years * balls), np.arange(n) // balls % years                 # k = 0: the last year
+        ids, labels = [f"{m:03d}" for m in range(men)], [f"{m:03d}|{y:02d}" for m in range(men) for y in range(1, years + 1)]
+        D = design(io=(1, "l0"), bat=(ids, "bat"), cs=(["x|1"], "cs"), bat_was=(labels, "bat"))
+        W, left, o, o2 = np.zeros((D.p, K)), np.exp(-1 / fade), D.blocks["bat"][0], D.blocks["bat_was"][0]
+        W[0], W[o:o + men] = np.log(RATES[priors.FREE] / RATES[priors.REF]), rng.normal(0, 0.2, (men, K))
+        W[o2::years] = rng.normal(0, 0.2, (men, K))
+        for y in range(1, years):
+            W[o2 + y::years] = left * W[o2 + y - 1::years] + 0.2 * np.sqrt(1 - left ** 2) * rng.normal(size=(men, K))
+        next_ = np.exp(-0.75 / fade)
+        true = W[o:o + men] + next_ * W[o2::years] + 0.2 * np.sqrt(1 - next_ ** 2) * rng.normal(size=(men, K))
+        X = matrix(D, [np.zeros(n, int), man, np.zeros(n, int), man * years + k])
+        y, w, lam, at = draw(X, W, rng), np.ones(n), {**LAM, "l0": 0.1, "cs": 100.0, "fade": fade}, [priors.NAMES.index(o) for o in ("r1", "r4", "r2", "wicket")]
+        got = []
+        for start in (0.05, 0.6):
+            pri, fitted, _ = priors.size(X, y, w, D, {**lam, "bat": start ** -2}, rounds=8, probes=3, say=lambda s: None)
+            got.append(np.sqrt(np.diag(np.array(pri["ridge_bat"])))[at])
+        self.assertLess(np.abs(np.mean(got, 1) - 0.2).max(), 0.02, got)
+        self.assertLess(np.abs(np.array(got) - 0.2).max(), 0.08, got)
+        self.assertLess(np.abs(np.log(got[0] / got[1])).max(), 0.06, got)
+        slope = lambda said: np.mean([(said[:, a] @ true[:, a]) / (said[:, a] @ said[:, a]) for a in at])
+        error = lambda said: ((said - true)[:, at] ** 2).mean()
+        fitr = priors.PriorFitter(X, y, w, D, lam, pri)
+        fitr.solve(fitted)
+        said = fitr.W[o:o + men] + next_ * fitr.W[o2::years]
+        self.assertLess(abs(slope(said) - 1), 0.15)
+        sure = 1 / fitr.hessian_diag()[o:o + men][:, at]                                            # and it knows how far off it is
+        self.assertLess(abs(((said - true)[:, at] ** 2 / sure).mean(0)[:3].mean() - 1), 0.15)
+        D2, lam2 = design(io=(1, "l0"), bat=(ids, "bat"), cs=(["x|1"], "cs")), {**LAM, "l0": 0.1, "cs": 100.0}
+        never = priors.size(matrix(D2, [np.zeros(n, int), man, np.zeros(n, int)]), y, w, D2, lam2, rounds=8, probes=3, say=lambda s: None)[1][1:1 + men]
+        self.assertLess(slope(never), slope(said) - 0.08)
+        self.assertLess(error(said), 0.98 * error(never))
+
+    def test_good_days_are_not_taken_for_good_men(self):
+        """300 men over four years of two innings, and 60 grounds of ten innings: their outcomes move apart, but the days on which they are seen lift
+        all outcomes at once. Read one outcome at a time, such days would look like ten witnesses to a man who is up in everything."""
+        K, rng, men, years, balls, fade = priors.KM, np.random.default_rng(8), 300, 4, 50, 3.0
+        inns = men * years * 2
+        n, inn = inns * balls, np.arange(inns * balls) // balls
+        man, k, where = inn // (years * 2), inn // 2 % years, (np.arange(inns) * 7 % 60)[inn]
+        ids, labels = [f"{m:03d}" for m in range(men)], [f"{m:03d}|{y:02d}" for m in range(men) for y in range(1, years + 1)]
+        D = design(level=(["all"], "lv"), bat=(ids, "bat"), venue=(60, "venue"), re_inn=(inns, "ri"), cs=(["x|1"], "cs"), bat_was=(labels, "bat"))
+        o = {b: v[0] for b, v in D.blocks.items()}
+        W, left, day = np.zeros((D.p, K)), np.exp(-1 / fade), 0.12 * np.ones((K, K)) + 0.002 * np.eye(K)
+        W[0], W[o["bat"]:][:men] = np.log(RATES[priors.FREE] / RATES[priors.REF]), rng.normal(0, 0.15, (men, K))
+        W[o["venue"]:][:60], W[o["re_inn"]:][:inns] = rng.normal(0, 0.15, (60, K)), rng.multivariate_normal(np.zeros(K), day, inns)
+        W[o["bat_was"]::years] = rng.normal(0, 0.15, (men, K))
+        for y in range(1, years):
+            W[o["bat_was"] + y::years] = left * W[o["bat_was"] + y - 1::years] + 0.15 * np.sqrt(1 - left ** 2) * rng.normal(size=(men, K))
+        X = matrix(D, [np.zeros(n, int), man, where, inn, np.zeros(n, int), man * years + k])
+        lam = {**LAM, "lv": 1e-4, "venue": 40.0, "ri": 10.0, "bat": 40.0, "cs": 1e4, "fade": fade}
+        pri = priors.size(X, draw(X, W, rng), np.ones(n), D, lam, priors={"ridge_re_inn": day}, rounds=6, probes=3, say=lambda s: None, hold=["ridge_re_inn"])[0]
+        runs = [priors.NAMES.index(x) for x in ("wicket", "r1", "r2", "r4")]
+        for part in ("ridge_bat", "ridge_venue"):
+            C = np.array(pri[part])[np.ix_(runs, runs)]
+            sd = np.sqrt(np.diag(C))
+            self.assertAlmostEqual(sd.mean(), 0.15, delta=0.03, msg=part)
+            self.assertLess(abs((C / np.outer(sd, sd))[np.triu_indices(4, 1)].mean()), 0.25, part)
 
     def test_a_shared_scale_and_a_correlation_come_back(self):
         """250 men whose runs move together, their dismissals apart, over 100 innings whose scoring swings: 25,000 balls."""
@@ -344,7 +613,7 @@ class Recovery(OneThread):
             np.testing.assert_allclose((y / x)[:2, [at("wicket"), at("r1"), at("r4")]], 1.0, atol=0.05)
             np.testing.assert_allclose((y / x)[2, [at("r1"), at("r4")]], 1.0, atol=0.12)
         self.assertAlmostEqual(c[0, at("wicket")], 0.25, delta=0.09)
-        self.assertLess(abs(np.log(c[2] / 0.06).mean()), np.log(2.0))      # 42 steps seen through three matches a year: one outcome says little, ten more
+        self.assertLess(c[2].max(), 2 * 0.06)                # and matches that differ are not taken for years that do (it was three to seven times too much)
 
     def test_a_forecast_without_swings_knows_who_is_still_in(self):
         """1,500 innings with the same chance of a wicket on every ball of an innings but a good or bad day behind it (sd 0.8): those still

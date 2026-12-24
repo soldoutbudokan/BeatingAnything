@@ -35,7 +35,8 @@ def sides(f, sp, matches, seed=0):
         teams = d["bat_team"].astype(str).drop_duplicates().tolist()
         if len(teams) < 2:
             continue
-        job = {"id": mid, "opts": {"venue": str(d["venue"].iloc[0]), "country": str(d["country"].iloc[0]), "batFirst": "A", "night": bool(d["night"].iloc[0])}}
+        job = {"id": mid, "opts": {"venue": str(d["venue"].iloc[0]), "country": str(d["country"].iloc[0]), "batFirst": "A", "night": bool(d["night"].iloc[0]),
+                                    "toss": ("bat", "field")[len(out) % 2]}}
         for side, t in zip("AB", teams):
             bat, bowl = d[d["bat_team"].astype(str) == t], d[d["bowl_team"].astype(str) == t]
             order = [p for p in bat.groupby("batter")["bat_pos"].min().sort_values().index if p in sp["batters"]]
@@ -80,6 +81,7 @@ def frame(key, jobs, results, sp, M, overs):
         b["bat_team"] = np.where(side == 1, job["A"]["name"], job["B"]["name"])
         b["bowl_team"] = np.where(side == 1, job["B"]["name"], job["A"]["name"])
         b["country"], b["venue"], b["night"] = job["opts"]["country"], job["opts"]["venue"], job["opts"]["night"]
+        b["chose"] = {"bat": 1, "field": 0}.get(job["opts"].get("toss"), -1)
         for i, p in enumerate(CLASSES):
             b["p_" + p] = log[:, 9 + i]
         rows.append(b)

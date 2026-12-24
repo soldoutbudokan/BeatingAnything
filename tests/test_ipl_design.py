@@ -14,7 +14,7 @@ from models.ipl.config import CLASSES, REF, STATIC, TIERS
 from models.ipl.prep import AGE_LABELS, BF_EDGES, EXP_LABELS, RRR_EDGES, bucket, home_sides, of_delivery
 
 try:
-    from models.intl.fit import RANDOM
+    from models.intl.fit import RANDOM, forecast_part
     from models.ipl import design, final_fit, parity, ratings
     from models.ipl.fit import design_opts, fit_model, indices
     from models.ipl.holdout import forecast
@@ -130,6 +130,23 @@ class Rows(unittest.TestCase):
         np.testing.assert_array_equal(ha[:, 0], f["venue"].str[-1] == f["bat_team"])
         self.assertTrue((ha.sum(1) <= 1).all())
 
+    def test_men_who_change_have_a_row_a_year_and_a_forecast_what_is_left_of_the_last(self):
+        lam = {**self.lam, "fade": 5.0}
+        D, X = design.build(self.f, self.cov, *self.idx, design_opts(self.f, lam))
+        o, labels, _ = D.blocks["bat_was"]
+        i, j = X[:, o:o + len(labels)].nonzero()
+        self.assertEqual(i.tolist(), list(range(len(self.f))))
+        years = np.where(self.f["date"].dt.year == 2020, "|01", "|02")                                 # the fit ends with the season of 2020
+        self.assertEqual([labels[k] for k in j], (self.f["batter"] + years).tolist())
+        W = np.random.default_rng(0).normal(size=(D.p, 10))
+        g = forecast_part(dict(W=W, p=D.p, blocks=D.blocks, idx={}, lam=lam))
+        D2, X2 = design.build(self.f, self.cov, *self.idx, design_opts(self.f, g["lam"]))
+        for i, p in enumerate(self.idx[0]):
+            last = next(y for y in (1, 2) if f"{p}|0{y}" in labels)                                    # not everybody played in 2020
+            both = W[D.blocks["bat"][0] + i] + np.exp(-(last - 0.25) / 5) * W[o + labels.index(f"{p}|0{last}")]
+            np.testing.assert_allclose(g["W"][D2.blocks["bat"][0] + i], both)
+        self.assertEqual((X2.shape[1], {k: v[0] for k, v in D2.blocks.items()}), (len(g["W"]), {k: v[0] for k, v in g["blocks"].items()}))
+
     def test_men_and_grounds_the_fit_has_not_met_have_no_row_and_a_year_to_come_is_like_the_last(self):
         g = self.f.tail(50).assign(batter="new", bowler="man", venue="elsewhere", date=pd.Timestamp("2031-04-01"), comp_season="IPL|2031")
         X = design.build(g, self.cov, *self.idx, self.opts)[1]
@@ -152,7 +169,7 @@ class ThroughToTheSimulator(unittest.TestCase):
         D, _ = design.build(cls.f, cls.cov, *idx, opts)
         W, given = rng.normal(0, .1, (D.p, 10)), rng.normal(0, .1, (D.p, 10))
         W[0], given[0] = (np.delete(np.log(CHANCE / CHANCE[REF]), REF) for _ in range(2))           # the overall level
-        half = {"ridge_" + b: (np.eye(10) * .01).tolist() for b in RANDOM if b in D.blocks}
+        half = {"ridge_" + b: (np.eye(10) * .04).tolist() for b in RANDOM if b in D.blocks}
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.path = Path(tmp.name) / "model.pkl"
@@ -177,10 +194,17 @@ class ThroughToTheSimulator(unittest.TestCase):
         off = {**self.raw, "free_hit": self.raw["last_ball"], "last_ball": self.raw["free_hit"]}
         self.assertGreater(parity.fit_gap(self.M, self.BAT, self.BOWL, self.cov, self.styles, off, self.sides, "ground A", "IPL|2020", n=6)["gap"].max(), parity.CLOSE)
 
-    def test_a_forecast_leaves_the_swings_out(self):
+    def test_a_forecast_leaves_the_swings_out_and_has_men_as_they_are_now(self):
         X = design.build(self.f, self.cov, *self.idx, self.opts)[1]
-        own = np.concatenate([np.arange(o, o + len(labels)) for b, (o, labels, _) in self.D.blocks.items() if b not in RANDOM])
-        eta = np.insert(np.asarray(X[:, own] @ self.W[own]), REF, 0.0, axis=1)
+        own = np.concatenate([np.arange(o, o + len(labels)) for b, (o, labels, _) in self.D.blocks.items() if b not in (*RANDOM, "bat_was", "bowl_was")])
+        eta = np.asarray(X[:, own] @ self.W[own])
+        for block, who in (("bat_was", "batter"), ("bowl_was", "bowler")):          # what is left of a man's last year, whatever year the delivery is from
+            o, labels, _ = self.D.blocks[block]
+            last = {}
+            for k, (p, y) in enumerate(x.rsplit("|", 1) for x in labels):
+                last.setdefault(p, np.exp(-(int(y) - 0.25) / 5) * self.W[o + k])
+            eta += np.stack([last[p] for p in self.f[who]])
+        eta = np.insert(eta, REF, 0.0, axis=1)
         P = np.exp(eta) / np.exp(eta).sum(1, keepdims=True)
         np.testing.assert_allclose(forecast(self.path, self.f, self.cov), P, atol=1e-6)
 

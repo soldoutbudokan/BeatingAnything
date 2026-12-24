@@ -15,8 +15,8 @@ import pandas as pd
 import scipy.sparse as sp
 
 from models.intl import records
-from models.intl.config import (AGE_LABELS, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, REF, REGION, REM4_EDGES,
-                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES,
+from models.intl.config import (AGE_LABELS, AHEAD, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, PAST, REF, REGION, REM4_EDGES,
+                                ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TOSS_OVERS,
                                 TYPES6)
 from models.intl.records import PREFIX, SOURCES
 from models.ipl.crease import FARM, PAIR, pair_group, pair_rows
@@ -91,10 +91,48 @@ def fit_idx(f, lam, ref, idx=None):
     idx = dict(idx or indices(f))
     if "bat_recent" in lam or "bowl_recent" in lam:
         idx["recent_from"] = str((pd.Timestamp(ref) - pd.Timedelta(days=round(365.25 * lam.get("recent_yrs", 3.0)))).date())
+    if "fade" in lam:
+        idx.update(past_idx(f, ref))
     for name, key in RANDOM.items():
         if key in lam:
             idx[name] = sorted(set(random_labels(f, name, lam)) - {""})
     return idx
+
+
+def past_labels(f, name, idx):
+    """Whose year each delivery of the fit belongs to, 'man|01' in the last twelve months before its end; '' after the end."""
+    days = (pd.Timestamp(idx["fit_end"]) - f["date"]).dt.days
+    year = (days.clip(lower=0) // 365.25 + 1).astype(int).astype(str).str.zfill(2)
+    return (f["batter" if PAST[name] == "bat" else "bowler"].astype(str) + "|" + year).where(days >= 0, "")
+
+
+def past_idx(f, end):
+    """What `put_years` needs to know of a fit on the deliveries f, up to the day `end`."""
+    idx = {"fit_end": str(pd.Timestamp(end).date())}
+    return {**idx, **{name: sorted(set(past_labels(f, name, idx)) - {""}) for name in PAST}}
+
+
+def put_years(D, put, f, idx, fade, row):
+    """Adds the years of men who change (config.PAST) to a design: each delivery of the fit has its man's row for that year, and one after its
+    end what is left of his last year. row: {"bat": the batter's row in that block, "bowl": the bowler's}, -1 for a man without one."""
+    for name, of in PAST.items():
+        D.add(name, idx[name], of)
+        was = past_labels(f, name, idx)
+        put(name, was.map({x: i for i, x in enumerate(idx[name])}).fillna(-1).to_numpy())
+        man, _, last, left = careers(D.blocks, name, fade)
+        his = np.full(len(D.blocks[of][1]), -1)
+        his[man[last]] = np.flatnonzero(last)
+        at = np.where((was == "").to_numpy() & (row[of] >= 0), his[row[of]], -1)
+        put(name, at, v=left[at])
+
+
+def careers(blocks, name, fade):
+    """The years of men (config.PAST) as chains, each man's last year first and then back in time: (his row in the block they go with, the year,
+    whether it is his last, how much of the year after it is left in it, or, of his last year, in the matches to come)."""
+    who, year = zip(*(x.rsplit("|", 1) for x in blocks[name][1]))
+    man, year = pd.Index(np.asarray(blocks[PAST[name]][1]).astype(str)).get_indexer(who), np.array(year, float)
+    last = np.r_[True, man[1:] != man[:-1]]
+    return man, year, last, np.exp(-np.where(last, year - 0.5 + AHEAD, year - np.r_[0.0, year[:-1]]) / fade)     # a year stands for its middle
 
 
 def random_labels(f, name, lam=()):
@@ -262,6 +300,10 @@ def build_design(f, idx, fmt, lam):
             at += np.searchsorted(SETUP_LEFT, f["rem_ov"].to_numpy(float), side="right")
             D.add("setup", [f"lead{a}_left{b}" for a in range(len(SETUP_LEAD) + 1) for b in range(nt)], "setup")
             put("setup", np.where(inn == 2, at, -1))
+        if "toss" in lam:    # the first innings of a side that was put in, and of one that chose to bat: a captain has seen the pitch
+            nt, chose = len(TOSS_OVERS), f["chose"].to_numpy().astype(np.int64)
+            D.add("toss", [f"{who}_from_{o}" for who in ("put_in", "chose") for o in TOSS_OVERS], "toss")
+            put("toss", chose * nt + np.searchsorted(TOSS_OVERS, f["over"].to_numpy(), side="right") - 1, mask=(inn == 0) & (chose >= 0))
         p12 = f["pos12_b"].to_numpy().astype(np.int64)
         D.add("pos12", [f"pos{b}_wk{g}" for b in range(10) for g in range(3)], "sit")
         put("pos12", np.where(p12 >= 0, p12 * 3 + wkg, -1))
@@ -444,7 +486,9 @@ def build_design(f, idx, fmt, lam):
             else:
                 D.add("step_" + sid, [f"{s_['who']}_{s_['kind']}"], "step_" + sid)
                 put("step_" + sid, np.zeros(n, np.int64), mask=on & (f[s_["kind"] + "_team"].astype(str) == s_["who"]).to_numpy())
-    for name, key in RANDOM.items():   # these come last, so that `forecast_part` can cut them off
+    if "fade" in lam:                  # from here on the rows that `forecast_part` cuts off
+        put_years(D, put, f, idx, lam["fade"], {"bat": bi, "bowl": wi})
+    for name, key in RANDOM.items():
         if key in lam:   # a match the fit has not seen has no term
             D.add(name, idx[name], key)
             put(name, random_labels(f, name, lam).map({x: i for i, x in enumerate(idx[name])}).fillna(-1).to_numpy())
@@ -453,11 +497,11 @@ def build_design(f, idx, fmt, lam):
 
 
 def forecast_part(m):
-    """A saved fit as a forecast and a rating use it: without its swings (the last rows of the design), with the overall level inside the
-    block of overs, where every delivery has one row, and with the wickets down inside the block of innings, phase and wickets (their own
-    rows stay, at nothing). "given": the same
-    of the rates given the swings, for a fit that has them (priors.PriorFitter); the simulator, which draws the swings, runs on those."""
-    gone = [b for b in RANDOM if b in m["blocks"]]
+    """A saved fit as a forecast and a rating use it: without its swings and its men's years (the last rows of the design), of which what is
+    left in the matches to come goes into the men's own rows; with the overall level inside the block of overs, where every delivery has one
+    row, and with the wickets down inside the block of innings, phase and wickets (their own rows stay, at nothing). "given": the same of the
+    rates given the swings, for a fit that has them (priors.PriorFitter); the simulator, which draws the swings, runs on those."""
+    gone = [b for b in (*PAST, *RANDOM) if b in m["blocks"]]
     if not gone and "level" not in m["blocks"] and "wk" not in m["blocks"]:
         return m
     p, top = min([m["blocks"][b][0] for b in gone] + [len(m["W"])]), int("level" in m["blocks"])       # its one row is the first
@@ -471,13 +515,23 @@ def forecast_part(m):
             (o, labels, _), (o2, downs, _) = m["blocks"]["ipw"], m["blocks"]["wk"]
             W[o:o + len(labels)] += np.tile(W[o2:o2 + len(downs)], (len(labels) // len(downs), 1))
             W[o2:o2 + len(downs)] = 0.0
+        for b in gone:
+            if b in PAST:
+                man, _, last, left = careers(m["blocks"], b, m["lam"]["fade"])
+                W[m["blocks"][PAST[b]][0] + man[last]] += left[last, None] * W[m["blocks"][b][0] + np.flatnonzero(last)]
         return W[top:p]
-    keys = [RANDOM[b] for b in gone] + ["lv"]
+    keys = [RANDOM[b] for b in gone if b in RANDOM] + ["lv", "fade"]
     return {**m, "W": cut(m["W"]), "p": p - top, "blocks": {b: (v[0] - top, *v[1:]) for b, v in m["blocks"].items() if b not in (*gone, "level")},
-            "idx": {k: v for k, v in m["idx"].items() if k not in gone}, "lam": {k: v for k, v in m["lam"].items() if k not in keys},
+            "idx": {k: v for k, v in m["idx"].items() if k not in (*gone, "fit_end")}, "lam": {k: v for k, v in m["lam"].items() if k not in keys},
             "start": {"W": m["W"], "blocks": m["blocks"]},      # the whole fit, for the next one to start from
-            "swings": gone,
+            "swings": [b for b in gone if b in RANDOM],
             **({"sd": m["sd"][top:p]} if "sd" in m else {}), **({"given": cut(m["given"])} if m.get("given") is not None else {})}
+
+
+def men_change(m):
+    """Whether the men of a saved fit have years of their own (config.PAST), also when it is read as a forecast. What a man has left of his last
+    year is then in his own row, however long ago that was."""
+    return any(b in (m.get("start") or m)["blocks"] for b in PAST)
 
 
 # %% fitter with random-walk blocks
@@ -589,6 +643,7 @@ def make_fitter(X, y, w, D, lam):
     """The fitter the settings call for: ridges, or with lam["priors"] (the name of a file in static/) the covariances that
     models/intl/priors.py sized, one for every part of the design."""
     if not lam.get("priors"):
+        assert "fade" not in lam, "men's levels by the year need sized priors"
         return RWFitter(X, y, w, D, lam)
     from models.intl.priors import PriorFitter, load
     d = load(lam["priors"])

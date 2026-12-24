@@ -50,7 +50,7 @@ TERMS = ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2",
          "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "spin_ov", "gs_ov", "tier", "new",
          "rm", "ri", "rsh", "rbat", "rbowl", "rsp")
 SPECS = {VARIANT: dict(half_life=HALF_LIFE, lam=LAM, fmt={}),
-         "odi_sized": dict(half_life=6.0, lam=config.sized(TERMS, "odi", short_overs=5), fmt={"debut_prior": "both", "sub_unrated": True, "captain": True})}
+         "odi_sized": dict(half_life=9.0, lam=config.sized(TERMS, "odi", short_overs=5, fade=5.0), fmt={"debut_prior": "both", "sub_unrated": True, "captain": True})}
 POOL_MONTHS, REF_MONTHS = 48, 46     # rated pool and reference deliveries behind the cut-off, as in the live ODI build
 N_SIMS = 10000
 MATCHES = folds.LIVE / "odi" / "matches.parquet"

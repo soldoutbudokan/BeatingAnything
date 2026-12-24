@@ -146,6 +146,12 @@ def night_matches(m, path=None):
     return set(t.loc[t["night"] == 1, "match_id"]) & set(m["match_id"].astype(str))
 
 
+def chose_to_bat(b, m):
+    """1 for every delivery of a match whose toss was won by a captain who chose to bat, 0 where he put the others in, -1 where it is not known."""
+    said = pd.Series(m["toss_decision"].astype(str).to_numpy(), m["match_id"].astype(str)).map({"bat": 1, "field": 0})
+    return b["match_id"].astype(str).map(said).fillna(-1).to_numpy().astype(np.int8)
+
+
 def free_hits(b):
     """Whether each delivery is a free hit: the last ball before it in the innings, wides apart, was a no-ball (ODIs, from the
     1 October 2007 rule)."""
@@ -364,6 +370,7 @@ def build(key):
     b["comp_season"] = b["country"] + "|" + b["season"]
     b["year"] = b["date"].dt.year.astype(str)
     b["night"] = b["match_id"].astype(str).isin(night_matches(m)).to_numpy()
+    b["chose"] = chose_to_bat(b, m)
     # ---- match state
     avail_q = overs_available(m) if key == "test" else None
     for c, v in {**match_state(b, key), **(time_left(b, m, avail_q) if key == "test" else {"free_hit": free_hits(b)})}.items():
@@ -398,7 +405,7 @@ def build(key):
             "score_before", "target", "lead_before", "since_w", "over_had", "bat_pos", "bat_pos_mean", "bowl_opm", "role_bat_row", "role_ns_row", "role_bowl_row",
             "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "xb_b", "xb_a", "xb_o", "xw_b", "xw_a", "xw_o",
             "bowl_legal_before", "pp_type", "reduced", "whole", "winner", "result", "brun_before"]
-    keep += ["rrr", "rrr_b", "wih_b", "free_hit"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b"]
+    keep += ["rrr", "rrr_b", "wih_b", "free_hit"] if key == "odi" else ["avail", "mo_b", "rem_ov", "wkg", "lead3_b", "pos12_b", "need4_b", "rr4_b", "spell_b", "chose"]
     f = b[keep].reset_index(drop=True)
     for c in ("season", "year", "country", "comp_season", "venue", "bat_hand", "bowl_subtype", "cls", "bat_team", "bowl_team"):
         f[c] = f[c].astype("category")

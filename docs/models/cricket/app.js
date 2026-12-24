@@ -192,7 +192,7 @@ CK.matchState = (sheet, SP) => {
 CK.sideDefault = sd => sd.order.join() === sd.def.order.slice(0, 11).join() && planStr(sd.plan) === planStr(sd.def.plan);
 CK.spec = (sd, SP) => ({ name: sd.t.name, order: sd.order, plan: sd.plan.filter(x => planTotal(x) > 0), roles: rolesFor(sd.order, SP) });
 CK.simOpts = s => {
-  const o = { venue: s.venue, country: s.country || '_default', home: s.home, batFirst: s.batFirst, conditions: Object.keys(s.conditions).length ? s.conditions : null };
+  const o = { venue: s.venue, country: s.country || '_default', home: s.home, batFirst: s.batFirst, toss: s.tw ? s.td : null, conditions: Object.keys(s.conditions).length ? s.conditions : null };
   if (s.night) o.night = true;
   if (isTest) { if (s.ov === 'full') o.overs = 450; else if (/^m\d+$/.test(s.ov)) o.overs = Math.max(90, 450 - s.ov.slice(1)); else { const q = CK.fxAvail(s); if (q) o.availQ = q; } }
   return o;

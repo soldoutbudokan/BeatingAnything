@@ -124,8 +124,9 @@
       });
     }
     // optional tables: the deliveries after a wicket, who is in with whom in the lower order, the ball of the over, a man's own score,
-    // a bowler's first over, the end and the start of a day; Tests: the third innings' lead by the time left; ODIs: spin by five overs
-    ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps', 'setup', 'spin_ov'].forEach(function (k) { P[k] = f64(raw[k]); });
+    // a bowler's first over, the end and the start of a day; Tests: the third innings' lead by the time left, the first innings by what the
+    // winner of the toss chose; ODIs: spin by five overs
+    ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps', 'setup', 'toss', 'spin_ov'].forEach(function (k) { P[k] = f64(raw[k]); });
     P.captain = captainOf(raw.captain, P.isTest);
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
@@ -493,7 +494,7 @@
   var lg = new Float64Array(NC), pr = new Float64Array(NC), ovAdd = new Float64Array(NC), wgt = new Float64Array(16);
   /**
    * S: side tables; I: innings record (filled); x = {inn (1-based), target (number or null), shock (11-vector),
-   * innAdd (11-vector), lead0, M (Test match clock: {balls, avail}), days (with sim_params.swings: buffers for {bat, bowl, stage, short, spell}),
+   * innAdd (11-vector), lead0, chose (1: the side batting first chose to, 0: it was put in), M (Test match clock: {balls, avail}), days (with sim_params.swings: buffers for {bat, bowl, stage, short, spell}),
    * overs (with sim_params.captain: the buffers of nextBowler)}
    */
   function playInnings(P, S, rng, I, x) {
@@ -563,6 +564,7 @@
         var mob = bl(P.raw.mo_edges, M.balls / 6) * NC, spb = (spin * P.raw.spell_edges.length + bl(P.raw.spell_edges, Math.floor(I.bBalls[j] / 6))) * NC;
         for (c = 0; c < NC; c++) ovAdd[c] += P.mo[mob + c] + (spin ? P.mo_spin[mob + c] : 0) + P.spell[spb + c];
       }
+      if (P.toss && x.inn === 1 && x.chose >= 0) { var toOff = (x.chose * P.raw.toss_overs.length + bl(P.raw.toss_overs, o)) * NC; for (c = 0; c < NC; c++) ovAdd[c] += P.toss[toOff + c]; }
       if (P.spin_ov && spin) { var soOff = Math.floor(o / 5) * NC; for (c = 0; c < NC; c++) ovAdd[c] += P.spin_ov[soOff + c]; }
       var lio = 0;
       for (var step = 0; step < 30 && !done && lio < 6; step++) {
@@ -791,9 +793,10 @@
     var overs = P.captain ? newOvers(nwMax) : null;
     if (W) { sM = new Float64Array(NC); sS = { A: new Float64Array(NC), B: new Float64Array(NC) }; days = newDays(nwMax); }
     var men = W && W.bat_doubt ? { A: newDays(nwMax), B: newDays(nwMax) } : null;     // by the side that bats
+    var said = opts.toss ? (opts.toss === 'bat' ? 1 : 0) : -1, usual = P.toss ? (P.raw.toss_bat[C.country] != null ? P.raw.toss_bat[C.country] : P.raw.toss_bat._default) : 0;
     for (var s = 0; s < n; s++) {
       var first = opts.batFirst === 'A' || opts.batFirst === 'B' ? opts.batFirst : (s < n / 2 ? 'A' : 'B');
-      var second = first === 'A' ? 'B' : 'A';
+      var second = first === 'A' ? 'B' : 'A', chose = P.toss && said < 0 ? (rng() < usual ? 1 : 0) : said;   // before the toss: what captains do here
       var g1 = gauss(rng), g2 = gauss(rng), zr = P.Lm[0][0] * g1, zw = P.Lm[1][0] * g1 + P.Lm[1][1] * g2;
       if (Ls) {  // batting-side shocks, drawn only when L_side is given (keeps the random stream otherwise)
         var t1 = gauss(rng), t2 = gauss(rng), t3 = gauss(rng), t4 = gauss(rng);
@@ -839,7 +842,7 @@
         var b0 = M.balls;
         var late = k > late0 ? C.V.late : null, ci = C.cond.inn[k - 1];
         for (c = 0; c < NC; c++) innAdd[c] = (late ? late[c] : 0) + ci[c];
-        playInnings(P, S, rng, I, { inn: k, target: target, shock: shock, innAdd: innAdd, lead0: agg[batting] - agg[fielding], M: M, days: days, doubt: men && men[batting], overs: overs, log: dg && dg.balls });
+        playInnings(P, S, rng, I, { inn: k, target: target, shock: shock, innAdd: innAdd, lead0: agg[batting] - agg[fielding], chose: chose, M: M, days: days, doubt: men && men[batting], overs: overs, log: dg && dg.balls });
         if (dg) { dg.fowB.push(Array.prototype.slice.call(I.fowB, 0, I.wk)); dg.fowR.push(Array.prototype.slice.call(I.fowR, 0, I.wk)); }
         if (dg) dg.inn.push([k, batting === 'A' ? 1 : 0, I.score, I.wk, I.legal, ['allout', 'declared', 'target', 'time', 'overs'].indexOf(I.end),
                              target === null ? -1 : target, agg[batting] - agg[fielding], b0]);

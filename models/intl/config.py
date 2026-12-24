@@ -174,6 +174,7 @@ RRR_LABELS = ["<3.5", "3.5-4.5", "4.5-5.5", "5.5-6.5", "6.5-7.5", "7.5-8.5", "8.
 MO_EDGES = [0, 30, 60, 90, 135, 180, 225, 270, 315, 360]          # overs already bowled in the match (pitch wear)
 LEAD3_EDGES = [-1e9, -100, 0, 100, 200, 300, 400, 1e9]            # 3rd innings: batting side's lead
 SETUP_LEAD, SETUP_LEFT = [0, 100, 200, 300, 400], [60, 120, 200]   # 3rd innings: its lead by the overs left in the match
+TOSS_OVERS = [0, 20, 40, 80]                                       # 1st innings: from which over on what the toss said of the pitch has a row of its own
 SCORE1_EDGES = [-1e9, 250, 350, 450, 550, 1e9]                    # 1st innings: runs on the board
 LEAD2_EDGES = [-1e9, -200, -50, 50, 150, 1e9]                     # 2nd innings: batting side's lead
 NEED4_EDGES = [-1e9, 25, 75, 150, 250, 350, 450, 1e9]             # 4th innings: runs still needed
@@ -185,3 +186,10 @@ TEST_OVERS_NOMINAL = 450
 
 def fmt_of(key):
     return FORMATS[key]
+
+
+# men who change: block -> the block it goes with. Half of a man's level stays with him: his row in "bat" or "bowl". The other half comes and
+# goes: a row for every year he played ('man|03': between two and three years before the end of the fit), as alike as exp(-years apart /
+# lam['fade']). In the matches to come he has the first and what is then left of the second (fit.forecast_part puts them together).
+PAST = {"bat_was": "bat", "bowl_was": "bowl"}
+AHEAD = 0.25    # how long after the end of the fit the matches to come are played, in years

@@ -1,6 +1,11 @@
 """Which rows of the ball model a delivery is read in: the state of the match, a man's own score, the over, the day (models/intl/prep.py,
 fit.build_design), and what a man without a rating takes with him into the simulator."""
+import json
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -8,9 +13,12 @@ import pandas as pd
 from models.intl import prep
 from models.intl.config import FORMATS, NEED4_EDGES, REM4_EDGES, ROLES_BAT, RR4_EDGES, SCORE1_EDGES
 from models.intl.backtest import simulate
+from models.intl.uncertainty.simcheck import CLI, synthetic_params, synthetic_team
 
 try:
-    from models.intl.fit import MARKS, SINCE_EDGES, build_design, indices, rw_walk
+    from models.intl.backtest.warm import warm_start
+    from models.intl.fit import MARKS, SINCE_EDGES, build_design, fit_idx, forecast_part, indices, men_change, rw_walk
+    from models.intl.ratings import toss_shares
 except ImportError:   # numba is not in the locked test requirements
     build_design = None
 
@@ -21,7 +29,7 @@ def deliveries(key, rows):
                 venue="V", country="X", comp_season="X|2024", year="2024", bat_hand="R", bowl_type="pace_R", bowl_subtype="pace_R", bowl_spin=False, bowl_group="pace",
                 bat_home=False, bowl_home=False, night=False, free_hit=False, pp_type=0, wkts_before=2, bf_before=40, brun_before=20, score_before=90, lead_before=90.0,
                 target=np.nan, legal_before=180, m_legal_before=180, bowl_legal_before=30, role_bat_row=1, role_ns_row=1, role_bowl_row=2, exp_bat_row=2, exp_bowl_row=2,
-                age_bat_b=2, age_bowl_b=2, since_w=-1, over_had=0, rem_ov=300.0, xf_bat=0.0, xf_bowl=0.0, xr_bat=0.0, xw_bat=0.0, xr_bowl=0.0, xw_bowl=0.0)
+                age_bat_b=2, age_bowl_b=2, chose=-1, since_w=-1, over_had=0, rem_ov=300.0, xf_bat=0.0, xf_bowl=0.0, xr_bat=0.0, xw_bat=0.0, xr_bowl=0.0, xw_bowl=0.0)
     f = pd.DataFrame([{**base, **r} for r in rows])
     f["target"] = f["target"].astype(float)
     for k, v in prep.match_state(f, key).items():
@@ -83,6 +91,13 @@ class Rows(unittest.TestCase):
         got = self.read("test", [at(3, -40, 250), at(3, 0, 200), at(3, 99, 60), at(3, 330, 59), at(3, 460, 130), at(2, 330, 59), at(4, -200, 59)], "setup", setup=1.0)
         self.assertEqual(got, ["lead0_left3", "lead1_left3", "lead1_left1", "lead4_left0", "lead5_left2", None, None])
 
+    def test_the_first_innings_by_what_the_toss_said(self):
+        at = lambda inn, over, chose: dict(inn=inn, over=over, chose=chose)
+        got = self.read("test", [at(1, 0, 0), at(1, 19, 0), at(1, 20, 1), at(1, 79, 0), at(1, 150, 1), at(1, 5, -1), at(2, 5, 0), at(3, 5, 1)], "toss", toss=1.0)
+        self.assertEqual(got, ["put_in_from_0", "put_in_from_0", "chose_from_20", "put_in_from_40", "chose_from_80", None, None, None])
+        m = pd.DataFrame({"match_id": [1, 2, 3], "toss_decision": ["bat", "field", None]})
+        self.assertEqual(prep.chose_to_bat(pd.DataFrame({"match_id": ["2", "1", "3", "1", "4"]}), m).tolist(), [0, 1, -1, 1, -1])
+
     def test_spin_by_five_overs(self):
         got = self.read("odi", [dict(over=o, bowl_spin=s) for o, s in ((0, True), (4, True), (12, True), (49, True), (12, False))], "spin_ov", spin_ov=1.0)
         self.assertEqual(got, ["from_0", "from_0", "from_10", "from_45", None])
@@ -102,6 +117,60 @@ class Rows(unittest.TestCase):
         f = deliveries("odi", [{}])
         D, _ = build_design(f, indices(f), FORMATS["odi"], {k: v for k, v in self.LAM.items() if k not in ("had", "mark", "fresh")})
         self.assertFalse({"had", "mark", "fresh"} & set(D.blocks))
+
+
+@unittest.skipIf(build_design is None, "numba not installed")
+class Careers(unittest.TestCase):
+    """Men who change (config.PAST): a row for good and a row a year, and what is left of the last year in the matches to come."""
+    LAM = {**Rows.LAM, "fade": 5.0}
+    ROWS = [dict(date=pd.Timestamp(d), batter=a, bowler=b) for d, a, b in (("2020-06-01", "a", "z"), ("2023-02-01", "a", "y"), ("2024-01-05", "a", "z"), ("2024-01-05", "b", "z"),
+                                                                          ("2024-03-01", "a", "y"), ("2024-03-01", "c", "z"))]
+
+    def setUp(self):
+        self.f = deliveries("odi", self.ROWS)
+        seen = self.f.iloc[:4]
+        self.idx = fit_idx(seen, self.LAM, seen["date"].max(), indices(self.f))
+        self.D, self.X = build_design(self.f, self.idx, FORMATS["odi"], self.LAM)
+
+    def test_rows(self):
+        self.assertEqual(self.idx["bat_was"], ["a|01", "a|04", "b|01"])          # today, eleven months ago, and three and a half years ago
+        self.assertEqual(self.idx["bowl_was"], ["y|01", "z|01", "z|04"])
+        left = np.exp(-0.75 / 5)                                                 # from the middle of the last year to three months after its end
+        for block, want in (("bat", [[1, 0, 0], [1, 0, 0], [1, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, 1]]),
+                            ("bat_was", [[0, 1, 0], [1, 0, 0], [1, 0, 0], [0, 0, 1], [left, 0, 0], [0, 0, 0]]),
+                            ("bowl_was", [[0, 0, 1], [1, 0, 0], [0, 1, 0], [0, 1, 0], [left, 0, 0], [0, left, 0]])):
+            o, labels, _ = self.D.blocks[block]
+            np.testing.assert_allclose(self.X[:, o:o + len(labels)].toarray(), want, atol=1e-6, err_msg=block)
+
+    def test_a_forecast_holds_what_is_left_of_them(self):
+        """The fit cut down for forecasting says of the matches to come what the whole fit says of them."""
+        W = np.random.default_rng(0).normal(size=(self.D.p, 10))
+        m = dict(W=W, given=2 * W, p=self.D.p, blocks=self.D.blocks, idx=self.idx, lam=self.LAM)
+        g, later = forecast_part(m), self.f.iloc[4:]
+        self.assertFalse({"bat_was", "bowl_was"} & set(g["blocks"]) or {"fade"} & set(g["lam"]) or {"fit_end", "bat_was"} & set(g["idx"]))
+        self.assertEqual(g["swings"], [])
+        D2, X2 = build_design(later, g["idx"], FORMATS["odi"], g["lam"])
+        self.assertEqual({k: v[:2] for k, v in D2.blocks.items()}, {k: v[:2] for k, v in g["blocks"].items()})
+        np.testing.assert_allclose(X2 @ g["W"], self.X[4:] @ W, atol=1e-5)
+        np.testing.assert_allclose(X2 @ g["given"], self.X[4:] @ (2 * W), atol=1e-5)
+        np.testing.assert_array_equal(forecast_part(g)["W"], g["W"])             # and not added twice
+
+    def test_what_is_left_of_a_man_who_has_not_played_is_already_in_his_row(self):
+        p = self.D.p
+        m = dict(W=np.zeros((p, 10)), p=p, blocks=self.D.blocks, idx=self.idx, lam=self.LAM)
+        still = {b: v for b, v in self.D.blocks.items() if not b.endswith("_was")}
+        self.assertEqual([men_change(x) for x in (m, forecast_part(m), {**m, "blocks": still}, forecast_part({**m, "blocks": still}))], [True, True, False, False])
+
+    def test_a_start_from_men_who_never_changed(self):
+        """Half of a man's old level goes to his row and half to his years; next time, every row starts from itself."""
+        f = self.f.iloc[:4]
+        D0, X0 = build_design(f, indices(self.f), FORMATS["odi"], Rows.LAM)
+        W = np.random.default_rng(0).normal(size=(D0.p, 10))
+        W0, _ = warm_start(W, D0.blocks, self.D.blocks, self.D.p)
+        np.testing.assert_allclose(self.X[:4] @ W0, X0 @ W, atol=1e-5)
+        W1, n = warm_start(W0, self.D.blocks, self.D.blocks, self.D.p)
+        np.testing.assert_array_equal(W0, W1)
+        self.assertEqual(n, self.D.p)
 
 
 class State(unittest.TestCase):
@@ -134,6 +203,47 @@ class State(unittest.TestCase):
         self.assertEqual(q["rr4_b"].tolist(), [-1, cell(150 / 50, 50), cell(200 / 50, 50), -1])
         long = prep.time_left(b.iloc[[0]], m.assign(m_legal=6 * 900), {"_pooled": [340]})
         self.assertEqual(float(long["avail"].iloc[0]), 460.0)
+
+
+class Toss(unittest.TestCase):
+    """Test cricket's first innings by what the winner of the toss chose, in the simulator: sim_params.toss and .toss_bat."""
+    @unittest.skipIf(build_design is None, "numba not installed")
+    def test_how_often_captains_bat_first(self):
+        day = pd.Timestamp("2026-01-01")
+        m = pd.DataFrame([(day - pd.Timedelta(days=round(365.25 * y)), c, d) for y, c, d in
+                          ((0, "X", "bat"), (5, "X", "field"), (5, "X", "bat"), (0.001, "Y", "field"), (0.001, "Z", None))] + [(day, "Y", "bat")],
+                         columns=["date", "country", "toss_decision"])
+        got = toss_shares(m.assign(date=m["date"] - pd.Timedelta(hours=1)).iloc[:-1], day, units=2.0)
+        all_ = 1.5 / 3                                           # weights 1, a half, a half and 1
+        self.assertAlmostEqual(got["_default"], all_, delta=1e-3)
+        self.assertAlmostEqual(got["X"], (1.5 + 2 * all_) / (2 + 2), delta=1e-3)
+        self.assertAlmostEqual(got["Y"], (0 + 2 * all_) / (1 + 2), delta=1e-3)
+        self.assertEqual(set(got), {"_default", "X", "Y"})
+        self.assertEqual(toss_shares(m, day), toss_shares(m.iloc[:-1], day))      # nothing from the day itself
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_simulator_draws_the_choice_before_the_toss_and_takes_it_after(self):
+        sp = synthetic_params("test")
+        row = lambda wicket: [0.0, 0.0, 0.0, wicket, *[0.0] * 7]
+        sp.update(toss=[v for w in (0.8, 0.8, 0.0, 0.0, -0.8, -0.8, 0.0, 0.0) for v in row(w)], toss_overs=[0, 20, 40, 80], toss_bat={"_default": 0.5, "X": 0.9})
+        base = {k: v for k, v in sp.items() if not k.startswith("toss")}
+        A, B = synthetic_team("X"), synthetic_team("Y")
+        opts = {"country": "X", "home": "A", "batFirst": "A", "diag": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            def run(p, n=400, **o):
+                files = [Path(tmp) / x for x in ("p.json", "jobs.json", "out.json")]
+                files[0].write_text(json.dumps(p))
+                files[1].write_text(json.dumps({"params": str(files[0]), "jobs": [{"id": "x", "A": A, "B": B, "n": n, "seed": 3, "opts": {**opts, **o}}]}))
+                subprocess.run(["node", str(CLI), str(files[1]), str(files[2])], check=True)
+                inn = np.asarray(json.loads(files[2].read_text())["results"][0]["diag"]["inn"], float)
+                return inn[inn[:, 0] == 1]
+            put_in, chose, drawn, away = run(sp, toss="field"), run(sp, toss="bat"), run(sp), run(sp, country="Y")
+            np.testing.assert_array_equal(run(base, toss="field"), run(base))       # without the table the toss changes nothing
+        rate = lambda x: x[:, 3].sum() / x[:, 4].sum()
+        self.assertLess(put_in[:, 2].mean(), 0.75 * chose[:, 2].mean())
+        share = lambda x: (rate(put_in) - rate(x)) / (rate(put_in) - rate(chose))   # by balls, so not quite the share of matches
+        self.assertTrue(rate(chose) < rate(drawn) < rate(away) < rate(put_in), [rate(x) for x in (chose, drawn, away, put_in)])
+        self.assertGreater(share(drawn), 0.8)
 
 
 class Unrated(unittest.TestCase):

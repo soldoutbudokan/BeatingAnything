@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl.config import ROLES_BAT as SEVEN
-from models.intl.fit import SINCE_EDGES, SINCE_END, SPELL_GAP, forecast_part
+from models.intl.fit import SINCE_EDGES, SINCE_END, SPELL_GAP, forecast_part, men_change
 from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, PEOPLE, PROC, PROJ_DATE, REF, TIERS
 from models.ipl.crease import pair_group, pair_rows
 from models.ipl.fit import TYPES6, build_design, predict_eta, probs_from_eta
@@ -105,7 +105,7 @@ def folded_players(M, cov, styles, last_top=None, ref_date=None, proj_date=PROJ_
     pdate = pd.Timestamp(proj_date)
     ref_date = pd.Timestamp(ref_date) if ref_date is not None else pd.Timestamp(M.m["ref_date"])
     def inact(ids):
-        if last_top is None:
+        if last_top is None or men_change(M.m):
             return np.ones(len(ids))
         gap = (ref_date - last_top.reindex(ids)).dt.days.to_numpy() / 365.25
         gap = np.nan_to_num(gap, nan=10.0)

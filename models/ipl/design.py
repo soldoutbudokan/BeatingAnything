@@ -7,7 +7,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from models.intl.config import ROLES_BAT, ROLES_BOWL
-from models.intl.fit import RANDOM, SINCE_EDGES, SINCE_END, random_labels
+from models.intl.fit import RANDOM, SINCE_EDGES, SINCE_END, past_idx, put_years, random_labels
 from models.ipl.config import TIERS
 from models.ipl.crease import FARM, PAIR, pair_group, pair_rows
 from models.ipl.fit import TYPES6, Design
@@ -160,6 +160,8 @@ def build(f, cov, players_bat, players_bowl, venues, comps, comp_seasons, opts):
     if "bat_type" in lam:
         D.add("bat_type", [f"{p}_{t}" for p in players_bat for t in TYPES6], "bat_type")
         put("bat_type", np.where((bi >= 0) & (ti >= 0), bi * 6 + ti, -1))
+    if "fade" in lam:                # men who change: a fit's deliveries only, like the swings (a saved fit has what is left of them in "bat" and "bowl")
+        put_years(D, put, f, past_idx(f, f["date"].max()), lam["fade"], {"bat": bi, "bowl": wi})
     # ---- swings: how far a match, an innings, a man's day lie from all this
     for name, key in RANDOM.items():
         if key in lam:

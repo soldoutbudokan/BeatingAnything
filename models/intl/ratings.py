@@ -15,14 +15,14 @@ import pandas as pd
 from models.intl import prep, records, workload
 from models.intl.config import (AGE_LABELS, BOWLER_WICKETS, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD2_EDGES, LEAD3_EDGES, MO_EDGES,
                                 NEED4_EDGES, OTHER_WICKETS, PEOPLE, REF, REGION, REM4_EDGES, ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES,
-                                RRR_LABELS, SCORE1_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TYPES6)
+                                RRR_LABELS, SCORE1_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TOSS_OVERS, TYPES6)
 from models.intl.fit import (LOW_ORDER, MARKS, RW_BLOCKS, SINCE_EDGES, SINCE_END, SPELL_GAP, XF_LEVELS, build_design, known_at, load,
-                             own_edge, pair_group, pair_rows, step_defs)
+                             men_change, own_edge, pair_group, pair_rows, step_defs)
 from models.intl.subtypes import SUB_GROUPS, SUB_YEARS, add_sub_unrated, sub_shares  # noqa: F401  (re-exported)
 from models.intl.prep import ROLE_INNINGS, age_bucket, bat_role, xfmt_current
 
 C = {c: i for i, c in enumerate(CLASSES)}
-INACTIVE_GRACE, INACTIVE_TAU = 1.0, 2.0   # years: individual deviations decay as exp(-(gap - grace)/tau)
+INACTIVE_GRACE, INACTIVE_TAU = 1.0, 2.0   # years: individual deviations decay as exp(-(gap - grace)/tau) in a fit whose men do not change
 BAT_BLOCKS = ["bat", "bat_pp", "bat_death", "bat_spin", "bat_early", "bat_away", "bat_type", "bat_role", "bat_exp", "bat_exp_all",
               "bat_age", "bat_team", "bat_xf", "bat_dom", "sub_lhb", "bowl_lhb", "tail", "pair", "farm"]
 BOWL_BLOCKS = ["bowl", "bowl_pp", "bowl_death", "bowl_lhb", "bowl_away", "bowl_role", "bowl_exp", "bowl_exp_all", "bowl_age", "bowl_team",
@@ -291,6 +291,16 @@ def newcomers(M, f, styles, proj_date, rated):
             "cricinfo": dict(zip(people["key_cricinfo"], people["identifier"]))}
 
 
+def toss_shares(m, date, half_life=5.0, units=4.0):
+    """{host: how often the captain who wins the toss there bats first}, from the matches before `date`. A match counts for half after half_life
+    years; a host starts from the share of all matches, which weighs as much as `units` of his own. "_default" is that share."""
+    m = m[(m["date"] < pd.Timestamp(date)) & m["toss_decision"].astype(str).isin(["bat", "field"])]
+    d = pd.DataFrame({"host": m["country"].astype(str), "w": 0.5 ** ((pd.Timestamp(date) - m["date"]).dt.days / 365.25 / half_life)})
+    d["bat"] = d["w"] * (m["toss_decision"].astype(str) == "bat")
+    all_, g = d["bat"].sum() / d["w"].sum(), d.groupby("host")[["bat", "w"]].sum()
+    return {"_default": round(float(all_), 3), **{c: round(float((r.bat + units * all_) / (r.w + units)), 3) for c, r in g.iterrows()}}
+
+
 def folded_players(M, f, styles, proj_date, debut_prior=False):
     """Projection logit vectors per batter / bowler: individual deviation (decayed after long inactivity) plus the
     prior mean at today's covariates. Splits are decayed the same way."""
@@ -302,6 +312,8 @@ def folded_players(M, f, styles, proj_date, debut_prior=False):
     na = len(AGE_LABELS)
 
     def inact(ids):
+        if men_change(M.m):      # held out, men away for a year or more kept all that such a fit had left them
+            return np.ones(len(ids))
         gap = (ref - lp.reindex(ids)).dt.days.to_numpy() / 365.25
         return np.exp(-np.clip(np.nan_to_num(gap, nan=10.0) - INACTIVE_GRACE, 0, None) / INACTIVE_TAU)
 
@@ -1145,13 +1157,15 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
     if "bat_tier" in M.blocks:   # a side the fit has not seen is outside the ten
         params["team_prior"]["other"] = {side: r3(M.blk(side + "_tier")[0]) for side in ("bat", "bowl")}
     # after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over, the end and start of a day;
-    # the third innings' lead by the time left; spin by five overs
-    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "spin_ov"):
+    # the third innings' lead by the time left; what the toss said of the pitch; spin by five overs
+    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "toss", "spin_ov"):
         if b in M.blocks:
             params[b] = r3(M.blk(b).ravel())
     params.update({k: v for b, d in (("since", {"since_edges": SINCE_EDGES, "since_end": SINCE_END}), ("mark", {"mark_edges": MARKS}),
-                                    ("setup", {"setup_lead": SETUP_LEAD, "setup_left": SETUP_LEFT}))
+                                    ("setup", {"setup_lead": SETUP_LEAD, "setup_left": SETUP_LEFT}), ("toss", {"toss_overs": TOSS_OVERS}))
                    if b in M.blocks for k, v in d.items()})
+    if "toss" in M.blocks:  # before the toss the simulator draws what its winner does
+        params["toss_bat"] = toss_shares(pd.read_parquet(fmt.proc / "matches.parquet", columns=["date", "country", "toss_decision"]), proj_date)
     if "own" in M.blocks:   # a side in its own kind of conditions against one that is not; signed like the home edge
         params["own"] = {"edge": r3(M.blk("own")[0]), "edge_spin": r3(M.blk("own")[1]), "asia": sorted(t for t, r in REGION.items() if r == "asia")}
     # the average newcomer's age and records inside the priors, which a man's own replace when they are known (newcomers.json)

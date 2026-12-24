@@ -633,7 +633,7 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
         r["modelled"] = True
         spec = lambda lu, name: {"name": name, "order": lu["order"], "plan": lu["plan"], "roles": lu["roles"]}
         opts = {"venue": r["venue"], "country": country if r["env_known"] else "_default", "home": r["home"],
-                "batFirst": (r.get("toss") or {}).get("bat_first")}
+                "batFirst": (r.get("toss") or {}).get("bat_first"), "toss": (r.get("toss") or {}).get("decision")}
         if fx.get("night"):
             r["night"] = opts["night"] = True
         seed = int(fx["id"]) % 1000003 + 1 if str(fx["id"]).isdigit() else 1   # one seed for a fixture and its variants
