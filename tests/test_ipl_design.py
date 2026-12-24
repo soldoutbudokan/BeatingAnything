@@ -1,5 +1,7 @@
 """The T20 design with sized priors (models/ipl/design.py): what it reads of a delivery, the rows it makes, and a fit taken through to the
 simulator."""
+import contextlib
+import io
 import json
 import pickle
 import tempfile
@@ -238,6 +240,34 @@ class SmallFit(unittest.TestCase):
         np.testing.assert_allclose(out["doubt"]["match"], np.eye(10) * .01)
         self.assertEqual(set(out["priors"]), set(file["cov"]))
         self.assertEqual(len(EXP_LABELS) * 7, len(D.blocks["bat_exp"][1]))
+
+    def test_the_steps_of_the_sizing_hand_on_to_one_another(self):
+        """models/ipl/sizes.py, a round of each step on a few matches: every step starts from what the one before left, and changes its own sizes."""
+        from models.intl import priors as PR
+        from models.ipl import sizes
+        f = league(matches=2)
+        cov, _ = men(f)
+        train = lambda year, lam, half_life: (f, np.ones(len(f)), cov, index(f), design_opts(f, {**lam, "priors": sizes.NAME}))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sizes, "training", train), mock.patch.object(sizes, "PROC", Path(d)), \
+                mock.patch.object(PR, "STATIC", Path(d)), mock.patch.object(PR, "SHARED", 150), \
+                mock.patch.object(PR, "doubt", lambda fitr, f: {"match": 0.01 * np.eye(10)}), contextlib.redirect_stdout(io.StringIO()):
+            read = lambda: json.loads((Path(d) / "priors_2019.json").read_text())
+            sizes.size(2019, 1, 1)
+            first = read()
+            sizes.size_swings(2019, 1, 1)
+            second = read()
+            sizes.size(2019, 1, 1, hold=True)
+            third = read()
+            sizes.write_doubt(2019)
+            sizes.publish(2019)
+            out = PR.load(sizes.NAME)
+        swing = {"ridge_" + b for b in RANDOM} & set(first)
+        self.assertEqual({k for k in first if first[k] != second[k]}, swing)
+        self.assertEqual({k for k in first if second[k] != third[k]} & swing, set())
+        self.assertGreater(len({k for k in first if second[k] != third[k]}), 20)
+        self.assertEqual(set(out["cov"]), set(third))
+        np.testing.assert_allclose(out["cov"]["ridge_bat"], third["ridge_bat"], rtol=1e-3)
+        self.assertEqual((len(out["share"]), out["doubt"]["match"][0][0]), (10, 0.01))
 
 
 if __name__ == "__main__":

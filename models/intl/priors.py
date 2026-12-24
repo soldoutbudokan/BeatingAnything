@@ -61,6 +61,9 @@ OWN = 2.0               # rows' worth of belief that a block's outcomes move apa
                         # and grounds left out of the sizing were likelier under it than under 8 (ODIs before 2019: by 55 log points) or more
 FEW = 5                 # a part of fewer rows keeps the size it is given
 SMALL, LARGE = 1e-3, 5.0   # bounds of a standard deviation, in log-odds
+LEAST = 0.02            # below this one is next to nothing: it may leap from there, however small it was
+OPEN, APART = 0.88, 0.05   # what the deliveries say of men's years, or of a year of a walk, with every other row held, is this much too much: the other
+                        # rows take their share. Worked out exactly for the ones of ODIs: 0.79 to 0.96 for six walks. APART: how far outcomes differ in it
 SHARED, OFTEN = 2500, 1e-3   # rows that are solved together: at most so many, each in at least this share of the deliveries (Scales)
 
 
@@ -270,6 +273,12 @@ class Part:
         G[self.ix] += V
         if self.prev is not None:
             G[self.from_] -= self.keep * V[self.on]
+
+    def draw(self, rng, W):
+        """Fill the part's rows of W with draws from their prior. A row that hangs on another starts from what that one is in W."""
+        W[self.ix] = rng.standard_normal((len(self.ix), KM)) * np.sqrt(self.room)[:, None] @ np.linalg.cholesky(self.cov).T
+        for i, r in zip(self.on, self.from_) if self.prev is not None else ():
+            W[self.ix[i]] += (1.0 if self.left is None else self.left[i]) * W[r]
 
 
 class Careers(Part):
@@ -599,21 +608,23 @@ class Curvature:
 
 # %% what the fit does not know
 def errors(fitr, W, draws, seed=0, tol=0.05, most=250):
-    """Draws of the coefficients' errors: normal, with the inverse of the penalised curvature at W for covariance. Each solves the
-    curvature against noise that has the curvature for covariance: every delivery's outcome drawn again, and every prior's rows. The
-    solution has to be right in every part but the swings' (thousands of rows, each nearly alone, which are right long before)."""
+    """Draws of the coefficients' errors: how far a fit like this one lands from the truth. Each solves the curvature against noise: every
+    delivery's outcome drawn again, and every row drawn from its prior, both pulling as hard as they do in the fit (their weight, `Part.s`).
+    With weights of one the errors have the inverse curvature for covariance. A delivery that counts half pulls half as hard but is no noisier
+    than another, so with fading weights they are smaller than that. The solution has to be right in every part but the swings' (thousands of
+    rows, each nearly alone, which are right long before)."""
     C, rng = Curvature(fitr, W), np.random.default_rng(seed)
-    cum, at, root_w = C.P.cumsum(1), np.arange(fitr.n), np.sqrt(fitr.w)[:, None]
+    cum, at, w = C.P.cumsum(1), np.arange(fitr.n), np.asarray(fitr.w, float)[:, None]
     L = [np.linalg.cholesky(q.prec).T for q in fitr.parts]
     for _ in range(draws):
         G, z = -C.P, np.zeros((fitr.p, KM))
         u = rng.random((fitr.n, 1))
         k, dot = (cum > u).argmax(1), cum[:, -1] <= u[:, 0]
         G[at[~dot], k[~dot]] += 1.0
-        G *= root_w
+        G *= w
         z += fitr.pull(G)
         for q, l in zip(fitr.parts, L):
-            q.add(z, np.sqrt(q.s) * (rng.standard_normal((len(q.ix), KM)) @ l))
+            q.add(z, q.s * np.sqrt(q.room)[:, None] * (rng.standard_normal((len(q.ix), KM)) @ l))
         yield C.solve(z, tol=tol, most=most, need=np.array([q.name[6:] not in RANDOM for q in fitr.parts]))[0]
 
 
@@ -681,6 +692,16 @@ def wanted(alone, g, se):
     leave it vague it stays near `alone`: other rows seldom take away more than half."""
     sure = (alone / np.maximum(se, 1e-12)) ** 2 / 4       # against a belief of one, give or take a half
     return np.clip(alone * np.clip((g / alone * sure + 1) / (sure + 1), 0.02, 3.0), 1e-9, 0.995)
+
+
+def left_open(alone, g, se):
+    """What a part's rows can say with everything open, over what they say with the rest held (`alone`: the share of the prior they take away then),
+    by outcome. A few probes (g, se) cannot tell a share of two per cent from none or from four, but the outcomes of a part have much the same
+    ratio: drawn to a common one, itself drawn to OPEN, as far as the probes leave it unsettled."""
+    r, e = g / alone, se / alone
+    k = 1.0 / (e ** 2 + APART ** 2)
+    one = (k @ r + OPEN / 0.15 ** 2) / (k.sum() + 1.0 / 0.15 ** 2)
+    return np.clip((r / np.maximum(e, 1e-6) ** 2 + one / APART ** 2) / (1.0 / np.maximum(e, 1e-6) ** 2 + 1.0 / APART ** 2), 0.3, 1.0)
 
 
 def informed(part, H, gain):
@@ -873,10 +894,13 @@ def resize(part, W, H, gain, own=OWN):
 
 
 def at_most_double(old, new):
-    """`new`, but with no spread less than half or more than twice what it is under `old`, in any direction."""
-    L, Li = root(old), root(old, -0.5)
-    v, U = np.linalg.eigh(Li @ new @ Li)
-    return L @ (U * np.clip(v, 0.25, 4.0)) @ U.T @ L
+    """`new`, but with no spread less than half or more than twice what it is under `old`, in any direction. One that starts at next to nothing
+    may grow to twice `LEAST`: doubled round by round it would not have come far when the others are at rest."""
+    for start, limit in ((old + LEAST ** 2 * np.eye(KM), lambda v: np.minimum(v, 4.0)), (old, lambda v: np.maximum(v, 0.25))):
+        L, Li = root(start), root(start, -0.5)
+        v, U = np.linalg.eigh(Li @ new @ Li)
+        new = L @ (U * limit(v)) @ U.T @ L
+    return new
 
 
 def resize_walks(fitr, W, hold=(), own=OWN, sweeps=12):
@@ -884,15 +908,17 @@ def resize_walks(fitr, W, hold=(), own=OWN, sweeps=12):
     with. A step cannot be weighed by itself, as `resize` does with a row: what the data say of it leans on the steps before and after it, on
     the other walks and on the matches of the year, which differ far more from one another than years do. On made-up walks that came out at
     three to seven times the truth. But all the walks of a design have a few hundred levels, so how likely the deliveries are can be worked
-    out for any sizes (`evidence`), and the sizes that make them most likely are found one part after another, until none moves. How the
-    outcomes move together comes from the fitted steps, with beliefs as in `resize`."""
+    out for any sizes (`evidence`), and the sizes that make them most likely are found one part after another, until none moves. `evidence` holds
+    the men, sides and grounds, who take their share of what changes from year to year: OPEN of what it says of a level is left. How the outcomes
+    move together comes from the fitted steps, with beliefs as in `resize`."""
     blocks = [q.name[5:] for q in fitr.parts if q.prev is not None and q.left is None]
     if not blocks:
         return {}
     rows = fitr.rows(blocks)
     at, n = np.full(fitr.p, -1), len(rows)
     at[rows] = np.arange(n)
-    parts, held, seen = [], np.zeros((KM, n, n)), list(evidence(fitr, W, rows))
+    parts, held = [], np.zeros((KM, n, n))
+    seen = [(OPEN * J, b - (1.0 - OPEN) * (J @ W[rows, k])) for k, (J, b) in enumerate(evidence(fitr, W, rows))]
     for q in fitr.parts:
         if q.name.partition("_")[2] in blocks:
             D = np.zeros((len(q.ix), n))
@@ -956,19 +982,32 @@ def by_career(part, I, B):
     return tell
 
 
-def resize_careers(part, W, I, g, own=OWN):
+def resize_careers(part, W, I, g, gain=None, own=OWN):
     """(Next covariance, share of the prior's variance the data take away) for men who change: the most likely sizes given what the deliveries
-    say of every year of every man (I and g: `across` for part.ix[part.n:]), the other rows held."""
-    level, V = W[part.ix[part.n:]] + W[part.ix[part.man]], np.linalg.inv(I)
+    say of every year of every man. I and g, `across` for part.ix[part.n:], hold the other rows. But a man's splits, his side and his kind are
+    not known for sure either, and part of what is said of his level may be theirs. Held, they took over from the level round by round: on
+    made-up bowlers a level half as wide as the splits came out at a fifth of its size. So what is said of the years is scaled down, outcome by
+    outcome as in `informed`, until they give way to it as far as they do with everything open (gain: see `left_open`)."""
+    level, L = W[part.ix[part.n:]] + W[part.ix[part.man]], root(part.cov)
+    if gain is not None:
+        scaled = lambda e: e[:, None] ** 0.5 * I * e ** 0.5
+        share = lambda I: np.clip(np.diag(L @ by_career(part, I, g)(part.cov, L, None)[3] @ L) / np.diag(part.cov) / len(part.ix), 1e-9, 1 - 1e-6)
+        alone = share(I)
+        want, e = alone * left_open(alone, *gain[:2]), np.ones(KM)
+        for _ in range(12):
+            have = share(scaled(e))
+            e = np.clip(e * (want / (1 - want)) / (have / (1 - have)), 0.01, 5.0)
+        I = scaled(e)
+    V = np.linalg.inv(I)
     x, J = level + np.einsum("jab,jb->ja", V, g), 1.0 / np.einsum("jaa->ja", V)                 # every outcome by itself, the others unknown
-    alone = np.empty((len(LV), KM))
+    ll = np.empty((len(LV), KM))
     for k in range(KM):
         e, U, root_ = part.through(J[:, k])
         c = np.einsum("mts,mt->ms", U, root_ * part.laid(x[:, k])) ** 2
         t = np.exp(LV)[:, None] * e.ravel()
-        alone[:, k] = 0.5 * ((t / (1.0 + t)) @ c.ravel() - np.log1p(t).sum(1))
+        ll[:, k] = 0.5 * ((t / (1.0 + t)) @ c.ravel() - np.log1p(t).sum(1))
     tell = by_career(part, I, g + np.einsum("jab,jb->ja", I, level))
-    C = most_likely(np.diag(spreads(alone)), tell, own)
+    C = most_likely(np.diag(spreads(ll)), tell, own)
     L = root(C)
     return C, np.clip(np.diag(L @ tell(C, L, None)[3] @ L) / np.diag(C) / len(part.ix), 1e-6, 1.0)
 
@@ -990,11 +1029,13 @@ def damped(old, new, was=None, way=1.0):
     """Blocks that share a signal are all resized at once, so together they can go too far, and come back the next round, and so on for ever.
     So an outcome's spread goes half as far as before whenever it turns round, and a fifth further than before while it does not; `way` is how
     far the first round goes. Never further than `new` asks for: steps up to three times as long, tried to hurry the blocks that creep, did not
-    come to rest on made-up walks, and the sizes they led to were the worse ones on held-out Tests. Correlations always go half the way: those of
-    rare outcomes jumped to and fro for nine rounds. Returns (covariance, (share of the way, move) for the next round)."""
+    come to rest on made-up walks, and the sizes they led to were the worse ones on held-out Tests. A spread that is next to nothing goes all the
+    way: half the way in logs would be nothing again. Correlations always go half the way: those of rare outcomes jumped to and fro for nine
+    rounds. Returns (covariance, (share of the way, move) for the next round)."""
     move = 0.5 * np.log(np.diag(new) / np.diag(old))
     share, before = was if was is not None else (np.full(KM, way), np.zeros(KM))
     share = np.where(move * before < 0, share / 2, np.minimum(1.2 * share, 1.0))
+    share = np.where((np.diag(old) < LEAST ** 2) & (move > 0), 1.0, share)
     a, b = np.sqrt(np.diag(old)), np.sqrt(np.diag(new))
     z = b * np.exp((share - 1.0) * move)
     return 0.5 * (old / np.outer(a, a) + new / np.outer(b, b)) * np.outer(z, z), (share, move)
@@ -1023,7 +1064,7 @@ def gains(fitr, W, probes, seed, last, need=None):
             o.append(v * e / np.diag(q.cov))
     res = []
     for q, o, A in zip(fitr.parts, out, away):
-        w, o = q.s[:, 0] / q.s.sum(), np.stack(o)               # (probes, rows, outcomes)
+        w, o = np.full(len(q.ix), 1 / len(q.ix)) if isinstance(q, Careers) else q.s[:, 0] / q.s.sum(), np.stack(o)      # (probes, rows, outcomes)
         m = np.einsum("j,ijk->k", w, o) / probes
         res.append((m, np.sqrt(np.einsum("j,ijk->k", w ** 2, (o - m) ** 2)) / probes, 0.5 * (A + A.T)))
     return res, its // probes
@@ -1060,21 +1101,19 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
         at[rows], (I, g), H = np.arange(len(rows)), across(f, W, rows), f.row_curves(W, prior=False)
         H[rows] = I * f.weight[rows][:, None, None]
         walks = resize_walks(f, W, hold)
-        for q, n in zip(f.parts, need):
-            if n and isinstance(q, Careers):
-                i = at[q.ix[q.n:]]
-                walks[q.name] = resize_careers(q, W, I[i], g[i])
         R, its = gains(f, W, probes, seed, last, need & np.array([q.name not in walks for q in f.parts]))
-        R = [(walks[q.name][1], np.zeros(KM), None) if q.name in walks else g for q, g in zip(f.parts, R)]
+        R = [(walks[q.name][1], np.zeros(KM), None) if q.name in walks else v for q, v in zip(f.parts, R)]
         new, fit, moves = [], [], []
-        for q, g, n in zip(f.parts, R, need):
+        for q, v, n in zip(f.parts, R, need):
             if n:
                 if q.name in walks:
                     c = walks[q.name][0]
                     was[q.name] = 1.0, 0.5 * np.log(np.diag(c) / np.diag(q.cov))
                 else:
-                    c, was[q.name] = damped(q.cov, resize(q, W, H, g), was.get(q.name), way)
-                u = (q.s * q.of(W) ** 2).sum(0) / (q.s[:, 0] @ q.room) / np.diag(q.cov) / np.maximum(g[0], 1e-9)
+                    i = at[q.ix[q.n:]] if isinstance(q, Careers) else None
+                    c = resize(q, W, H, v) if i is None else resize_careers(q, W, I[i], g[i], v)[0]
+                    c, was[q.name] = damped(q.cov, c, was.get(q.name), way)
+                u = (q.s * q.of(W) ** 2).sum(0) / (q.s[:, 0] @ q.room) / np.diag(q.cov) / np.maximum(v[0], 1e-9)
                 m = was[q.name][1]
             else:
                 c, u, m = q.cov, np.full(KM, np.nan), np.zeros(KM)

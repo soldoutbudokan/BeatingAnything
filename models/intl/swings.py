@@ -20,6 +20,13 @@ The rates have to be the ones that hold given the swings (PriorFitter.settle), a
 the new sizes, and the swings are sized again.
 
 Threes go with twos, and run-outs have no swing here: too few to say.
+
+The rates come from the same matches, and that has a price: every man's rates have taken in a part of what his days had of luck, so his days look
+more alike than they were. Swings pin down so little (a man's day two to four per cent of its prior) that a few per cent of the luck are
+most of what they are sized by: with the fitted rates a made-up world gave them back a fifth too small, and smaller with every pass. How much is
+lost is measured, not guessed (`refine`): a world is made up from the present sizes on the same fixtures, fitted in the same way, and its swings
+weighed twice, with the rates it was made with and with the fitted ones. What the first says more than the second is added to what the real
+matches say.
 """
 # %% imports
 import argparse
@@ -33,7 +40,13 @@ import numpy as np
 import pandas as pd
 
 from models.intl.fit import RANDOM, predict_eta, random_labels
-from models.intl.priors import FREE, KM, NAMES
+from models.intl.priors import FREE, KM, NAMES, REF, SITUATION
+
+try:
+    from threadpoolctl import threadpool_limits
+except ImportError:                                # then OPENBLAS_NUM_THREADS=1 has to be set by hand
+    from contextlib import nullcontext
+    threadpool_limits = lambda *a, **k: nullcontext()
 
 KINDS = ["wide", "noball", "byes", "wicket", "r1", "r23", "r4", "r6"]              # the outcomes that swing
 K = len(KINDS)
@@ -42,6 +55,8 @@ TOP = ("re_match", "re_side")                  # swings that several innings of 
 OWN = 30.0                                     # units' worth of belief that a kind's spreads keep to its size and the outcomes' usual pattern
 BEND = 0.35                                    # how far off that pattern a spread may be, in logs
 TINY = 1e-3                                    # variance of what has no swing of its own: threes against twos, run-outs
+# blocks a made-up world keeps as the fit has them: what the state of a match, playing at home, a man's record elsewhere and a class of cricket do
+AS_FITTED = {*SITUATION, "ha", "own", "comp", "comp_spin", "comp_ph", "bat_dom", "bowl_dom", "bat_xf", "bowl_xf", "bat_tier", "bowl_tier", "bowl_new"}
 
 
 def reduce(eta, y=None):
@@ -183,7 +198,7 @@ def _value(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec):
 def _blocks(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec, Vt, Vs, Vx, averaged, A, gt, B, D, g, seen):
     """Gradient and curvature of `_value` at (T, U), or averaged over the normal around them: A, gt for the match's units, D, g for each
     innings', B between. Returns the (averaged) deliveries' part of the value. seen: empty, or every delivery's averaged rates and what the
-    averaging adds to its log-odds."""
+    averaging adds to its log-odds (nothing, when they are not averaged)."""
     k, G, Gt, f = off.shape[1], un.shape[1], top.shape[1], 0.0
     p, e, r_, pm = np.zeros(k), np.zeros(k), np.zeros(k), np.zeros(k)
     Q, E, J = np.zeros((k, k)), np.zeros((k, k)), np.zeros((k, k))
@@ -213,6 +228,8 @@ def _blocks(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec, Vt, Vs, Vx
                     for b in range(k):
                         J[a, b] = -pm[a] * pm[b]
                     J[a, a] += pm[a]
+                    if len(seen):
+                        seen[i, a], seen[i, k + a] = pm[a], 0.0
             if y[i] >= 0:
                 f -= off[i, y[i]] + e[y[i]]
                 pm[y[i]] -= 1.0                      # from here on: rates minus what came
@@ -249,19 +266,41 @@ def _blocks(off, y, top, un, z, ist, i0, i1, ust, T, U, tk, tu, prec, Vt, Vs, Vx
     return f
 
 
+@nb.njit(cache=True)
+def _sound(A):
+    """Whether a matrix holds numbers one can work with (fastmath would take this test for granted)."""
+    for a in A.ravel():
+        if not (-1e12 < a < 1e12):
+            return False
+    return True
+
+
+@nb.njit(fastmath=True, cache=True)
+def _invert(A, out):
+    """out <- the inverse of A. Returns whether it has one."""
+    try:
+        out[:] = np.linalg.inv(A).T
+    except Exception:
+        return False
+    return True
+
+
 @nb.njit(fastmath=True, cache=True)
 def _solve(A, gt, B, D, g, W, Vt, Vs, Vx, sT, sU):
     """The Newton step (sT, sU), and the inverse of the whole curvature: Vt for the match's units, Vs for each innings', Vx between. Given the
-    match's units the innings are independent, so it goes innings by innings. Returns (log determinant, the step's size)."""
+    match's units the innings are independent, so it goes innings by innings. Returns (log determinant, the step's size; 1e300 if there is no
+    inverse)."""
     S, r, ld = A.copy(), gt.copy(), 0.0
     for q in range(len(D)):
         ld += np.linalg.slogdet(D[q])[1]
-        Vs[q][:] = np.linalg.inv(D[q]).T
+        if not _invert(D[q], Vs[q]):
+            return 0.0, 1e300
         W[q][:] = B[q] @ Vs[q]
         S -= W[q] @ B[q].T
         r -= W[q] @ g[q]
     ld += np.linalg.slogdet(S)[1]
-    Vt[:] = np.linalg.inv(S).T
+    if not _invert(S, Vt):
+        return 0.0, 1e300
     sT[:] = Vt @ r
     dec = (gt * sT).sum()
     for q in range(len(D)):
@@ -297,15 +336,35 @@ def _add_information(out, R, x, v, w):
                     out[x + a * k + c, v + b * k + q] += e * R[c, q]
 
 
+@nb.njit(fastmath=True, cache=True)
+def _far(T, U, i0, i1, ust, tk, tu, prec, ld, Vt, Vs):
+    """How far the normal of a match lies from the priors: (the means' distance, the covariances' size, the priors' log determinant)."""
+    k, far, size, lp = T.shape[1], 0.0, 0.0, 0.0
+    for j in range(len(T)):
+        P = prec[tk[j]]
+        lp += ld[tk[j]]
+        far += T[j] @ P @ T[j]
+        size += (P * Vt[j * k:(j + 1) * k, j * k:(j + 1) * k]).sum()
+    for n in range(i0, i1):
+        for j in range(ust[n + 1] - ust[n]):
+            P, u = prec[tu[ust[n] + j]], U[ust[n] + j]
+            lp += ld[tu[ust[n] + j]]
+            far += u @ P @ u
+            size += (P * Vs[n - i0][j * k:(j + 1) * k, j * k:(j + 1) * k]).sum()
+    return far, size, lp
+
+
 @nb.njit(parallel=True, fastmath=True, cache=True)
-def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, tol, rounds, want, chunks, seen):
+def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, tol, rounds, want, chunks, seen, lost):
     """Every match once, with covariances C (kinds, k, k). U, T: where the search for the most likely swings starts; they come back at them.
-    rounds: how often the normal is moved closer to the posterior. seen: see `_blocks`; filled in at the end. Returns (minus log likelihood
+    rounds: how often the normal is moved closer to the posterior. A short match with wide swings can throw it off the scale (one in 1,800
+    ODIs came out 22,000 too likely, and the sizes with it): one whose value ends up far from the value at its most likely swings is taken
+    there, and marked in `lost`. seen: see `_blocks`; filled in at the end. want: 1 for all that follows, 2 for the gradient alone. Returns (minus log likelihood
     by match, and if wanted, by kind: the gradient in units of the covariance's own root, the expected information, the share of the prior
     the data take away, summed)."""
     M, k, nt = len(mst) - 1, off.shape[1], len(C)
     nll, P, none = np.zeros(M), nt * k * k, np.zeros((0, 2 * k))
-    grad, info, pinned = np.zeros((chunks, nt, k, k)), np.zeros((chunks, P, P) if want else (1, 1, 1)), np.zeros((chunks, nt, k))
+    grad, info, pinned = np.zeros((chunks, nt, k, k)), np.zeros((chunks, P, P) if want == 1 else (1, 1, 1)), np.zeros((chunks, nt, k))
     Li, prec, ld = np.zeros((nt, k, k)), np.zeros((nt, k, k)), np.zeros(nt)
     for t in range(nt):
         Li[t] = np.linalg.inv(np.linalg.cholesky(C[t]))
@@ -337,28 +396,30 @@ def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, t
                     step *= 0.5
                 f = now
             # the normal closest to the posterior: its mean where the averaged gradient is nothing, its precision the averaged curvature
-            modeT, modeU = Tm.copy(), U[ust[i0]:ust[i1]].copy()
-            for it in range(rounds + 1):
-                if rounds:
-                    lik = _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, True, A, gt, B, D, g, seen if it == rounds else none)
-                if it == rounds:
+            modeT, modeU, room, sound = Tm.copy(), U[ust[i0]:ust[i1]].copy(), dT + sum(dims), True
+            far, size, lp = _far(Tm, U, i0, i1, ust, tk, tu, prec, ld, Vt, Vs)
+            plain = lik + 0.5 * (far + ldH - lp)
+            for it in range(rounds + 1 if rounds else 0):
+                lik = _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, True, A, gt, B, D, g, seen if it == rounds else none)
+                sound = _sound(A) and min([_sound(d) for d in D])
+                if it == rounds or not sound:
                     break
                 ldH, dec = _solve(A, gt, B, D, g, W, Vt, Vs, Vx, sT, sU)
+                sound = dec < 1e12
+                if not sound:
+                    break
                 _move(Tm, U, Tm.copy(), U[ust[i0]:ust[i1]].copy(), i0, i1, ust, k, 1.0, sT, sU)
             # log likelihood: the deliveries on average, less how far the normal is from the priors
-            far, size, lp = 0.0, 0.0, 0.0
-            for j in range(t1 - t0):
-                Pj = prec[tk[j]]
-                lp += ld[tk[j]]
-                far += Tm[j] @ Pj @ Tm[j]
-                size += (Pj * Vt[j * k:(j + 1) * k, j * k:(j + 1) * k]).sum()
-            for n in range(i0, i1):
-                for j in range(ust[n + 1] - ust[n]):
-                    Pj, u = prec[tu[ust[n] + j]], U[ust[n] + j]
-                    lp += ld[tu[ust[n] + j]]
-                    far += u @ Pj @ u
-                    size += (Pj * Vs[n - i0][j * k:(j + 1) * k, j * k:(j + 1) * k]).sum()
-            nll[m] = lik + 0.5 * (far + ldH - lp) + (0.5 * (size - dT - sum(dims)) if rounds else 0.0)
+            nll[m] = plain
+            if rounds:
+                far, size, lp = _far(Tm, U, i0, i1, ust, tk, tu, prec, ld, Vt, Vs)
+                nll[m] = lik + 0.5 * (far + ldH - lp) + 0.5 * (size - room)
+                if not sound or abs(nll[m] - plain) > 1.0 + 0.01 * room:
+                    Tm[:] = modeT
+                    U[ust[i0]:ust[i1]] = modeU
+                    _blocks(off, y, top, un, z, ist, i0, i1, ust, Tm, U, tk, tu, prec, Vt, Vs, Vx, False, A, gt, B, D, g, seen)
+                    _solve(A, gt, B, D, g, W, Vt, Vs, Vx, sT, sU)
+                    nll[m], lost[m] = plain, 1
             if want:
                 for j in range(t1 - t0):
                     a = tk[j]
@@ -369,7 +430,8 @@ def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, t
                             R += np.eye(k)
                             pinned[ch, a] += wm * np.diag(R)
                             grad[ch, a] += 0.5 * wm * (np.outer(x, x) - R)
-                        _add_information(info[ch], R, a * k * k, tk[l] * k * k, wm)
+                        if want == 1:
+                            _add_information(info[ch], R, a * k * k, tk[l] * k * k, wm)
                 for n in range(i0, i1):
                     V, Y, nu = Vs[n - i0], Vx[n - i0], ust[n + 1] - ust[n]
                     for j in range(nu):
@@ -382,18 +444,19 @@ def _passes(off, y, top, un, z, ist, mst, ust, tst, tt, tu, C, w, U, T, maxit, t
                                 R += np.eye(k)
                                 pinned[ch, a] += wm * np.diag(R)
                                 grad[ch, a] += 0.5 * wm * (np.outer(x, x) - R)
-                            _add_information(info[ch], R, a * k * k, b * k * k, wm)
-                        for l in range(t1 - t0):
+                            if want == 1:
+                                _add_information(info[ch], R, a * k * k, b * k * k, wm)
+                        for l in range(t1 - t0 if want == 1 else 0):
                             R = -(Li[tk[l]] @ Y[l * k:(l + 1) * k, j * k:(j + 1) * k].copy() @ Li[a].T)
                             _add_information(info[ch], R, tk[l] * k * k, a * k * k, wm)
                             _add_information(info[ch], R.T.copy(), a * k * k, tk[l] * k * k, wm)
             Tm[:] = modeT                            # the next pass starts from the most likely swings
             U[ust[i0]:ust[i1]] = modeU
-    G_, I_, P_ = np.zeros((nt, k, k)), np.zeros((P, P) if want else (1, 1)), np.zeros((nt, k))
+    G_, I_, P_ = np.zeros((nt, k, k)), np.zeros((P, P) if want == 1 else (1, 1)), np.zeros((nt, k))
     for ch in range(chunks):
         G_ += grad[ch]
         P_ += pinned[ch]
-        if want:
+        if want == 1:
             I_ += info[ch]
     return nll, G_, I_, P_
 
@@ -451,13 +514,15 @@ class Matches:
         return out, kind, start
 
     def run(self, C, want=False, maxit=25, tol=1e-4, rounds=3):
-        """Minus the log likelihood of every match with swings of sizes C {block: (8, 8)}, and with `want` what `_passes` says of the sizes."""
+        """Minus the log likelihood of every match with swings of sizes C {block: (8, 8)}, and with `want` what `_passes` says of the sizes (2: the
+        gradient alone)."""
         return self._run(C, want, maxit, tol, rounds, np.zeros((0, 2 * K)))
 
     def _run(self, C, want, maxit, tol, rounds, seen):
-        A = np.stack([C[b] + 1e-8 * np.eye(K) for b in self.kinds])
-        return _passes(self.off, self.y, self.top, self.un, self.z, self.ist, self.mst, self.ust, self.tst, self.tt, self.tu, A, self.w,
-                       self.U, self.T, maxit, tol, rounds, int(want), 24, seen)
+        A, self.lost = np.stack([C[b] + 1e-8 * np.eye(K) for b in self.kinds]), np.zeros(len(self.w), np.int64)
+        with threadpool_limits(1, "blas"):                      # every thread has matches of its own: with threads inside threads it takes 40 times as long
+            return _passes(self.off, self.y, self.top, self.un, self.z, self.ist, self.mst, self.ust, self.tst, self.tt, self.tu, A, self.w,
+                           self.U, self.T, maxit, tol, rounds, int(want), 24, seen, self.lost)
 
     def averaged(self, C, maxit=25, tol=1e-4, rounds=3):
         """Every delivery, in the order given: (its rates averaged over what the swings of its match may have been, given all of it; what the
@@ -505,10 +570,17 @@ def usual(C, pinned, n):
     return {x: R * np.outer(np.exp(0.5 * v[t]), np.exp(0.5 * v[t])) for t, x in enumerate(kinds)}
 
 
-def step(D, C, own=OWN):
-    """One step of Fisher scoring for the sizes. Returns (minus log likelihood, the same with the belief, the next sizes)."""
+def step(D, C, own=OWN, twin=()):
+    """One step of Fisher scoring for the sizes. twin: the matches of a made-up world, with the rates it was made with and with rates fitted to
+    them (`refine`); what the first pair say more than the second is what fitting takes away, and is given back. Returns (minus log likelihood,
+    the same with the belief, the next sizes)."""
     nll, g, I, pinned = D.run(C, True)
-    f = penalised = float(D.w @ nll)
+    f = float(D.w @ nll)
+    for M, sign in zip(twin, (1.0, -1.0)):
+        nll, more = M.run(C, 2)[:2]
+        f += sign * float(M.w @ nll)
+        g += sign * more
+    penalised = f
     before = usual({b: C[b] for b in D.kinds}, pinned, D.n)
     roots = {b: np.linalg.cholesky(C[b] + 1e-8 * np.eye(K)) for b in D.kinds}
     for t, b in enumerate(D.kinds):
@@ -527,13 +599,14 @@ def step(D, C, own=OWN):
     return f, penalised, out
 
 
-def size(D, C, rounds=10, own=OWN, enough=0.5, say=print):
-    """The most likely sizes, from C on. A step that makes things worse is taken back half the way. Returns (sizes, minus log likelihood)."""
+def size(D, C, rounds=10, own=OWN, enough=0.5, say=print, twin=()):
+    """The most likely sizes, from C on. A step that makes things worse is taken back half the way. twin: see `step`. Returns (sizes, minus log
+    likelihood)."""
     C, pace = {b: np.asarray(C[b], float) for b in D.kinds}, 1.0
     best = (np.inf, C, np.inf)
     for r in range(rounds):
-        f, penalised, new = step(D, C, own)
-        say(f"   swings, round {r + 1}: minus log likelihood {f:.2f}")
+        f, penalised, new = step(D, C, own, twin)
+        say(f"   swings, round {r + 1}: minus log likelihood {f:.2f}" + (f", {D.lost.sum()} matches off the scale" if D.lost.sum() else ""))
         if penalised > best[0] + 1.0:
             C, pace = {b: _exp(0.5 * (_log(C[b]) + _log(best[1][b]))) for b in C}, 0.6
             continue
@@ -593,9 +666,58 @@ def started(pri, blocks):
     return out
 
 
-def run(key, name, fold, start, rounds=10, times=2, say=print):
-    """Sizes the swings of a lab variant on a fold's training deliveries: fit and settle with the sizes in `start`, size the swings, and again.
-    Writes all the sizes, the new ones of the swings among them, to priors_<key>_<name>_<fold>.json."""
+def settled(fitr, f, W):
+    """The fit, from W on, with the rates that hold given the swings and the share of their lift that holds."""
+    fitr.solve(W, 400, 1e-8)
+    fitr.given = fitr.settle(fitr.W)
+    fitr.share = share(fitr, f)
+    fitr.given = fitr.settle(fitr.given)
+    return fitr
+
+
+def made_up(fitr, seed=0):
+    """(Outcomes, coefficients) of a world like the one a settled fit describes: men, sides, grounds, years and swings drawn from their priors, all
+    else as fitted, and every outcome as often as among the deliveries."""
+    rng, W, w = np.random.default_rng(seed), fitr.given.copy(), fitr.w / fitr.w.sum()
+    for q in fitr.parts:
+        if q.name.partition("_")[2] not in AS_FITTED:
+            q.draw(rng, W)
+    want, level = np.array([w @ (fitr.y == k) for k in FREE]), fitr.D.blocks["level"][0]
+    for _ in range(8):
+        have = w @ fitr.probs(W)
+        W[level] += np.log(want / have) - np.log((1.0 - want.sum()) / (1.0 - have.sum()))
+    c, u = fitr.probs(W).cumsum(1), rng.random(fitr.n)
+    return np.where(c[:, -1] > u, np.array(FREE)[(c > u[:, None]).argmax(1)], REF).astype(fitr.y.dtype), W
+
+
+def refine(make, f, pri, W, rounds=4, times=3, say=print, keep=None, seed=0):
+    """The swings' sizes by whole matches, `times` over: fit and settle, make up a world with the present sizes and fit that, size the swings by the
+    real matches and what fitting took away in the made-up ones. make(y, pri): a fitter for outcomes y with sizes pri; f: the deliveries; W: where
+    the first fit starts; keep(pri, W): called after every pass. Returns (all the sizes, coefficients)."""
+    for i in range(times):
+        fitr = settled(make(f["y"].to_numpy(), pri), f, W)
+        W, real, D, X, w, lam = fitr.W, of_fit(fitr, f), fitr.D, fitr.X, fitr.w, fitr.lam
+        y, true = made_up(fitr, seed + i)
+        del fitr
+        say(f"pass {i + 1}: fitted and settled")
+        g = f.assign(y=y)
+        fitr = settled(make(y, pri), g, true)
+        base = true.copy()
+        base[fitr.rows(RANDOM)] = 0.0
+        twin = layout(g, predict_eta(X, base), w, [b for b in RANDOM if b in D.blocks], lam), of_fit(fitr, g)
+        del fitr, g, true, base
+        say(f"pass {i + 1}: and a made-up world")
+        C, _ = size(real, {b: narrow(pri["ridge_" + b]) for b in real.kinds}, rounds, say=say, twin=twin)
+        pri = {**pri, **{"ridge_" + b: np.round(widen(c), 8).tolist() for b, c in C.items()}}
+        say(show(C))
+        if keep:
+            keep(pri, W)
+    return pri, W
+
+
+def run(key, name, fold, start, rounds=4, times=3, say=print):
+    """Sizes the swings of a lab variant on a fold's training deliveries (`refine`), from the sizes in the file `start` on. Writes all the sizes,
+    the new ones of the swings among them, to priors_<key>_<name>_<fold>.json."""
     from models.intl.backtest import folds, lab
     from models.intl.backtest.warm import warm_start
     from models.intl.config import FORMATS
@@ -605,24 +727,13 @@ def run(key, name, fold, start, rounds=10, times=2, say=print):
     start, t = Path(start), time.time()
     pri, d = json.loads(start.read_text()), pickle.loads(start.with_suffix(".pkl").read_bytes())
     D, X = build_design(f, idx, FORMATS[key], lam)
-    pri = started(pri, D.blocks)
-    W, out = warm_start(d["W"], d["blocks"], D.blocks, D.p)[0], folds.BASE / f"priors_{key}_{name}_{fold}.json"
-    for i in range(times):
-        fitr = PriorFitter(X, f["y"].to_numpy(), w, D, lam, pri)
-        fitr.solve(W, 400, 1e-8)
-        W = fitr.W
-        fitr.given = fitr.settle(W)
-        fitr.share = share(fitr, f)
-        fitr.given = fitr.settle(fitr.given)
-        say(f"{key} {name}/{fold}: fitted and settled, {time.time() - t:.0f}s")
-        M = of_fit(fitr, f)
-        old = {b: narrow(pri["ridge_" + b]) for b in M.kinds}
-        C, nll = size(M, old, rounds, say=lambda s: say(f"{s}  ({time.time() - t:.0f}s)"))
-        pri = {**pri, **{"ridge_" + b: np.round(widen(c), 8).tolist() for b, c in C.items()}}
-        say(show(C))
+    out = folds.BASE / f"priors_{key}_{name}_{fold}.json"
+
+    def keep(pri, W):
         out.write_text(json.dumps(pri))
         out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))
-    return pri
+    return refine(lambda y, pri: PriorFitter(X, y, w, D, lam, pri), f, started(pri, D.blocks), warm_start(d["W"], d["blocks"], D.blocks, D.p)[0], rounds, times,
+                  lambda s: say(f"{key} {name}/{fold} {time.time() - t:5.0f}s" + ("\n" if "\n" in s else " ") + s), keep)[0]
 
 
 def show(C):
@@ -637,6 +748,6 @@ def show(C):
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("key"), a.add_argument("variant"), a.add_argument("fold"), a.add_argument("--start", required=True)
-    a.add_argument("--rounds", type=int, default=10), a.add_argument("--times", type=int, default=2)
+    a.add_argument("--rounds", type=int, default=4), a.add_argument("--times", type=int, default=3)
     a = a.parse_args()
     run(a.key, a.variant, a.fold, a.start, a.rounds, a.times)

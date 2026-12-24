@@ -92,24 +92,19 @@ def settled(year):
     half_life, lam = settings()
     f, w, D, X = design(year, lam, half_life)
     pri, W0 = begin(year, D)
-    fitr = PR.PriorFitter(X, f["y"].to_numpy(), w, D, lam, pri)
-    fitr.solve(W0, 400, 1e-8)
-    fitr.given = fitr.settle(fitr.W)
-    fitr.share = swings.share(fitr, f)
-    fitr.given = fitr.settle(fitr.given)
-    return fitr, f, pri
+    return swings.settled(PR.PriorFitter(X, f["y"].to_numpy(), w, D, lam, pri), f, W0), f, pri
 
 
-def size_swings(year, rounds=10):
+def size_swings(year, rounds=4, times=3):
     from models.intl import swings
-    fitr, f, pri = settled(year)
-    M = swings.of_fit(fitr, f)
-    C, nll = swings.size(M, {b: swings.narrow(pri["ridge_" + b]) for b in M.kinds}, rounds, say=lambda s: print(time.strftime("%H:%M"), s, flush=True))
-    pri = {**pri, **{"ridge_" + b: np.round(swings.widen(c), 8).tolist() for b, c in C.items()}}
-    at(year).write_text(json.dumps(pri))
-    at(year).with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=fitr.W, blocks=fitr.D.blocks)))
-    print(swings.show(C), flush=True)
-    return pri
+    half_life, lam = settings()
+    f, w, D, X = design(year, lam, half_life)
+
+    def keep(pri, W):
+        at(year).write_text(json.dumps(pri))
+        at(year).with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))
+    return swings.refine(lambda y, pri: PR.PriorFitter(X, y, w, D, lam, pri), f, *begin(year, D), rounds, times,
+                         lambda s: print(time.strftime("%H:%M"), s, flush=True), keep)[0]
 
 
 def write_doubt(year):
@@ -126,7 +121,7 @@ def publish(year):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("year", type=int), a.add_argument("--rounds", type=int, default=8), a.add_argument("--start"), a.add_argument("--way", type=float)
+    a.add_argument("year", type=int), a.add_argument("--rounds", type=int), a.add_argument("--start"), a.add_argument("--way", type=float)
     for k in ("hold", "swings", "doubt", "publish"):
         a.add_argument("--" + k, action="store_true")
     a = a.parse_args()
@@ -136,6 +131,6 @@ if __name__ == "__main__":
         d = write_doubt(a.year)
         print(pd.DataFrame({**{k: np.sqrt(np.diag(c)) for k, c in d["doubt"].items()}, "share": d["share"]}, PR.NAMES).T.round(3).to_string())
     elif a.swings:
-        size_swings(a.year, a.rounds)
+        size_swings(a.year, a.rounds or 4)
     else:
-        size(a.year, a.rounds, start=a.start, hold=a.hold, way=a.way)
+        size(a.year, a.rounds or 8, start=a.start, hold=a.hold, way=a.way)

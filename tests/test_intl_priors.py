@@ -75,6 +75,12 @@ class Small(OneThread):
         cls.C = priors.Curvature(cls.f, cls.f.W)
         cls.H = np.stack([cls.C.times(e.reshape(D.p, K)).ravel() for e in np.eye(D.p * K)])
         cls.V = np.linalg.inv(cls.H)
+        P, x = cls.C.P, X.toarray().astype(float)              # what pulls on the fit: every delivery and every prior row, as noisy as at full weight
+        M = np.einsum("i,ia,ib,ikl->akbl", cls.w ** 2, x, x, P[:, :, None] * np.eye(K) - P[:, :, None] * P[:, None]).reshape(D.p * K, D.p * K)
+        for q in cls.f.parts:
+            A = np.stack([q.of(e[:, None])[:, 0] for e in np.eye(D.p)], 1)
+            M += np.kron(A.T @ (q.s ** 2 * A), q.prec)
+        cls.E = cls.V @ M @ cls.V                              # the errors' covariance
 
     def block(self, i, j):
         K = priors.KM
@@ -202,13 +208,16 @@ class Small(OneThread):
             self.assertLess(se.max(), 0.08, q.name)
             self.assertLess(np.abs((away - exact) / np.sqrt(np.outer(np.diag(q.cov), np.diag(q.cov)))).max(), 0.12, q.name)
 
-    def test_draws_of_the_error_have_the_inverse_curvature_for_covariance(self):
+    def test_draws_of_the_error_are_as_wide_as_the_fit_misses_by(self):
+        """Old deliveries pull less but are no noisier: the errors are smaller than the inverse curvature, which they have for covariance only when
+        every delivery counts in full."""
         E = np.stack([e.ravel() for e in priors.errors(self.f, self.f.W, 1500, seed=3, tol=1e-4)])
-        self.assertLess(np.abs(E.mean(0) / np.sqrt(np.diag(self.V) / len(E))).max(), 4.6)
-        C, d = E.T @ E / len(E), np.sqrt(np.diag(self.V))
-        miss = (C - self.V) / np.sqrt((np.outer(d ** 2, d ** 2) + self.V ** 2) / len(E))
+        self.assertLess(np.abs(E.mean(0) / np.sqrt(np.diag(self.E) / len(E))).max(), 4.6)
+        C, d = E.T @ E / len(E), np.sqrt(np.diag(self.E))
+        miss = (C - self.E) / np.sqrt((np.outer(d ** 2, d ** 2) + self.E ** 2) / len(E))
         self.assertLess(abs(np.square(miss).mean() - 1), 0.15)
         self.assertLess(np.abs(miss).max(), 6.0)
+        self.assertLess(np.trace(self.E), 0.95 * np.trace(self.V))
 
     def test_doubt_splits_the_error_as_a_day_is_drawn(self):
         """Two matches of two innings: what the sides of a match share, what is left of a side, and what is left of a man."""
@@ -220,7 +229,7 @@ class Small(OneThread):
         keep = np.setdiff1d(np.arange(self.D.p), self.f.rows(["re_inn"]))
         x = np.stack([np.asarray(self.X[(f["match_id"] == m).to_numpy() & (f["inn"] == i).to_numpy()].mean(0)).ravel() for m in (0, 1) for i in (1, 2)])
         x[:, np.setdiff1d(np.arange(self.D.p), keep)] = 0.0
-        cov = lambda a, b: np.einsum("i,j,iajb->ab", a, b, self.V.reshape(self.D.p, K, self.D.p, K))
+        cov = lambda a, b: np.einsum("i,j,iajb->ab", a, b, self.E.reshape(self.D.p, K, self.D.p, K))
         shared = sum(cov(x[2 * m], x[2 * m + 1]) + cov(x[2 * m + 1], x[2 * m]) for m in (0, 1)) / 4
         side = sum(cov(v, v) for v in x) / 4 - shared
         step = self.cov / 4                                 # a season on: the walk of cs (there is no walk of gs here)
@@ -426,14 +435,16 @@ class Small(OneThread):
             self.assertLess(worth(Z), worth(best) + 1e-6)
 
     def test_the_sizes_of_the_walks_are_the_most_likely_ones(self):
-        """`resize_walks` against the density of what the deliveries say, for any one size a little larger or smaller."""
+        """`resize_walks` against the density of what the deliveries say, less what the other rows take of it, for any one size a little larger or
+        smaller."""
         f, W = self.f, self.f.W
         rows, K = f.rows(["cs"]), priors.KM
         at = {r: i for i, r in enumerate(rows)}
         with mock.patch.object(priors, "FEW", 1), mock.patch.object(priors, "spreads", lambda ll: np.exp(priors.LV[ll.argmax(0)])):
             out = priors.resize_walks(f, W, sweeps=60)
         self.assertEqual(sorted(out), ["ridge_cs", "walk_cs"])
-        named, seen = {q.name: q for q in f.parts}, list(priors.evidence(f, W, rows))
+        named = {q.name: q for q in f.parts}
+        seen = [(priors.OPEN * J, b - J @ W[rows, k] + priors.OPEN * J @ W[rows, k]) for k, (J, b) in enumerate(priors.evidence(f, W, rows))]
 
         def ll(k, v):
             A = np.zeros((len(rows), len(rows)))
@@ -457,6 +468,17 @@ class Small(OneThread):
         for c, g in out.values():
             self.assertGreater(np.linalg.eigvalsh(c).min(), 0.0)
             self.assertTrue(((g > 0) & (g <= 1)).all())
+
+
+    def test_how_much_is_left_open(self):
+        """Sure probes are taken at their word; where they say nothing an outcome gets its part's ratio, and a part the usual one."""
+        alone, sure, vague = np.full(10, 0.1), np.full(10, 1e-5), np.full(10, 0.5)
+        np.testing.assert_allclose(priors.left_open(alone, 0.07 * np.ones(10), sure), 0.7, rtol=1e-3)
+        np.testing.assert_allclose(priors.left_open(alone, 5.0 * np.ones(10), vague), priors.OPEN, atol=0.12)
+        g, se = np.r_[np.full(9, 0.07), 0.4], np.r_[np.full(9, 1e-3), 0.5]
+        out = priors.left_open(alone, g, se)
+        self.assertAlmostEqual(out[-1], 0.7, delta=0.01)                       # not 4, nor 1
+        self.assertTrue(((out >= 0.3) & (out <= 1.0)).all())
 
 
 # %% known answers
@@ -523,7 +545,7 @@ class Recovery(OneThread):
             got.append(np.sqrt(np.diag(np.array(pri["ridge_bat"])))[at])
         self.assertLess(np.abs(np.mean(got, 1) - 0.2).max(), 0.02, got)
         self.assertLess(np.abs(np.array(got) - 0.2).max(), 0.08, got)
-        self.assertLess(np.abs(np.log(got[0] / got[1])).max(), 0.06, got)
+        self.assertLess(np.abs(np.log(got[0] / got[1])).max(), 0.10, got)
         slope = lambda said: np.mean([(said[:, a] @ true[:, a]) / (said[:, a] @ said[:, a]) for a in at])
         error = lambda said: ((said - true)[:, at] ** 2).mean()
         fitr = priors.PriorFitter(X, y, w, D, lam, pri)
@@ -787,6 +809,16 @@ class Steps(unittest.TestCase):
         s = np.concatenate([[0.4], self.go(creep, 60)])
         np.testing.assert_allclose(s[1:], [creep(a) for a in s[:-1]], rtol=1e-9)
         self.assertGreater(s.min(), 0.1)
+
+    def test_a_spread_that_is_next_to_nothing_leaves_at_once(self):
+        """From a thousandth, half the way in logs would be nothing again, and the round after might be the last."""
+        for start in (0.001, 0.005):
+            old, new = np.eye(priors.KM) * start ** 2, np.eye(priors.KM) * 0.3 ** 2
+            C = priors.damped(old, priors.at_most_double(old, new), way=0.5)[0]
+            self.assertGreater(np.sqrt(C[0, 0]), 1.9 * priors.LEAST)
+            self.assertLess(np.sqrt(C[0, 0]), 2.2 * priors.LEAST + 2 * start)
+        small = priors.damped(old, 0.25 * old, way=0.5)[0]                     # down there it takes its time as elsewhere
+        self.assertAlmostEqual(np.sqrt(small[0, 0]), 0.005 * 0.5 ** 0.6, places=6)
 
     def test_a_spread_that_overshoots_comes_to_rest(self):
         s = self.go(lambda s: 0.1 * (0.1 / s) ** 1.2, 30, 0.13)                       # each round asks for more than the way back

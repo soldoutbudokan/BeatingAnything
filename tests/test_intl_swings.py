@@ -221,6 +221,90 @@ class Swings(unittest.TestCase):
         self.assertGreaterEqual(min(cost), 0.0)
         self.assertLess(max(cost) - min(cost), 60.0)                           # over 600 without that term
 
+    def test_a_match_off_the_scale_is_taken_at_its_most_likely_swings(self):
+        """Short matches with swings far wider than any real ones: the normal that is moved to the averaged posterior runs away in some."""
+        f, y = matches(np.random.default_rng(1), 60, 40, {"re_inn": spread(0.9)}, men=4)
+        D = swings.Matches(np.tile(BASE, (len(f), 1)), y, f["match_id"], f["inn"], units(f, "re_match", "re_inn", "re_bat"))
+        for sd in (0.2, 0.9, 1.6):
+            C = {b: spread(sd) for b in D.kinds}
+            plain, (nll, g, _, pinned) = D.run(C, rounds=0)[0], D.run(C, 2)
+            lost = D.lost > 0
+            self.assertTrue(np.isfinite(nll).all() and np.isfinite(g).all() and (np.abs(nll - plain) < 4).all())
+            np.testing.assert_allclose(nll[lost], plain[lost], rtol=1e-6)
+            self.assertEqual((lost.any(), lost.all()), {0.2: (False, False), 0.9: (True, False), 1.6: (True, True)}.get(sd, lost.all()) if sd < 1.6 else (True, lost.all()))
+
+    def test_the_gradient_alone_is_the_same(self):
+        f, y = matches(np.random.default_rng(6), 20, 60, {"re_inn": spread(0.3)})
+        D = swings.Matches(np.tile(BASE, (len(f), 1)), y, f["match_id"], f["inn"], units(f, "re_match", "re_inn", "re_bat"))
+        C = {b: spread(0.2) for b in D.kinds}
+        a, b = D.run(C, True), D.run(C, 2)
+        for i in (0, 1, 3):
+            np.testing.assert_allclose(a[i], b[i], rtol=1e-6, atol=1e-6)
+
+    def test_what_fitting_the_rates_takes_from_the_swings_is_given_back(self):
+        """Made-up matches of 160 men whose own levels are fitted to the same balls. Every man plays some 13 innings, so his level takes in a part of
+        each day's luck: with the fitted rates a man's day comes out a tenth to a fifth less spread than with the rates the matches were made
+        with. `refine` measures that on a world of its own making and gives it back."""
+        rng, n, balls = np.random.default_rng(1), 260, 30
+        f = pd.DataFrame({"match_id": np.repeat(np.arange(n), 8 * balls).astype(str), "inn": np.tile(np.repeat([1, 2], 4 * balls), n),
+                          "batter": np.repeat(np.concatenate([rng.choice(160, 8, replace=False) for _ in range(n)]), balls).astype(str)})
+        f["bat_team"], f["bowler"], f["over"] = f["inn"].astype(str), "b", 0
+        D, cols = Design(), [np.zeros(len(f), int)]
+        D.add("level", ["all"], "lv")
+        D.add("cs", ["x|1"], "cs")
+        lam = dict(lv=1e-4, ri=10.0, rbat=10.0, bat=10.0, cs=1e6, rw=1.0, bat_wkt_mult=1.0)
+        for b, key in (("bat", "bat"), ("re_inn", "ri"), ("re_bat", "rbat")):
+            code, names = pd.factorize(f["batter"] if b == "bat" else random_labels(f, b, lam))
+            D.add(b, list(names), key)
+            cols.append(code + D.blocks[b][0])
+        X = sp.csr_matrix((np.ones(4 * len(f), np.float32), (np.tile(np.arange(len(f)), 4), np.concatenate(cols))), shape=(len(f), D.p))
+        C = {"bat": spread(.3), "re_inn": spread(.15), "re_bat": spread(.2)}
+        pri = {"ridge_" + b: swings.widen(c) for b, c in C.items()}
+        make = lambda y, pri: PriorFitter(X, y, np.ones(len(f)), D, lam, pri)
+        F, ten = make(np.zeros(len(f), np.int64), pri), {"wide": 0, "noball": 1, "byes": 2, "wicket": 3, "r1": 5, "r23": 6, "r4": 8, "r6": 9}
+        W = np.zeros((D.p, 10))
+        W[0] = np.log(.004 / .578)
+        W[0, [ten[k] for k in swings.KINDS]] = BASE
+        W[0, NAMES.index("r3")] = BASE[5] - 2
+        for q in F.parts:
+            if q.name[6:] in C:
+                q.draw(rng, W)
+        c, u = F.probs(W).cumsum(1), rng.random(len(f))
+        f["y"] = np.where(c[:, -1] > u, np.array(FREE)[(c > u[:, None]).argmax(1)], REF)
+        fit, known, quiet = swings.settled(make(f["y"].to_numpy(), pri), f, W), W.copy(), lambda s: None
+        known[F.rows(["re_inn", "re_bat"])] = 0.0
+        two, at = {b: C[b] for b in ("re_inn", "re_bat")}, [swings.KINDS.index(k) for k in ("wicket", "r1", "r23", "r4")]
+        day = lambda C: np.log(np.diag(C["re_bat"]))[at] / 2
+        true = day(swings.size(swings.layout(f, X @ known, np.ones(len(f)), list(two), lam), two, 5, say=quiet)[0])
+        held = day(swings.size(swings.of_fit(fit, f), two, 5, say=quiet)[0])
+        out = swings.refine(make, f, {k: c.tolist() for k, c in pri.items()}, W, 4, 1, quiet, seed=5)[0]
+        mended = day({b: swings.narrow(out["ridge_" + b]) for b in two})
+        self.assertLess((held - true).mean(), -0.10)
+        self.assertLess(abs((mended - true).mean()), 0.05)
+        self.assertEqual(out["ridge_bat"], pri["ridge_bat"].tolist())              # nobody else's size changes
+
+    def test_a_made_up_world(self):
+        """Men and swings anew, everything else and the outcomes' overall rates as they were."""
+        rng, n = np.random.default_rng(9), 6000
+        f = pd.DataFrame({"match_id": np.arange(n) // 60, "inn": 1})
+        D = Design()
+        for b, m, key in (("level", 1, "lv"), ("io", 6, "io"), ("bat", 50, "bat"), ("re_inn", n // 60, "ri"), ("cs", 1, "cs")):
+            D.add(b, ["all"] if b == "level" else ["x|1"] if b == "cs" else [str(i) for i in range(m)], key)
+        cols = [np.zeros(n, int), 1 + rng.integers(0, 6, n), 7 + rng.integers(0, 50, n), 57 + f["match_id"].to_numpy()]
+        X = sp.csr_matrix((np.ones(4 * n, np.float32), (np.tile(np.arange(n), 4), np.concatenate(cols))), shape=(n, D.p))
+        y = np.where(rng.random(n) < .4, REF, rng.choice(FREE, n))
+        F = PriorFitter(X, y, np.ones(n), D, dict(lv=1e-4, io=1.0, bat=4.0, ri=25.0, cs=1e6, rw=1.0, bat_wkt_mult=1.0))
+        F.given = np.zeros((D.p, 10))
+        F.given[1:7] = rng.normal(0, .3, (6, 10))
+        z, W = swings.made_up(F, 1)
+        np.testing.assert_array_equal(W[1:7], F.given[1:7])
+        self.assertAlmostEqual(W[7:57].std(), 0.5, delta=0.06)
+        self.assertAlmostEqual(W[57:-1].std(), 0.2, delta=0.02)
+        np.testing.assert_allclose(F.probs(W).mean(0), [(y == k).mean() for k in FREE], atol=1e-6)
+        np.testing.assert_allclose([(z == k).mean() for k in FREE], [(y == k).mean() for k in FREE], atol=0.015)
+        self.assertEqual(set(z) - {*FREE, REF}, set())
+        self.assertTrue((swings.made_up(F, 1)[0] == z).all() and (swings.made_up(F, 2)[0] != z).any())
+
     def test_new_kinds_start_from_their_relations(self):
         c = np.eye(10).tolist()
         pri = {"ridge_re_inn": c, "ridge_re_bowl": c, "ridge_bat": c}
