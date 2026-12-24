@@ -148,6 +148,7 @@ class Counted(unittest.TestCase):
         self.assertEqual(s["runout"][1][1], round(9 / 14, 4))                 # one run, the partner out: four of four, pulled to evens by ten
         self.assertEqual(s["runout"][0], [0.5, 0.5])                          # none seen
         self.assertEqual(ratings.strike_shares(deliveries(rows), "2022-10-01")["wicket"], 1.0)     # by law since then
+        self.assertEqual([ratings.strike_shares(deliveries(rows), d, "2022-03-01")["wicket"] for d in ("2022-02-28", "2022-04-01")], [s["wicket"], 1.0])
 
     def test_experience_and_roles_count_shortened_matches_too(self):
         """prep.build counts every ball a man has faced; so must a forecast made today."""

@@ -36,8 +36,9 @@ STAGES = {"odi": (0, 10, 15, 30, 40, 45, 48), "test": (0, 5, 10, 20, 35, 55)}   
 
 # %% the facts at the start of an over
 @nb.njit(cache=True)
-def _facts(over, inn, runs, conc, wk, falls, clock, lefts, bowler, first, last, share, spin, turn, men, cap, phases, start, out, size, pick, row):
-    """Walks every innings (rows first[k]..last[k] of the over table) and writes one row of facts per candidate. Returns (rows, choices)."""
+def _facts(over, inn, runs, conc, wk, falls, clock, lefts, bowler, first, last, share, spin, turn, men, cap, of, phases, start, out, size, pick, row):
+    """Walks every innings (rows first[k]..last[k] of the over table) and writes one row of facts per candidate. cap: overs a man may bowl of
+    the `of` in an innings, 0 for no limit. Returns (rows, choices)."""
     n = c = 0
     for k in range(len(first)):
         a, z, m = first[k], last[k], men[k]
@@ -52,7 +53,7 @@ def _facts(over, inn, runs, conc, wk, falls, clock, lefts, bowler, first, last, 
             if o >= start and j >= 0 and j != prev:
                 n0, at = n, -1
                 for q in range(m):
-                    if q == prev or (cap and (used[q] >= cap or not _enough(used, q, cap, 50 - o - 1))):
+                    if q == prev or (cap and (used[q] >= cap or not _enough(used, q, cap, of - o - 1))):
                         if q == j:
                             at = -2
                         continue
@@ -128,7 +129,13 @@ def overs(key):
 def table(key, factors=None, use=None, ov=None):
     """Every choice of a bowler with the facts of each candidate: {X: facts (rows, FACTS), size, pick: the row taken, date, match}."""
     use, ov = usual(key, factors) if use is None else use, overs(key) if ov is None else ov
-    styles = pd.read_parquet(FORMATS[key].proc / "styles.parquet")
+    return choices(key, use, ov, pd.read_parquet(FORMATS[key].proc / "styles.parquet"), lambda q: workload.attack(q, key), FORMATS[key].max_bowler_overs, 50, PHASES[key], WHOLE[key])
+
+
+def choices(key, use, ov, styles, attack, cap, of, phases, whole):
+    """`table` for any kind of cricket. use: {(match, side): {man: his usual overs by phase}}; ov: one row an over; attack(the usual overs of a
+    side): its bowlers in order; cap, of: overs a man may bowl of those in an innings; phases: the overs at which the second and third start;
+    whole: what his shares of the phases make in all."""
     spins, turns = styles["bowl_group"].eq("spin").to_dict(), styles["bowl_subtype"].map(TURN).fillna(0).to_dict()
     ov = ov[[(i, t) in use for i, t in zip(ov["match_id"], ov["side"])]].reset_index(drop=True)
     new = (ov["match_id"] != ov["match_id"].shift()) | (ov["inn"] != ov["inn"].shift())
@@ -139,13 +146,13 @@ def table(key, factors=None, use=None, ov=None):
     names, who = ov[["match_id", "side"]].to_numpy(), ov["bowler"].to_numpy()
     for k, (a, z) in enumerate(zip(first, last)):
         q = use[tuple(names[a])]
-        ids = workload.attack(q, key)
+        ids = attack(q)
         men[k] = len(ids)
         if not ids:
             continue
         S = np.array([q[p] for p in ids], float)
         share[k, :len(ids), :3] = S / np.maximum(S.sum(0), 1e-9)
-        share[k, :len(ids), 3] = share[k, :len(ids), :3] @ WHOLE[key]
+        share[k, :len(ids), 3] = share[k, :len(ids), :3] @ whole
         spin[k, :len(ids)] = [bool(spins.get(p, False)) for p in ids]
         turn[k, :len(ids)] = [turns.get(p, 0) for p in ids]
         at = {p: i for i, p in enumerate(ids)}
@@ -153,8 +160,7 @@ def table(key, factors=None, use=None, ov=None):
     col = lambda c: ov[c].to_numpy(float)
     out, size, pick, row = np.zeros((len(ov) * MOST, len(FACTS))), np.zeros(len(ov), np.int64), np.zeros(len(ov), np.int64), np.zeros(len(ov), np.int64)
     n, c = _facts(ov["over"].to_numpy(np.int64), col("inn"), col("runs"), col("conc"), col("wk"), col("falls"), col("clock"), col("lefts"), bowler, first, last,
-                  share, spin, turn, men,
-                  FORMATS[key].max_bowler_overs, np.array(PHASES[key]), 0, out, size, pick, row)
+                  share, spin, turn, men, cap, of, np.array(phases), 0, out, size, pick, row)
     size, row = size[:c], row[:c]
     return dict(key=key, X=out[:n], size=size, start=np.r_[0, np.cumsum(size)[:-1]], pick=pick[:c], date=ov["date"].to_numpy()[row], match=ov["match_id"].to_numpy()[row])
 
@@ -298,11 +304,12 @@ def fit_terms(t, X, w, ridge=RIDGE, rounds=30):
     return b, np.sqrt(np.diag(np.linalg.inv(H)))
 
 
-def fit(t, before, half_life=None):
-    """{term: weight} from the matches of a table before a date, a match counting half as much for every half-life it lies back."""
+def fit(t, before, half_life=None, terms=terms, each=1.0):
+    """{term: weight} from the matches of a table before a date, a match counting half as much for every half-life it lies back. each: a further
+    weight for every choice."""
     before = np.datetime64(pd.Timestamp(before))
     age = (before - t["date"]).astype("timedelta64[D]").astype(float) / 365.25
-    w = np.where(age > 0, 0.5 ** (np.maximum(age, 0.0) / (half_life or HALF_LIFE[t["key"]])), 0.0)
+    w = np.where(age > 0, 0.5 ** (np.maximum(age, 0.0) / (half_life or HALF_LIFE[t["key"]])), 0.0) * each
     X = terms(t["key"], t["X"])
     b, _ = fit_terms(t, np.stack(list(X.values()), 1), w)
     return {n: round(float(v), 4) for n, v in zip(X, b)}

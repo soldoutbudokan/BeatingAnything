@@ -8,7 +8,7 @@ import scipy.sparse as sp
 
 from models.intl.config import ROLES_BAT, ROLES_BOWL
 from models.intl.fit import RANDOM, SINCE_EDGES, SINCE_END, past_idx, put_years, random_labels
-from models.ipl.config import TIERS
+from models.ipl.config import TIERS, twelve
 from models.ipl.crease import FARM, PAIR, pair_group, pair_rows
 from models.ipl.fit import TYPES6, Design
 from models.ipl.prep import AGE_LABELS, EARLY_BF, EXP_LABELS, SUBTYPES
@@ -115,6 +115,11 @@ def build(f, cov, players_bat, players_bowl, venues, comps, comp_seasons, opts):
     if "cs_spin" in lam:
         D.add("cs_spin", [c + "_spin" for c in comp_seasons], "cs_spin")
         put("cs_spin", si, mask=spin)
+    if "twelve" in lam:              # twelve men a side
+        more = twelve(f["comp"], f["date"])
+        D.add("twelve", ["all", "p0", "p2"], "twelve")
+        put("twelve", zero, mask=more)
+        put("twelve", np.where(ph != 1, 1 + (ph == 2), -1), mask=more)
     D.add("venue", venues, "venue")
     put("venue", vi)
     D.add("venue_i2", venues, "venue2")
@@ -169,7 +174,8 @@ def build(f, cov, players_bat, players_bowl, venues, comps, comp_seasons, opts):
             labels = np.asarray(labels, object)
             if len(labels) and labels[0] == "":
                 code, labels = code - 1, labels[1:]
-            D.add(name, labels, key)
-            put(name, code)
+            if len(labels):
+                D.add(name, labels, key)
+                put(name, code)
     X = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, D.p), dtype=np.float32)
     return D, X

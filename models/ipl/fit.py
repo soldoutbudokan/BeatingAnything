@@ -134,7 +134,8 @@ def design_opts(f, lam):
     (models/ipl/design.py), which takes them whole."""
     if lam.get("priors"):
         years = f["date"].dt.year
-        return {"lam": lam, "years": sorted(years.astype(str).unique()), "ends": years.groupby(f["comp_season"].astype(str)).max().astype(str).to_dict()}
+        ends = f["date"].groupby(f["comp_season"].astype(str)).max().dt.strftime("%Y-%m-%d").to_dict()
+        return {"lam": lam, "years": sorted(years.astype(str).unique()), "ends": ends}
     o = {k: True for k in ("bat_type", "bowl_arch", "day", "wear", "toss", "pair", "cs_i2", "chase_w", "chase_hi", "cs_rw")
          if k in lam}
     if "pair" in lam:

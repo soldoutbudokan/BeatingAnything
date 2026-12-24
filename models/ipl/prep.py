@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl.prep import ROLE_INNINGS, bat_role, bat_roles, bowl_roles, crease, free_hits
-from models.ipl.config import CLASSES, DOB, FRAME, PEOPLE, PROC, STYLES, TIER_OF, TIERS
+from models.ipl.config import CLASSES, DOB, FRAME, FRANCHISE, PEOPLE, PROC, STYLES, TIER_OF, TIERS
 
 BF_EDGES = [0, 1, 3, 6, 10, 15, 20, 30, 45, 10**6]   # balls-faced buckets: 0,1-2,3-5,6-9,10-14,15-19,20-29,30-44,45+
 BF_LABELS = ["0", "1-2", "3-5", "6-9", "10-14", "15-19", "20-29", "30-44", "45+"]
@@ -18,6 +18,7 @@ AGE_EDGES = [0, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]   # age buckets; index l
 AGE_LABELS = ["<20", "20-21", "22-23", "24-25", "26-27", "28-29", "30-31", "32-33", "34-35", "36-37", "38+", "unknown"]
 BOWL_CUTS = (1.5, 2.75)        # overs a match that part a part-timer from a regular bowler, and a regular from a front-line one
 HOME_MATCHES, HOME_SHARE = 3, 0.8      # a ground's side in a league season: at least three matches there, the same side in 80% of them
+KNOCK_OUT = "final|qualifier|eliminat|knockout|challenger|play-?off"       # the stages of a season after its league matches
 
 
 def load_dob():
@@ -125,15 +126,18 @@ def load_styles(b):
 
 
 def home_sides(m):
-    """The side at home in each match, by match_id: of a league, the one side that plays in at least 80% of the season's matches at the
-    ground (three or more); None in internationals and at shared or neutral grounds. The fixture list says it before a ball is bowled."""
+    """The side at home in each match, by match_id: of a league, the one side that plays in at least 80% of the season's league-stage matches at
+    the ground (three or more); None in internationals and at shared or neutral grounds. The fixture list says it before a ball is bowled. The
+    knock-outs do not count towards it, since others play them at the same ground, but a side that reaches one there is at home."""
     m = m[m["comp"].astype(str) != "T20I"]
     m = pd.DataFrame({"id": m["match_id"].to_numpy(), "at": m["comp_season"].astype(str).to_numpy() + "|" + m["venue"].astype(str).to_numpy(),
-                      "a": m["team1"].astype(str).to_numpy(), "b": m["team2"].astype(str).to_numpy()})
-    n = m.groupby("at").size()
-    t = m.melt(id_vars=["id", "at"], value_vars=["a", "b"], value_name="side").groupby(["at", "side"]).size().rename("k").reset_index()
+                      "a": m["team1"].astype(str).to_numpy(), "b": m["team2"].astype(str).to_numpy(),
+                      "league": ~m["stage"].astype(str).str.contains(KNOCK_OUT, case=False).to_numpy()})
+    n = m[m["league"]].groupby("at").size()
+    t = m[m["league"]].melt(id_vars=["id", "at"], value_vars=["a", "b"], value_name="side").groupby(["at", "side"]).size().rename("k").reset_index()
     t = t[(t["at"].map(n) >= HOME_MATCHES) & (t["k"] >= HOME_SHARE * t["at"].map(n))].drop_duplicates("at", keep=False)
-    return pd.Series(m["at"].map(t.set_index("at")["side"]).to_numpy(), index=m["id"].to_numpy())
+    side = m["at"].map(t.set_index("at")["side"])
+    return pd.Series(side.where((side == m["a"]) | (side == m["b"]), None).to_numpy(), index=m["id"].to_numpy())
 
 
 def of_delivery(b):
@@ -174,9 +178,10 @@ def build():
     b["inn"] = b["innings"].astype(np.int8)
     for c, v in of_delivery(b).items():
         b[c] = v
-    m = pd.read_parquet(PROC / "matches.parquet", columns=["match_id", "comp", "venue", "team1", "team2"])
+    m = pd.read_parquet(PROC / "matches.parquet", columns=["match_id", "comp", "venue", "team1", "team2", "stage"])
     home = b["match_id"].map(home_sides(m.merge(b.drop_duplicates("match_id")[["match_id", "comp_season"]], on="match_id"))).astype(object)
     b["bat_home"], b["bowl_home"] = ((b[c].astype(str) == home).to_numpy() for c in ("bat_team", "bowl_team"))
+    b["franchise"] = b["comp"].astype(str).isin(FRANCHISE)
     # experience at the time of each delivery (balls faced / bowled before it, all T20s): avoids the
     # survivorship bias of using career totals (players who failed early stay "inexperienced" forever)
     faced = (b["cls"] != "wide").astype(np.int32)
@@ -215,7 +220,7 @@ def build():
             "score_before", "target", "bat_pos", "bat_team", "bowl_team", "reduced", "tier",
             "brun_before", "winner", "toss_winner", "toss_decision", "non_boundary", "ns_bf_before",
             "exp_bat_row", "exp_bowl_row", "age_bat_b", "age_bowl_b", "day", "wear_b", "toss_bat", "inn", "bat_pos_mean", "role_bat_row",
-            "role_ns_row", "since_w", "over_had", "bowl_opm", "role_bowl_row", "free_hit", "bowl_legal_before", "bat_home", "bowl_home"]
+            "role_ns_row", "since_w", "over_had", "bowl_opm", "role_bowl_row", "free_hit", "bowl_legal_before", "bat_home", "bowl_home", "franchise"]
     b = b[cols].reset_index(drop=True)
     for c in ["comp", "comp_season", "season", "venue", "bat_hand", "bowl_subtype", "cls", "tier"]:
         b[c] = b[c].astype("category")

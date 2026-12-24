@@ -495,9 +495,9 @@ class Ref:
 NEW_MAN_FACES = pd.Timestamp("2022-10-01")      # the law since then: after a catch the new man faces, whether the batters had crossed or not
 
 
-def strike_shares(f, date):
+def strike_shares(f, date, law=NEW_MAN_FACES):
     """The chance that the man who comes in, not the one who stayed, faces the next ball of the over: after a bowler's wicket (matches before
-    `date`; certain under the law of October 2022), and after a run-out by the runs completed (none, one, more) and who was out ([striker,
+    `date`; certain since the day `law`), and after a run-out by the runs completed (none, one, more) and who was out ([striker,
     partner]), pulled towards evens by ten run-outs."""
     d = f[["match_id", "inn", "over", "batter", "non_striker", "player_out", "wicket_kind", "runs_total", "wides", "noballs"]]
     kind, n = d["wicket_kind"].astype(str), d.shift(-1)
@@ -507,8 +507,8 @@ def strike_shares(f, date):
     new = n["batter"].astype(str) != np.where(first, d["non_striker"].astype(str), d["batter"].astype(str))
     ran = (d["runs_total"] - (d["wides"] > 0) - (d["noballs"] > 0)).clip(0, 2)
     cell = lambda r, who: new[theirs & (ran == r) & (first == who)]
-    law = pd.Timestamp(date) >= NEW_MAN_FACES or not ours.any()
-    return {"wicket": 1.0 if law else round(float(new[ours].mean()), 4),
+    ruled = pd.Timestamp(date) >= pd.Timestamp(law) or not ours.any()
+    return {"wicket": 1.0 if ruled else round(float(new[ours].mean()), 4),
             "runout": [[round((float(c.sum()) + 5) / (len(c) + 10), 4) for c in (cell(r, True), cell(r, False))] for r in range(3)]}
 
 

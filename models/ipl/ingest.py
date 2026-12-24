@@ -307,7 +307,7 @@ def parse_match(args):
                 date=date, venue_raw=venue_raw, city=city, team1=teams[0], team2=teams[1],
                 toss_winner=toss.get("winner", ""), toss_decision=toss.get("decision", ""),
                 winner=winner or "", result=result, method=method, reduced=reduced or bool(method),
-                players=json.dumps(match_players), team_type=info.get("team_type"))
+                stage=str(info.get("event", {}).get("stage", "")), players=json.dumps(match_players), team_type=info.get("team_type"))
     return df, meta, impact_rows
 
 

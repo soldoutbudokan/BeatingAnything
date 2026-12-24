@@ -173,7 +173,7 @@ class BothSides(unittest.TestCase):
             out, size, pick, row = np.zeros((N, len(captain.FACTS))), *(np.zeros(len(v), np.int64) for _ in range(3))
             r, c = captain._facts(v[:, 2], v[:, 1].astype(float), v[:, 4].astype(float), v[:, 5].astype(float), v[:, 6].astype(float), v[:, 7].astype(float),
                                   (clock - np.repeat(begin, last - first)) / 6.0, lefts, v[:, 3], first, last, share, spin, turn, np.full(len(first), 5),
-                                  config.FORMATS[key].max_bowler_overs, np.array(captain.PHASES[key]), 0, out, size, pick, row)
+                                  config.FORMATS[key].max_bowler_overs, 50, np.array(captain.PHASES[key]), 0, out, size, pick, row)
             self.assertEqual(c, len(v))
             t = dict(size=size[:c], start=np.r_[0, np.cumsum(size[:c])[:-1]], pick=pick[:c])
             T = captain.terms(key, out[:r])

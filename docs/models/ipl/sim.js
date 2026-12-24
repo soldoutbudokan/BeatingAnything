@@ -5,6 +5,8 @@
  *   const out = IPLSim.simMatch(P, teamA, teamB, {venue: "wankhede stadium", n: 10000, seed: 1});
  *
  * team = {name, order: [11 player ids], plan: [{id, pp, mid, death}, ...]}   (or schedule: [20 bowler ids])
+ *        attack: [{id, usual: [pp, mid, death]}, ...], who bowls most first: the overs the men usually bowl, which a captain goes by
+ *        where the parameters have his weights (sim_params.captain); without it he goes by the plan. A schedule is kept to as it stands.
  * opts = {venue, n, seed, batFirst: "A" | "B" | null (null = half the sims each way), env, home: "A" | "B" | null,
  *         conditions: {pitch: "flat"|"normal"|"slow_low"|"seaming", dew: "none"|"normal"|"heavy"} (optional)}
  *
@@ -73,6 +75,7 @@
     ["since", "pair", "farm", "had", "mark", "fresh", "spin_ov"].forEach(function (k) { P[k] = raw[k] ? Float64Array.from(raw[k]) : null; });
     P.lost = raw.extras.lost ? [raw.extras.lost.wide, raw.extras.lost.noball] : null;    // [stumped, run out] off a wide, off a no-ball
     P.strike = raw.extras.strike || null;
+    P.captain = captainOf(raw.captain);
     P.sw = null;
     if (raw.swings) {
       P.sw = {};
@@ -163,6 +166,86 @@
     return sched;
   }
 
+  // ---------------------------------------------------------------- the captain's choice of bowler (sim_params.captain, models/ipl/captain.py)
+  var CAP = 4, MOST = 8, WHOLE = [6, 9, 5], TURN = { OB: 1, SLW: 1, LB: 2, SLA: 2 };      // turns in to a right-hander, or away from him
+  var KEPT = [0, 0, 0, 3, 3, 3, 6, 6, 6, 9, 9, 9, 12, 12, 14, 14, 16, 16, 18, 18];         // the stage an over belongs to, from the fourth on
+  var CAPTAIN = ["share0", "share1", "share2", "cont0", "cont1", "cont2", "back0", "back1", "back2", "left", "spell2", "used2", "used3", "used_share", "opens", "opens_spin",
+    "opens_usual", "first_change", "kept3", "saved3", "two3", "two6", "two9", "two16", "two18", "kept6", "kept9", "kept12", "kept14", "kept16", "kept18", "saved6", "saved9", "saved12", "saved14", "saved16", "saved18", "must_death",
+    "must_want", "one_late", "two_early", "pace_saved8", "pace_saved12", "spin_from0", "spin_from2", "spin_from4", "spin_from6", "spin_from8", "spin_from10", "spin_from12", "spin_from14", "spin_from16",
+    "spin_from18", "off", "off_left1", "off_left2", "leg_left1", "leg_left2", "new_late", "share_new", "share_new_late", "usual_new", "usual_new_late",
+    "usual_cont", "usual_cont_late", "usual_back", "usual_back_late", "wickets_cont", "wickets_back", "dear_cont", "dear_back", "hit_cont", "hit_back",
+    "struck", "fell_cont", "fell_new"];
+  /** The weights by name, nothing for one that is not given; refuses a name it does not know. */
+  function captainOf(raw) {
+    if (!raw) return null;
+    var g = {};
+    CAPTAIN.forEach(function (n) { g[n] = +raw[n] || 0; });
+    Object.keys(raw).forEach(function (n) { if (CAPTAIN.indexOf(n) < 0) throw new Error("unknown term in sim_params.captain: " + n); });
+    g.share = [g.share0, g.share1, g.share2]; g.cont = [g.cont0, g.cont1, g.cont2]; g.back = [g.back0, g.back1, g.back2];
+    g.turn = [[0, 0, 0], [g.off, g.off + g.off_left1, g.off + g.off_left2], [0, g.leg_left1, g.leg_left2]];   // by his turn and the left-handers at the crease
+    g.kept_at = KEPT.map(function (a) { return a ? g["kept" + a] : 0; }); g.saved_at = KEPT.map(function (a) { return a ? g["saved" + a] / 2 : 0; });       // by the over
+    g.two_at = KEPT.map(function (a) { return g["two" + a] || 0; });
+    g.spin_at = KEPT.map(function (a, o) { return g["spin_from" + (o - o % 2)]; });
+    g.pace_at = KEPT.map(function (a, o) { return o < 8 || o >= 16 ? 0 : (o < 12 ? g.pace_saved8 : g.pace_saved12) / 2; });
+    return g;
+  }
+  /** A side's bowlers as its captain sees them. men: [{id, usual}] or the entries of a plan. */
+  function attackOf(P, men) {
+    men = men.map(function (x) { return { id: x.id, q: x.usual || [x.pp || 0, x.mid || 0, x.death || 0] }; })
+      .filter(function (x) { return x.q[0] + x.q[1] + x.q[2] > 0; }).slice(0, MOST);
+    var all = [0, 1, 2].map(function (p) { return Math.max(men.reduce(function (s, x) { return s + x.q[p]; }, 0), 1e-9); });
+    var share = all.map(function (t, p) { return men.map(function (x) { return x.q[p] / t; }); });
+    var bw = men.map(function (x) { return bowlerOf(P, x.id); });
+    return { ids: men.map(function (x) { return x.id; }), share: share, spin: bw.map(function (b) { return b.spin ? 1 : 0; }), turn: bw.map(function (b) { return TURN[b.sub] || 0; }),
+             tot: men.map(function (x, j) { return share[0][j] * WHOLE[0] + share[1][j] * WHOLE[1] + share[2][j] * WHOLE[2]; }) };
+  }
+  /** A candidate's score. f: {sh, sh0, sh2: his shares of the usual overs in this phase, the first and the last; tot: his usual overs a match; used, gap,
+      L: overs bowled, overs since his last (99: none yet), length of the spell that was in; wk, conc: his figures; lw, lc: those of his last over;
+      spin; turn: 1 in to a right-hander, 2 away from him, 0 pace; and the same for all: o: the over (from 0), rr: runs an over so far, fell: wickets in
+      the over before this one, lefts: left-handers at the crease}. Mirrors `terms` in models/ipl/captain.py. */
+  function captainScore(g, f) {
+    var o = f.o, isNew = f.used === 0, cont = f.gap === 2, back = !isNew && !cont, spin = f.spin > 0, ph = PHASE_OF[o], late = (o - 4) / 16;
+    var lsh = Math.log(f.sh + 0.01), usual = Math.log(Math.min(Math.max(f.tot, 0.1), 4)), dear = Math.min(Math.max(f.conc - f.used * f.rr, -15), 25) / 10;
+    var s = g.share[ph] * lsh + g.turn[f.turn][f.lefts] + g.left * (Math.min(f.tot, 4) - f.used) / (20 - o) * 4 + g.used_share * f.used / (o + 1) +
+      (f.used >= 2 ? g.used2 : 0) + (f.used >= 3 ? g.used3 : 0);
+    if (o <= 1) s += (g.opens + (spin ? g.opens_spin : 0)) * Math.log(f.sh0 + 0.01) + g.opens_usual * usual;
+    s += f.sh2 * (g.kept_at[o] + g.saved_at[o] * f.used + (f.used === 2 ? g.two_at[o] : 0)) + (spin ? g.spin_at[o] : g.pace_at[o] * f.used);
+    if (o >= 12 && o % 2 === 1 && CAP - f.used > (19 - o) / 2) s += g.must_death * f.sh2 + g.must_want * Math.min(Math.max(Math.min(f.tot, 4) - f.used, -1), 3);
+    if (f.used <= 1 && o >= 15) s += g.one_late;
+    if (f.used >= 2 && o >= 6 && o < 10) s += g.two_early;
+    if (isNew) return s + (o < 6 ? g.first_change * o / 6 : 0) + g.new_late * late + (g.share_new + g.share_new_late * late) * lsh + (g.usual_new + g.usual_new_late * late) * usual +
+      (f.fell ? g.fell_new : 0);
+    if (cont) return s + g.cont[ph] + (f.L >= 2 ? g.spell2 : 0) + (g.usual_cont + g.usual_cont_late * late) * usual + g.wickets_cont * Math.min(f.wk, 3) + g.dear_cont * dear +
+      g.hit_cont * Math.min(f.lc, 25) / 10 + g.struck * Math.min(f.lw, 2) + (f.fell ? g.fell_cont : 0);
+    return s + g.back[ph] + (g.usual_back + g.usual_back_late * late) * usual + g.wickets_back * Math.min(f.wk, 3) + g.dear_back * dear + g.hit_back * Math.min(f.lc, 25) / 10;
+  }
+  /** Can the men finish an innings with `left` overs to come after j's, nobody bowling two in a row or more than four? */
+  function enough(used, j, left) {
+    var s = 0;
+    for (var k = 0; k < used.length; k++) s += Math.min(CAP - used[k] - (k === j ? 1 : 0), k === j ? Math.floor(left / 2) : Math.floor((left + 1) / 2));
+    return s >= left;
+  }
+  /** Who bowls over o. S: the side's attack; T: {used, seen, L, wk, conc, lw, lc by man; prev: the last over's bowler; fell}. */
+  function nextBowler(P, S, rng, T, o, score, lefts) {
+    var m = S.ids.length, u = [], top = -Infinity, tot = 0, acc = 0, best = -1, j, f = { o: o, rr: score / Math.max(o, 1), fell: T.fell, lefts: lefts };
+    for (j = 0; j < m; j++) {
+      u.push(-Infinity);
+      if (j === T.prev || T.used[j] >= CAP || !enough(T.used, j, 20 - o - 1)) continue;
+      f.sh = S.share[PHASE_OF[o]][j]; f.sh0 = S.share[0][j]; f.sh2 = S.share[2][j]; f.tot = S.tot[j]; f.spin = S.spin[j]; f.turn = S.turn[j];
+      f.used = T.used[j]; f.gap = T.used[j] ? o - T.seen[j] : 99; f.L = T.L[j]; f.wk = T.wk[j]; f.conc = T.conc[j]; f.lw = T.lw[j]; f.lc = T.lc[j];
+      u[j] = captainScore(P.captain, f);
+      if (u[j] > top) top = u[j];
+    }
+    var x = rng();
+    if (top === -Infinity) {      // too few men for the overs left: whoever has bowled least
+      for (j = 0; j < m; j++) if ((j !== T.prev || m === 1) && (best < 0 || T.used[j] < T.used[best])) best = j;
+      return best;
+    }
+    for (j = 0; j < m; j++) { u[j] = Math.exp(u[j] - top); tot += u[j]; }
+    for (j = 0; j < m; j++) if (u[j] > 0) { acc += u[j]; best = j; if (x * tot < acc) break; }
+    return best;
+  }
+
   // ---------------------------------------------------------------- innings
   // user conditions: {group: option} -> summed {all, pace, spin, i1, i2} 11-vectors (sim_params.conditions)
   function conditionTerms(P, conditions) {
@@ -177,25 +260,25 @@
     return out;
   }
 
-  /** more: {home: "bat" | "bowl" | null, days: [lists of n x 11 log-odds every ball of a simulation gets]} */
+  /** sched: a list of bowlers, one an over, or an attack (attackOf) whose captain picks one before every over.
+      more: {home: "bat" | "bowl" | null, days: [lists of n x 11 log-odds every ball of a simulation gets]} */
   function simInnings(P, rng, n, order, sched, V, env, inn, target, maxWkts, maxOvers, track, envPh, shock, cond, more) {
     maxWkts = maxWkts || 10; maxOvers = maxOvers || 20; more = more || {};
     var nbat = order.length, i, c, o, R = P.raw, sw = P.sw, home = R.ha && more.home ? R.ha[more.home + "_home"] : null;
     var bt = order.map(function (id) { return batterOf(P, id); }), grp = bt.map(function (b) { return Math.max((b.ro || 0) - 2, 0); });
-    var bowlIds = [];
-    sched.forEach(function (b) { if (bowlIds.indexOf(b) < 0) bowlIds.push(b); });
-    var nbw = bowlIds.length;
-    // per-over (batter x class) logit matrices
-    var M = [], bwIdx = [];
-    for (o = 0; o < maxOvers; o++) {
-      var ph = maxOvers === 20 ? PHASE_OF[o] : 2;
-      var bw = bowlerOf(P, sched[o]);
+    var bowlIds = [], chosen = !Array.isArray(sched);
+    (chosen ? sched.ids : sched).forEach(function (b) { if (bowlIds.indexOf(b) < 0) bowlIds.push(b); });
+    var nbw = bowlIds.length, left = bt.map(function (b) { return b.hand === "L" ? 1 : 0; });
+    // what bowler id's balls to every batter have in common in over o: a (batter x class) matrix of log-odds
+    function rates(o, id) {
+      var ph = maxOvers === 20 ? PHASE_OF[o] : 2, i, c;
+      var bw = bowlerOf(P, id);
       var spin = bw.spin ? 1 : 0;
       var sub = P.raw.sub[bw.sub], subl = P.raw.sub_lhb[bw.sub], subph = P.raw.sub_phase[bw.sub][ph];
       var mo = new Float64Array(nbat * NC);
       for (i = 0; i < nbat; i++) {
         var b = bt[i], lh = b.hand === "L" ? 1 : 0;
-        var h2h = (P.raw.pairs && P.raw.pairs[order[i]] && P.raw.pairs[order[i]][sched[o]]) || null;
+        var h2h = (P.raw.pairs && P.raw.pairs[order[i]] && P.raw.pairs[order[i]][id]) || null;
         for (c = 0; c < NC; c++) {
           var v = env[c] + (envPh ? (envPh.length === 2 ? envPh[inn - 1][ph][c] : envPh[ph][c]) : 0) +
             (cond ? cond.all[c] + (spin ? cond.spin[c] : cond.pace[c]) + (inn === 2 ? cond.i2[c] : cond.i1[c]) : 0) +
@@ -208,9 +291,12 @@
           mo[i * NC + c] = v;
         }
       }
-      M.push(mo);
-      bwIdx.push(bowlIds.indexOf(sched[o]));
+      return mo;
     }
+    var M = [], bwIdx = [];
+    if (chosen) M = new Array(maxOvers * nbw);          // by over and bowler, each worked out when it is first wanted
+    else for (o = 0; o < maxOvers; o++) { M.push(rates(o, sched[o])); bwIdx.push(bowlIds.indexOf(sched[o])); }
+    var T = chosen ? { used: new Int32Array(nbw), seen: new Int32Array(nbw), L: new Int32Array(nbw), wk: new Int32Array(nbw), conc: new Int32Array(nbw), lw: new Int32Array(nbw), lc: new Int32Array(nbw) } : null;
     var EA = bt.map(function (b) { return b.ea; });
     var res = {
       score: new Int32Array(n), wk: new Int32Array(n), pp: new Int32Array(n), fow1: new Int32Array(n),
@@ -236,6 +322,7 @@
       var score = 0, wk = 0, legal = 0, stk = 0, nst = 1, nxt = 2, done = false, free = false, since = -1;
       if (sw) { swing(rng, sw.inn, dI, 0); newMan(0); newMan(1); on.fill(0); at.fill(-99); }
       if (P.fresh) bowled.fill(0);
+      if (chosen) { ["used", "L", "wk", "conc", "lw", "lc"].forEach(function (k) { T[k].fill(0); }); T.prev = -1; T.fell = 0; }
       var pp = 0, fow1 = -1, fours = 0, sixes = 0, wides = 0, extras = 0;
       var tgt = target ? target[s] : null;
       bfArr.fill(0); brArr.fill(0);
@@ -243,7 +330,11 @@
       if (track) { res.batted[off] = 1; res.batted[off + 1] = 1; }
       for (o = 0; o < maxOvers && !done; o++) {
         var ph2 = maxOvers === 20 ? PHASE_OF[o] : 2, oo = maxOvers === 20 ? o : 19;
-        var mo2 = M[o], j = bwIdx[o], lio = 0;
+        var mo2, j, lio = 0, wk0 = wk, ov0 = 0, ovW = 0;
+        if (chosen) {
+          j = nextBowler(P, sched, rng, T, o, score, left[stk] + left[nst]);
+          mo2 = M[o * nbw + j] || (M[o * nbw + j] = rates(o, bowlIds[j]));
+        } else { mo2 = M[o]; j = bwIdx[o]; }
         ovAdd.fill(0);
         for (i = 0; i < days.length; i++) for (c = 0; c < NC; c++) ovAdd[c] += days[i][s * NC + c];
         if (sw) {
@@ -317,6 +408,7 @@
             res.bowlRuns[offw + j] += conc;
             if (gone === 1) res.bowlWkts[offw + j] += 1;
           }
+          ov0 += conc; if (gone === 1) ovW++;
           if (hit4) fours++;
           if (hit6) sixes++;
           if (k === WIDE) wides++;
@@ -348,6 +440,10 @@
           if (tgt !== null && score >= tgt) done = true;
         }
         if (o === 5) pp = score;
+        if (chosen) {
+          T.L[j] = T.used[j] && o - T.seen[j] === 2 ? T.L[j] + 1 : 1; T.used[j]++; T.seen[j] = o; T.wk[j] += ovW; T.conc[j] += ov0; T.lw[j] = ovW; T.lc[j] = ov0;
+          T.prev = j; T.fell = wk - wk0;
+        }
         if (!done) { var t1 = stk; stk = nst; nst = t1; }
         if (legal >= maxOvers * 6) done = true;
       }
@@ -360,6 +456,7 @@
 
   // ---------------------------------------------------------------- match
   function deathBowler(sched) {
+    if (!Array.isArray(sched)) return sched.ids[sched.share[2].indexOf(Math.max.apply(null, sched.share[2]))];
     var last5 = sched.slice(15), best = last5[0], bc = 0;
     last5.forEach(function (b) {
       var c = last5.filter(function (x) { return x === b; }).length;
@@ -376,7 +473,7 @@
   }
 
   function simOneWay(P, A, B, V, env, n, rng, first, envPh, cond, home) {
-    var sa = A.schedule || bowlingSchedule(A.plan), sb = B.schedule || bowlingSchedule(B.plan);
+    var who = function (T) { return T.schedule || (P.captain ? attackOf(P, T.attack || T.plan) : bowlingSchedule(T.plan)); }, sa = who(A), sb = who(B);
     var oa = A.order.slice(0, 11), ob = B.order.slice(0, 11);
     var F = first === "A" ? { k: "A", o: oa, s: sa } : { k: "B", o: ob, s: sb };
     var S = first === "A" ? { k: "B", o: ob, s: sb } : { k: "A", o: oa, s: sa };
@@ -722,7 +819,7 @@
     return out;
   }
 
-  return { prepare: prepare, simMatch: simMatch, simInnings: simInnings, bowlingSchedule: bowlingSchedule,
+  return { prepare: prepare, simMatch: simMatch, simInnings: simInnings, bowlingSchedule: bowlingSchedule, captainOf: captainOf, captainScore: captainScore,
            makeRng: makeRng, summarize: summarize,
            simMatchRaw: simMatchRaw, mergeRaw: mergeRaw, summarizeRaw: summarizeRaw };
 });

@@ -13,9 +13,11 @@ from models.ipl.tune import CUTOFF, map_env
 
 
 def forecast(path, f, cov):
-    """Chances of the outcomes of the deliveries f from a saved fit, its swings unknown."""
+    """Chances of the outcomes of the deliveries f from a saved fit, its swings unknown. A league season it has not met is like that league's last."""
     from models.ipl.ratings import Model
     M = Model(path)
+    seasons, met = f["comp_season"].astype(str), {s.split("|")[0] for s in M.comp_seasons}
+    f = f.assign(comp_season=seasons.map({s: M.seen(s) if s.split("|")[0] in met else s for s in seasons.unique()}))
     _, X = build_design(f, cov, *M.idx, opts=M.m.get("opts"))
     return probs_from_eta(predict_eta(X, np.delete(M.W, REF, axis=1)))
 

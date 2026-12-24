@@ -36,9 +36,9 @@ XF_LEVELS = 4
 # their own size, wider and with wickets tied to runs (a pitch that breaks up, a side that bats for a draw); re_inn then has the first two.
 # re_stage, re_short and re_spell pass: a new one for every lam['stage_overs'] overs of an innings (re_lstage: of a Test's last two), for every
 # lam['short_overs'] overs, and for every spell of a bowler
-RANDOM = {"re_match": "rm", "re_side": "rs", "re_inn": "ri", "re_late": "rl", "re_stage": "rst", "re_lstage": "rls", "re_short": "rsh", "re_bat": "rbat",
+RANDOM = {"re_match": "rm", "re_fmatch": "rfm", "re_side": "rs", "re_inn": "ri", "re_late": "rl", "re_stage": "rst", "re_lstage": "rls", "re_short": "rsh", "re_bat": "rbat",
           "re_bowl": "rbowl", "re_spell": "rsp"}
-WHO = {"re_match": ("match_id",), "re_side": ("match_id", "bat_team"), "re_inn": ("match_id", "inn"), "re_late": ("match_id", "inn"),
+WHO = {"re_match": ("match_id",), "re_fmatch": ("match_id",), "re_side": ("match_id", "bat_team"), "re_inn": ("match_id", "inn"), "re_late": ("match_id", "inn"),
        "re_stage": ("match_id", "inn"), "re_lstage": ("match_id", "inn"), "re_short": ("match_id", "inn"),
        "re_bat": ("match_id", "inn", "batter"), "re_bowl": ("match_id", "inn", "bowler"), "re_spell": ("match_id", "inn", "bowler")}
 LATE = 3        # the first innings of the late ones
@@ -149,6 +149,8 @@ def random_labels(f, name, lam=()):
         m = m.where(f["inn"] >= LATE, "")
     elif name == "re_inn" and "rl" in lam or name == "re_stage" and "rls" in lam:
         m = m.where(f["inn"] < LATE, "")
+    elif name in ("re_match", "re_fmatch") and "rfm" in lam:        # T20s: a franchise league's matches swing by a size of their own
+        m = m.where(f["franchise"].to_numpy().astype(bool) == (name == "re_fmatch"), "")
     return m
 
 

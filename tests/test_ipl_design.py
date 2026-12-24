@@ -12,7 +12,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
-from models.ipl.config import CLASSES, REF, STATIC, TIERS
+from models.ipl.config import CLASSES, FRANCHISE, REF, STATIC, TIERS, twelve
 from models.ipl.prep import AGE_LABELS, BF_EDGES, EXP_LABELS, RRR_EDGES, bucket, home_sides, of_delivery
 
 try:
@@ -63,6 +63,7 @@ def league(seasons=(2019, 2020), matches=10, seed=0):
     f["rrr_b"] = np.where(f["inn"] == 2, bucket(f["rrr"].fillna(8).to_numpy(), RRR_EDGES), -1)
     f["exp_bat_row"], f["exp_bowl_row"], f["age_bat_b"], f["age_bowl_b"] = 0, 1, 2, len(AGE_LABELS) - 1
     f["bat_home"], f["bowl_home"] = (f["venue"].str[-1] == f[c] for c in ("bat_team", "bowl_team"))
+    f["franchise"] = f["match_id"].astype(int) % 2 == 0        # as if every other match came from another kind of league
     return f.assign(**of_delivery(f))
 
 
@@ -96,8 +97,44 @@ class OfTheDelivery(unittest.TestCase):
         m = pd.DataFrame([("1", "g1", "A", "B"), ("2", "g1", "C", "A"), ("3", "g1", "A", "D"), ("4", "g2", "A", "B"), ("5", "g2", "C", "D"), ("6", "g2", "B", "C"),
                           ("7", "g3", "D", "A")], columns=["match_id", "venue", "team1", "team2"]).assign(comp="IPL", comp_season="IPL|2024")
         abroad = m.assign(comp="T20I", comp_season="T20I|2024", match_id="i" + m["match_id"])
-        home = home_sides(pd.concat([m, abroad])).dropna()
-        self.assertEqual(home.to_dict(), {"1": "A", "2": "A", "3": "A"})       # g2 has no such side, g3 too few matches, internationals none
+        last = pd.DataFrame([("8", "g1", "B", "C", "Qualifier 1"), ("9", "g1", "D", "A", "Final"), ("10", "g3", "D", "B", "Eliminator"), ("11", "g3", "B", "D", "Semi Final")],
+                            columns=["match_id", "venue", "team1", "team2", "stage"]).assign(comp="IPL", comp_season="IPL|2024")
+        home = home_sides(pd.concat([m, abroad, last]).fillna({"stage": ""})).dropna()
+        # g2 has no such side, g3 too few matches, internationals none; a knock-out between two others leaves the ground's side as it is
+        self.assertEqual(home.to_dict(), {"1": "A", "2": "A", "3": "A", "9": "A"})
+
+
+    def test_leagues_and_dates_with_twelve_men_a_side(self):
+        self.assertEqual([twelve("IPL", d) for d in ("2022-05-29", "2023-04-01", "2027-04-01")], [False, True, True])
+        comp = pd.Series(["SMA", "SMA", "SMA", "T20I", "ILT"])
+        self.assertEqual(twelve(comp, pd.to_datetime(["2021-11-04", "2023-11-01", "2024-12-01", "2023-11-01", "2024-01-20"])).tolist(), [False, True, False, False, True])
+        self.assertTrue({"IPL", "BBL", "BPL"} <= FRANCHISE and not {"T20I", "SMA", "NTB"} & FRANCHISE)
+
+
+@unittest.skipIf(design is None, "model dependencies not installed")
+class Level(unittest.TestCase):
+    """What a league season adds to every ball (ratings.Model.season)."""
+
+    def setUp(self):
+        M, self.at = ratings.Model.__new__(ratings.Model), 0
+        M.sized, M.comps, M.blocks = True, ["BBL", "IPL"], {}
+        M.ends = {"IPL|2021": "2021-05-30", "IPL|2022": "2022-05-29", "BBL|2022/23": "2023-02-04"}
+        seasons, years = sorted(M.ends), ["2021", "2022", "2023"]
+        for name, labels in (("cs", seasons), ("cs_ph", [f"{s}_p{p}" for s in seasons for p in (0, 2)]), ("comp", M.comps), ("comp_ph", [f"{c}_p{p}" for c in M.comps for p in (0, 2)]),
+                             ("gs", years), ("gs_ph", [f"{y}_p{p}" for y in years for p in (0, 2)]), ("twelve", ["all", "p0", "p2"])):
+            M.blocks[name] = (self.at, labels, "l0")
+            self.at += len(labels)
+        M.W = np.random.default_rng(0).normal(size=(self.at, 11))
+        self.M, self.row = M, lambda b, label: M.blk(b)[M.blocks[b][1].index(label)]
+
+    def test_a_season_to_come_is_like_the_leagues_last_in_the_last_year_seen(self):
+        add = lambda season, year, more: [self.row("cs", season) + self.row("comp", "IPL") + self.row("gs", year) + (self.row("twelve", "all") if more else 0),
+                                          *(self.row("cs_ph", f"{season}_{p}") + self.row("comp_ph", f"IPL_{p}") + self.row("gs_ph", f"{year}_{p}")
+                                            + (self.row("twelve", p) if more else 0) for p in ("p0", "p2"))]
+        np.testing.assert_allclose(self.M.season("IPL|2022"), add("IPL|2022", "2022", False))
+        np.testing.assert_allclose(self.M.season("IPL|2023"), add("IPL|2022", "2023", True))         # and it is the first with twelve a side
+        np.testing.assert_allclose(self.M.season("IPL|2026"), add("IPL|2022", "2023", True))
+        self.assertEqual((self.M.seen("BBL|2023/24"), self.M.seen("IPL|2021")), ("BBL|2022/23", "IPL|2021"))
 
 
 @unittest.skipIf(design is None, "model dependencies not installed")
@@ -128,6 +165,13 @@ class Rows(unittest.TestCase):
         plain = before["prev"].notna() & (before["prev"] != "wide")            # after a wide a free hit stands
         np.testing.assert_array_equal(ev[plain, 0], before["prev"][plain] == "noball")
         np.testing.assert_array_equal(ev[:, 1], (f["inn"] == 1) & (f["legal_before"] == 119))
+        own, other = self.block("re_fmatch"), self.block("re_match")                     # a match swings as those of its kind of league do
+        np.testing.assert_array_equal(own[0].sum(1), f["franchise"])
+        np.testing.assert_array_equal(other[0].sum(1), ~f["franchise"])
+        self.assertEqual(sorted(own[1] + other[1]), sorted(f["match_id"].unique()))
+        self.assertEqual(self.block("twelve")[0].sum(), 0)
+        late = design.build(f.assign(date=f["date"] + pd.Timedelta(days=1600)), self.cov, *self.idx, self.opts)[1]
+        np.testing.assert_array_equal(self.block("twelve", late)[0], np.stack([np.ones(len(f)), f["phase"] == 0, f["phase"] == 2], 1))
         ha = self.block("ha")[0]
         np.testing.assert_array_equal(ha[:, 0], f["venue"].str[-1] == f["bat_team"])
         self.assertTrue((ha.sum(1) <= 1).all())
@@ -209,6 +253,8 @@ class ThroughToTheSimulator(unittest.TestCase):
         eta = np.insert(eta, REF, 0.0, axis=1)
         P = np.exp(eta) / np.exp(eta).sum(1, keepdims=True)
         np.testing.assert_allclose(forecast(self.path, self.f, self.cov), P, atol=1e-6)
+        some = self.f["comp_season"] == "IPL|2020"                               # a season still to come is priced like the last one seen
+        np.testing.assert_allclose(forecast(self.path, self.f[some].assign(comp_season="IPL|2021"), self.cov), P[some], atol=1e-6)
 
     def test_a_match_is_played_with_swings_and_with_a_side_at_home(self):
         P = Params(self.raw)

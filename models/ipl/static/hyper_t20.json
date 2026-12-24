@@ -1,9 +1,9 @@
 {
  "half_life": 4.0,
  "terms": {"lv": 0.0001, "l0": 1.0, "cell": 30.0, "chase_hi": 1.0, "ev": 1.0, "since": 5.0, "pair": 5.0, "farm": 5.0, "had": 5.0, "mark": 5.0, "fresh": 10.0,
-           "cov": 2.0, "gs": 5.0, "comp": 2.0, "cs": 5.0, "cs_spin": 5.0, "spin_ov": 5.0, "rw": 200.0, "venue": 300.0, "venue2": 600.0, "ha": 10.0,
+           "cov": 2.0, "gs": 5.0, "comp": 2.0, "cs": 5.0, "cs_spin": 5.0, "spin_ov": 5.0, "rw": 200.0, "venue": 300.0, "venue2": 600.0, "ha": 10.0, "twelve": 10.0,
            "bat": 40.0, "bat_split": 100.0, "bat_type": 150.0, "bowl": 100.0, "bowl_split": 100.0,
-           "rm": 60.0, "ri": 60.0, "rsh": 30.0, "rbat": 25.0, "rbowl": 40.0, "rsp": 25.0},
+           "rm": 60.0, "rfm": 100.0, "ri": 60.0, "rsh": 30.0, "rbat": 25.0, "rbowl": 40.0, "rsp": 25.0},
  "more": {"short_overs": 5, "fade": 5.0},
  "priors": "t20",
  "note": "The design of models/ipl/design.py. The numbers are where models/ipl/sizes.py starts from, and what parts of fewer than five rows keep; a fit reads models/intl/static/priors_t20.json."

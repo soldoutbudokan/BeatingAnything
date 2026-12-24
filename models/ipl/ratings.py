@@ -8,7 +8,8 @@ import pandas as pd
 
 from models.intl.config import ROLES_BAT as SEVEN
 from models.intl.fit import SINCE_EDGES, SINCE_END, SPELL_GAP, forecast_part, men_change
-from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, PEOPLE, PROC, PROJ_DATE, REF, TIERS
+from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, PEOPLE, PROC, PROJ_DATE, REF, TIERS, twelve
+from models.ipl.captain import weights
 from models.ipl.crease import pair_group, pair_rows
 from models.ipl.fit import TYPES6, build_design, predict_eta, probs_from_eta
 from models.ipl.prep import AGE_LABELS, BF_EDGES, BF_LABELS, EARLY_BF, RRR_EDGES, RRR_LABELS, SUBTYPES, age_bucket
@@ -42,7 +43,7 @@ class Model:
         self.blocks = m["blocks"]
         self.roles = SEVEN if self.sized else ROLES_BAT
         self.players_bat, self.players_bowl, self.venues, self.comps, self.comp_seasons = self.idx
-        self.ends = opts.get("ends") or {}                   # the calendar year in which each league season ended
+        self.ends = opts.get("ends") or {}                   # the day on which each league season the fit has seen ended (so far)
         self.bat_pos = {p: i for i, p in enumerate(self.players_bat)}
         self.bowl_pos = {p: i for i, p in enumerate(self.players_bowl)}
         self.venue_pos = {v: i for i, v in enumerate(self.venues)}
@@ -61,18 +62,29 @@ class Model:
         ph = np.array([0] * 6 + [1] * 9 + [2] * 5)
         return (self.blk("io").reshape(2, 20, 1, K) + self.blk("ipw").reshape(2, 3, nw, K)[:, ph] + self.blk("cell").reshape(2, 20, nw, K))
 
+    def seen(self, label):
+        """A league season the fit has met, for "league|season": itself, or the league's last one for one still to come."""
+        return label if label in self.blocks["cs"][1] else max(s for s in self.blocks["cs"][1] if s.split("|")[0] == label.split("|")[0])
+
+    def day(self, label):
+        """The day by which a league season's level is taken: its last so far, or 1 May of an IPL still to come."""
+        return self.ends.get(label) or f"{label.split('|')[1][:4]}-05-01"
+
     def season(self, label):
-        """What a league season adds to every ball, to those of the powerplay and to those of the death overs: its own terms, the league's and
-        the last calendar year's (label: "league|season")."""
-        k, comp = self.blocks["cs"][1].index(label), label.split("|")[0]
+        """What a league season adds to every ball, to those of the powerplay and to those of the death overs: its own terms, the league's, the
+        calendar year's in which it ended and those of twelve a side (label: "league|season"). One still to come is like the league's last,
+        in the last calendar year the fit has seen."""
+        k, comp = self.blocks["cs"][1].index(self.seen(label)), label.split("|")[0]
         out = [self.blk("cs")[k], *(self.blk("cs_ph")[2 * k + i] if "cs_ph" in self.blocks else np.zeros(K) for i in (0, 1))]
         if comp in self.comps:
             c = self.comps.index(comp)
             out = [out[0] + self.blk("comp")[c], *(out[1 + i] + (self.blk("comp_ph")[2 * c + i] if self.sized else 0.0) for i in (0, 1))]
         if "gs" in self.blocks:
             years = self.blocks["gs"][1]
-            y = min(np.searchsorted(years, self.ends[label] if label in self.ends else years[-1]), len(years) - 1)
+            y = years.index(min(self.day(label)[:4], years[-1]))
             out = [out[0] + self.blk("gs")[y], *(out[1 + i] + self.blk("gs_ph")[2 * y + i] for i in (0, 1))]
+        if "twelve" in self.blocks and twelve(comp, self.day(label)):
+            out = [a + b for a, b in zip(out, self.blk("twelve"))]
         return out
 
 
@@ -595,7 +607,8 @@ def main():
     write_sim_params(M, BAT, BOWL, pri_b, pri_w, {**ex, **lost_and_strike(f)} if M.sized else ex, pool, venues, styles, names,
                      match_shock={"sd": round(shock["sd"], 4), "innings_sd": round(shock["innings_sd"], 4),
                                   "dir": shock["dir"]},
-                     conditions=build_conditions(M, venues, shock), pair_terms=pair_terms)
+                     conditions=build_conditions(M, venues, shock), pair_terms=pair_terms,
+                     captain=weights(f["date"].max() + pd.Timedelta(days=1)) if M.sized else None)
     print(f"ratings: pool={len(pool)} batters={len(bat_df)} bowlers={len(bowl_df)} venues={len(venues)}")
 
 
@@ -781,7 +794,7 @@ def shared_day(M, rates, exs):
     swing against the other's is `chase_sd` of it."""
     from models.intl.ratings import easy_day
     size = lambda *names: sum(np.linalg.norm(easy_day(axes(M.m["priors"]["ridge_" + b]), rates, exs)) ** 2 for b in names if b in M.m["swings"]) ** 0.5
-    day = easy_day(axes(M.m["priors"]["ridge_re_match"]), rates, exs)
+    day = easy_day(axes(M.m["priors"]["ridge_" + SWINGS["match"]]), rates, exs)
     return {"sd": 0.0, "innings_sd": 0.0, "easy": 1.0, "chase_sd": float(2 ** 0.5 * size("re_inn", "re_side") / np.linalg.norm(day)), "dir": r3(day, 4)}
 
 
@@ -800,7 +813,7 @@ def axes(C, least=1e-4):
     return np.insert((U * np.sqrt(np.maximum(v, 0.0))).T[v > least][::-1], REF, 0.0, axis=1)
 
 
-SWINGS = {"match": "re_match", "side": "re_side", "inn": "re_inn", "short": "re_short", "bat": "re_bat", "bowl": "re_bowl", "spell": "re_spell"}
+SWINGS = {"match": "re_fmatch", "side": "re_side", "inn": "re_inn", "short": "re_short", "bat": "re_bat", "bowl": "re_bowl", "spell": "re_spell"}
 
 
 def swings_of(M):
@@ -813,12 +826,15 @@ def swings_of(M):
     return {k: r3(axes(c), 4) for k, c in S.items()}
 
 
+NEW_MAN_FACES = "2022-03-01"      # in the IPL: after a catch the new man faces, crossed or not, half a year before the law of October 2022
+
+
 def lost_and_strike(f, date=PROJ_DATE):
     """What the older simulator left out: wickets off wides and no-balls, and who faces after a wicket (models/intl/ratings.py). f: the
-    deliveries so far; date: the day of the matches to come, for the law in force."""
+    deliveries so far; date: the day of the IPL matches to come, for the rule in force there."""
     from models.intl.ratings import extras_dists as dists
     from models.intl.ratings import strike_shares
-    return {"lost": dists(f, f["date"].min())[0]["lost"], "strike": strike_shares(f, date)}
+    return {"lost": dists(f, f["date"].min())[0]["lost"], "strike": strike_shares(f, date, NEW_MAN_FACES)}
 
 
 def estimate_match_shock(M, f, cov, BAT, BOWL, exs, since="2022-01-01", direction=None):
@@ -893,12 +909,13 @@ def build_conditions(M, venues, shock):
 
 
 def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names, path=None, env_alias=None,
-                     default_env="IPL|2026", match_shock=None, conditions=None, pair_terms=None):
+                     default_env="IPL|2026", match_shock=None, conditions=None, pair_terms=None, captain=None):
+    """captain: what captains go by when they pick a bowler (models/ipl/captain.py `weights`), for simulators without a fixed list of overs."""
     base = M.base_table()
     cs_lab = M.blocks["cs"][1]
     env, env_phase = {}, {}
     z = [0.0] * K
-    terms = {lab: M.season(lab) for lab in cs_lab if lab.startswith("IPL|")}
+    terms = {lab: M.season(lab) for lab in [*cs_lab, default_env] if lab.startswith("IPL|")}
     for lab, (every, pp, death) in terms.items():
         env[lab], env_phase[lab] = r3(every), [r3(pp), z, r3(death)]
     recent = [l for l in cs_lab if l.startswith("IPL|") and l.split("|")[1] in IPL_RECENT]
@@ -916,7 +933,7 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
         if recent:
             env_phase_inn["IPL|2024-26"] = [[r3(np.mean([np.asarray(env_phase_inn[l][i][p_]) for l in recent], axis=0))
                                             for p_ in range(3)] for i in range(2)]
-    env_spin = {lab: r3(M.blk("cs_spin")[cs_lab.index(lab)]) for lab in terms} if "cs_spin" in M.blocks else {}
+    env_spin = {lab: r3(M.blk("cs_spin")[cs_lab.index(M.seen(lab))]) for lab in terms} if "cs_spin" in M.blocks else {}
     if recent and env_spin:
         env_spin["IPL|2024-26"] = r3(np.mean([env_spin[l] for l in recent], axis=0))
     for a, b in (env_alias or {}).items():   # e.g. holdout model: unseen IPL|2026 -> IPL|2025
@@ -989,6 +1006,8 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
             params["ha"] = {"bat_home": r3(M.blk("ha")[0]), "bowl_home": r3(M.blk("ha")[1])}
         if M.m.get("swings"):
             params.update(swings=swings_of(M), short_overs=int(M.m["lam"].get("short_overs", 5)), spell_gap=SPELL_GAP)
+    if captain:
+        params["captain"] = captain
     (path or (EXPORT / "sim_params.json")).write_text(json.dumps(params, separators=(",", ":")))
     return params
 

@@ -7,6 +7,7 @@ import json
 
 import numpy as np
 
+from models.ipl.captain import Attack
 from models.ipl.config import CLASSES, EXPORT
 from models.ipl.crease import pair_group, pair_rows
 
@@ -153,7 +154,7 @@ def draw_swing(P, rng, n, *what):
 
 def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=10, max_overs=20,
                 track=True, env_ph=None, shock=None, cond=None, home=None, days=None, log=None):
-    """order: list of 11 batter ids; sched: list of bowler ids (len max_overs). home: "bat" or "bowl" for the side at home. days: (n, 11)
+    """order: list of 11 batter ids; sched: list of bowler ids (len max_overs), or the captain's Attack, who picks one before every over. home: "bat" or "bowl" for the side at home. days: (n, 11)
     log-odds that every ball of a simulation gets (the swings of the match and of the side). log: a list to add the state and the chances of
     every ball to (parity.fit_gap)."""
     nbat = len(order)
@@ -165,9 +166,10 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
     BEA = np.array([b["ea"] for b in bt], float)
     LHB = np.array([1.0 if b.get("hand") == "L" else 0.0 for b in bt])
     group = pair_group([b.get("ro", 0) for b in bt])
-    bowl_ids = list(dict.fromkeys(sched))
+    chosen = isinstance(sched, Attack)
+    bowl_ids = sched.ids if chosen else list(dict.fromkeys(sched))
     bix = {b: i for i, b in enumerate(bowl_ids)}
-    nbw = len(bowl_ids)
+    nbw, bwl = len(bowl_ids), [P.bowler(b) for b in bowl_ids]
     V = venue
     e_wide, e_nb, e_bye, e_ro = (_dist(P.ex["wide_runs"]), _dist(P.ex["nb_bat"]), _dist(P.ex["bye_runs"]),
                                   _dist(P.ex["runout_runs"]))
@@ -207,12 +209,14 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
         dA = dA + draw_swing(P, rng, n, "inn")
         dB = np.zeros((n, nbat, NC))
         dB[:, 0], dB[:, 1] = draw_swing(P, rng, n, "bat", "bat_doubt"), draw_swing(P, rng, n, "bat", "bat_doubt")
-        dW, dP, dH, on, at = np.zeros((nbw, n, NC)), np.zeros((nbw, n, NC)), np.zeros((n, NC)), np.zeros(nbw, bool), np.full(nbw, -99)
-    for o in range(max_overs):
-        ph = PHASE_OF[o] if max_overs == 20 else 2
-        bid = sched[o]
-        bw = P.bowler(bid)
-        j = bix[bid]
+        dW, dP, dH, on, at = np.zeros((n, nbw, NC)), np.zeros((n, nbw, NC)), np.zeros((n, NC)), np.zeros((n, nbw), bool), np.full((n, nbw), -99)
+    if chosen:
+        sched.begin(n)
+        fell = np.zeros(n, int)
+
+    def rates(i, o, ph):
+        """(batters, 11): what bowler i's balls to each of them have in common in over o."""
+        bw, bid = bwl[i], bowl_ids[i]
         spin = 1.0 if bw.get("spin") else 0.0
         eph_t = 0 if env_ph is None else (env_ph[inn - 1][ph] if env_ph.ndim == 3 else env_ph[ph])
         const = (env + eph_t + np.asarray(V["base"]) + (np.asarray(V["i2"]) if inn == 2 else 0) + spin * np.asarray(V["spin"])
@@ -225,16 +229,6 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
             const = const + P.home[home + "_home"]
         if "spin_ov" in more and spin and max_overs == 20:
             const = const + more["spin_ov"][o // 2]
-        ov = dA
-        if sw:
-            if not on[j]:
-                on[j], dW[j] = True, draw_swing(P, rng, n, "bowl", "bowl_doubt")
-            if "short" in sw and o % raw["short_overs"] == 0:
-                dH = draw_swing(P, rng, n, "short")
-            if "spell" in sw and o - at[j] > raw["spell_gap"]:
-                dP[j] = draw_swing(P, rng, n, "spell")
-            at[j] = o
-            ov = dA + dW[j] + dH + dP[j]
         M = const[None, :] + BB + BPH[ph] + spin * BSP + LHB[:, None] * lhb_o[None, :]
         # per-batter bowling-type split and batter x bowler head-to-head (sparse; absent = 0)
         for k, b in enumerate(bt):
@@ -244,6 +238,30 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
             h2h = P.pairs.get(order[k])
             if h2h and bid in h2h:
                 M[k] += np.asarray(h2h[bid])
+        return M
+
+    for o in range(max_overs):
+        ph = PHASE_OF[o] if max_overs == 20 else 2
+        if chosen:
+            j = sched.pick(rng.random(n), o, wb, wr, ww, score, wk, wk - fell, LHB[stk] + LHB[nst])
+            fell, before = wk.copy(), (wr[ar, j], ww[ar, j])
+            M = np.stack([rates(i, o, ph) for i in range(nbw)])
+        else:
+            j = np.full(n, bix[sched[o]])
+            M = np.broadcast_to(rates(j[0], o, ph), (nbw, nbat, NC))
+        ov = dA
+        if sw:
+            first = ~on[ar, j]
+            if first.any():
+                dW[ar[first], j[first]] = draw_swing(P, rng, int(first.sum()), "bowl", "bowl_doubt")
+                on[ar, j] = True
+            if "short" in sw and o % raw["short_overs"] == 0:
+                dH = draw_swing(P, rng, n, "short")
+            fresh = o - at[ar, j] > raw.get("spell_gap", 0)
+            if "spell" in sw and fresh.any():
+                dP[ar[fresh], j[fresh]] = draw_swing(P, rng, int(fresh.sum()), "spell")
+            at[ar, j] = o
+            ov = dA + dW[ar, j] + dH + dP[ar, j]
         oo = o if max_overs == 20 else 19
         lio = np.zeros(n, int)
         for step in range(30):
@@ -251,9 +269,9 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
             if not act.any():
                 break
             idx = ar[act]
-            s = stk[idx]
+            s, w = stk[idx], j[idx]
             sbf = bf[idx, s]
-            lg = P.base[inn - 1, oo, np.minimum(wk[idx], P.base.shape[2] - 1)] + M[s] + ov[idx]
+            lg = P.base[inn - 1, oo, np.minimum(wk[idx], P.base.shape[2] - 1)] + M[w, s] + ov[idx]
             lg += BEA[s] * (sbf < P.early_bf)[:, None]
             bfb = np.searchsorted(P.bf_edges, sbf, side="right") - 1
             lg += P.bf[ph, bfb]
@@ -289,7 +307,7 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
                 mk = np.searchsorted(raw["mark_edges"], br[idx, s], side="right") - 1
                 lg[mk >= 0] += more["mark"][mk[mk >= 0]]
             if "fresh" in more:
-                lg += np.where((wb[idx, j] < 6)[:, None], more["fresh"][(wb[idx, j] > 0).astype(int)], 0.0)
+                lg += np.where((wb[idx, w] < 6)[:, None], more["fresh"][(wb[idx, w] > 0).astype(int)], 0.0)
             fh = free[idx]
             if "free_hit" in more:
                 lg[fh] += more["free_hit"][0]
@@ -303,8 +321,8 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
             p = np.exp(lg)
             p /= p.sum(1, keepdims=True)
             if log is not None and step < 14:
-                log.append((dict(inn=inn, over=o, bowler=bid, batter=s, partner=nst[idx], over_had=lio[idx], legal_before=legal[idx], wkts_before=wk[idx],
-                                 score_before=score[idx], bf_before=sbf, brun_before=br[idx, s], since_w=since[idx], bowl_legal_before=wb[idx, j], free_hit=fh,
+                log.append((dict(inn=inn, over=o, bowler=np.asarray(bowl_ids, object)[w], batter=s, partner=nst[idx], over_had=lio[idx], legal_before=legal[idx], wkts_before=wk[idx],
+                                 score_before=score[idx], bf_before=sbf, brun_before=br[idx, s], since_w=since[idx], bowl_legal_before=wb[idx, w], free_hit=fh,
                                  target=np.nan if tgt is None else tgt[idx]), p))
             k = _sample(p, rng.random(len(idx)))
             runs = np.zeros(len(idx), int)     # total runs to the score
@@ -355,9 +373,9 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
             extras[idx] += np.where((k <= C["byes"]), np.where(k == C["noball"], 1, runs), 0)
             score[idx] += runs
             ph_runs[idx, ph] += runs
-            wb[idx, j] += isl
-            wr[idx, j] += conc
-            ww[idx, j] += (gone == 1)
+            wb[idx, w] += isl
+            wr[idx, w] += conc
+            ww[idx, w] += (gone == 1)
             legal[idx] += isl
             lio[idx] += isl
             free[idx] = np.where(k == C["noball"], True, np.where(isl, False, free[idx]))
@@ -402,6 +420,8 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
                 done[wi] |= (wk[wi] >= min(max_wkts, nbat - 1))
             if tgt is not None:
                 done[idx] |= score[idx] >= tgt[idx]
+        if chosen:
+            sched.bowled(o, j, wr[ar, j] - before[0], ww[ar, j] - before[1])
         if o == 5:
             pp_score[:] = score
         # end of over: swap strike
@@ -451,8 +471,11 @@ def condition_terms(P, conditions):
 
 
 def team_inputs(P, team):
-    sched = team.get("schedule") or bowling_schedule(team["plan"])
-    return team["order"][:11], sched
+    """(batting order, who bowls: a list of twenty men, or their captain's Attack where the parameters have his weights)"""
+    if P.raw.get("captain") and not team.get("schedule"):
+        plan = [{"id": x["id"], "usual": [x["pp"], x["mid"], x["death"]]} for x in team["plan"]]
+        return team["order"][:11], Attack(P, team.get("attack") or plan)
+    return team["order"][:11], team.get("schedule") or bowling_schedule(team["plan"])
 
 
 def ground(P, venue_id, season):
@@ -504,8 +527,10 @@ def super_over(P, rng, m, first, second, V, env, eph=None, shock=None, cond=None
     """Simplified super over: team batting second bats first; top-3 of order; plan's top death bowler. x1, x2: sim_innings' `home` and
     `days` where `first` bats and where `second` does."""
     def death_bowler(team_sched):
+        if isinstance(team_sched, Attack):
+            return team_sched.ids[int(team_sched.share[:, 2].argmax())]
         last5 = team_sched[15:]
-        return max(set(last5), key=last5.count)
+        return max(dict.fromkeys(last5), key=last5.count)
     so1 = sim_innings(P, rng, m, second[1][:3], [death_bowler(first[2])], V, env, 1, max_wkts=2, max_overs=1,
                       track=False, env_ph=eph, shock=shock, cond=cond, **(x2 or {}))
     so2 = sim_innings(P, rng, m, first[1][:3], [death_bowler(second[2])], V, env, 2, target=so1["score"] + 1,

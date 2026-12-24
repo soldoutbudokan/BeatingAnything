@@ -381,19 +381,22 @@ class TwelfthMan(unittest.TestCase):
         self.assertEqual(process.project(types.SimpleNamespace(**{**vars(H), "apps": apps, "pos": pos, "work": work}), "A", day, 2024), want)
 
     def test_each_state_is_given_only_what_was_known(self):
-        r = types.SimpleNamespace(match_id="9", date="d", year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1", "a2", "sub"], "B": ["b1", "b2"]}))
+        day = pd.Timestamp("2024-04-06")
+        r = types.SimpleNamespace(match_id="9", date=day, year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1", "a2", "sub"], "B": ["b1", "b2"]}))
         # the man who came on as A's Impact Player is not known at the toss
-        H = types.SimpleNamespace(bat_first={"9": "B"}, unavailable=lambda team, date: {"hurt"}, subs={("9", "A"): {"sub"}, ("8", "B"): {"b1"}})
+        out = lambda team, date, by: {"hurt"} if (date, by) == (day, day + process.NEWS_BY) else set()
+        H = types.SimpleNamespace(bat_first={"9": "B"}, unavailable=out, subs={("9", "A"): {"sub"}, ("8", "B"): {"b1"}})
         asked, toss = [], []
 
         def project(H, team, date, year, fixed, unavailable, fill):
             asked.append((team, fixed, unavailable))
             self.assertTrue(fill)
-            return dict(order=[], plan=[], xii=["a1", "b1"], n_prior=3)
+            return dict(order=[], plan=[], attack=[team], xii=["a1", "b1"], n_prior=3)
 
         def sim(P, A, B, venue, n, seed, bat_first, home):
             toss.append(bat_first)
             self.assertIsNone(home)                                          # this fit has no home term
+            self.assertEqual((A["attack"], B["attack"]), (["A"], ["B"]))     # the usual overs a captain goes by
             return {"winA": np.array([1.0, 0.0]), "first": ["A"], "A": {"score": np.array([1, 2])}}
         with mock.patch.object(process, "project", side_effect=project), mock.patch.object(process, "sim_match", side_effect=sim):
             for state in wf.STATES:
@@ -403,9 +406,9 @@ class TwelfthMan(unittest.TestCase):
         self.assertEqual((f["p_team1"], f["overlap1"]), (0.5, 0.5))
 
     def test_a_fit_with_a_home_term_is_told_who_is_at_home(self):
-        r = types.SimpleNamespace(date="d", year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1"], "B": ["b1"]}))
-        H = types.SimpleNamespace(bat_first={}, unavailable=lambda team, date: set(), subs={}, home={"1": "A", "2": "B", "3": None})
-        sides, home = dict(order=[], plan=[], xii=["a1"], n_prior=3), []
+        r = types.SimpleNamespace(date=pd.Timestamp("2024-04-06"), year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1"], "B": ["b1"]}))
+        H = types.SimpleNamespace(bat_first={}, unavailable=lambda *a: set(), subs={}, home={"1": "A", "2": "B", "3": None})
+        sides, home = dict(order=[], plan=[], attack=[], xii=["a1"], n_prior=3), []
         sim = lambda *a, **k: home.append(k["home"]) or {"winA": np.array([1.0]), "first": ["A"], "A": {"score": np.array([1])}}
         with mock.patch.object(process, "project", return_value=sides), mock.patch.object(process, "sim_match", side_effect=sim):
             for r.match_id in ("1", "2", "3"):

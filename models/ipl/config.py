@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw" / "cricsheet"
 PROC = ROOT / "data" / "processed" / "ipl"
@@ -48,6 +51,22 @@ TIER_OF = {  # player prior-tier buckets
     "MSL": "top_fr", "NPL": "assoc", "T20I-A": "assoc",
 }
 TIERS = ["ipl", "intl", "top_fr", "fr2", "india_dom", "dom", "assoc"]
+FRANCHISE = {c for c, t in TIER_OF.items() if t in ("ipl", "top_fr", "fr2")}      # leagues of bought squads that play on a few well-known grounds
+# leagues that let a side send in a twelfth man (the Impact Player and its kin): from the first of these dates to the second
+TWELVE = {"IPL": ("2023-03-01", "2100"), "SMA": ("2022-10-01", "2024-06-30"), "ILT": ("2023-10-01", "2100"), "LPL": ("2026-01-01", "2100"),
+          "BBL": ("2026-10-01", "2100")}
+
+
+def twelve(comp, date):
+    """Whether a side could use twelve men in the league `comp` on the day `date`; of two arrays, for each pair of them."""
+    if isinstance(comp, str):
+        first, last = TWELVE.get(comp, ("2100", "2100"))
+        return pd.Timestamp(first) <= pd.Timestamp(date) < pd.Timestamp(last)
+    comp, date = np.asarray(comp).astype(str), pd.DatetimeIndex(date)
+    out = np.zeros(len(comp), bool)
+    for c, (first, last) in TWELVE.items():
+        out |= (comp == c) & (date >= first) & (date < last)
+    return out
 
 PHASES = ["pp", "mid", "death"]
 

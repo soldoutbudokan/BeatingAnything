@@ -26,8 +26,7 @@ def ball_frame(M, BAT, BOWL, cov, balls, order, venue, season, home, styles):
     f["rrr"] = (f["target"] - f["score_before"]) * 6 / left
     f["rrr_b"] = np.where(f["inn"] == 2, bucket(f["rrr"].fillna(8).to_numpy(), RRR_EDGES), -1)
     f["bf_b"] = bucket(f["bf_before"].to_numpy(), BF_EDGES)
-    f["comp"], f["comp_season"], f["venue"] = season.split("|")[0], season, venue
-    f["date"] = pd.Timestamp(f"{M.ends.get(season) or season.split('|')[1]}-05-01")
+    f["comp"], f["comp_season"], f["venue"], f["date"] = season.split("|")[0], M.seen(season), venue, pd.Timestamp(M.day(season))
     bat = lambda v, who="batter": np.asarray(v)[f[who].map(M.bat_pos).to_numpy()]
     bowl = lambda v: np.asarray(v)[f["bowler"].map(M.bowl_pos).to_numpy()]
     f["role_bat_row"], f["role_ns_row"], f["age_bat_b"] = bat(BAT["role_i"]), bat(BAT["role_i"], "non_striker"), bat(BAT["age_bucket_proj"])

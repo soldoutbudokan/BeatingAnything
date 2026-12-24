@@ -23,8 +23,8 @@ import sys
 import numpy as np
 import pandas as pd
 
-from models.ipl import newmen
-from models.ipl.config import PROC, STATIC
+from models.ipl import captain, newmen
+from models.ipl.config import PROC, STATIC, twelve
 from models.ipl.prep import home_sides
 from models.ipl.sim import Params, sim_match
 from models.ipl.team import canon_team, integer_plan, nationality
@@ -36,12 +36,12 @@ N_SIMS = 4000
 WORK_HALF_LIFE, WORK_PREV = 10.0, 0.5  # usual overs: an IPL match counts half as much every ten back, last season's half again
 WORK_DAYS = 730                       # the other T20s behind the usual overs of a man without an IPL match in the window
 NEWCOMER_SPLIT = (0.30, 0.45, 0.25)   # powerplay, middle, death shares of a man with no T20 record
-IMPACT_FROM = 2023                    # the Impact Player rule: twelve a side can take part from this season
+NEWS_BY = pd.Timedelta(hours=7)       # UTC, on the day: three hours before the earlier match of a double-header
 
 
 def side_size(year):
-    """How many players a side can use in a match of season `year`."""
-    return 12 if year >= IMPACT_FROM else 11
+    """How many players a side can use in a match of season `year`: twelve under the Impact Player rule."""
+    return 12 if twelve("IPL", f"{year}-04-15") else 11
 
 
 # %% history tables (IPL only)
@@ -131,7 +131,8 @@ def newcomers_overs(q):
 
 
 def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False):
-    """Returns {order, plan, xii, n_prior} or None when the side has no earlier match to go on. fixed: the players who
+    """Returns {order, plan, attack, xii, n_prior} or None when the side has no earlier match to go on: the batting order, whole overs by phase
+    for a fixed list of bowlers, and the usual overs a captain goes by (models/ipl/captain.py). fixed: the players who
     took part, if known; fill completes such a list to twelve with the side's next most-used available players. Before the
     Impact Player rule (2023) a side is eleven."""
     size = side_size(year)
@@ -180,7 +181,7 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
         q.update({p: [1.2, 1.8, 1.0] for p in bowlers})
     plan = [{"id": p, "pp": v[0], "mid": v[1], "death": v[2]} for p, v in integer_plan({p: q[p] for p in bowlers}).items()
             if sum(v) > 0]
-    return {"order": order[:11], "plan": plan, "xii": chosen, "n_prior": n_prior}
+    return {"order": order[:11], "plan": plan, "attack": [{"id": p, "usual": q[p]} for p in captain.attack(q)], "xii": chosen, "n_prior": n_prior}
 
 
 # %% forecasts
@@ -193,13 +194,13 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
     for t in (r.team1, r.team2):
         came_on = H.subs.get((str(r.match_id), t), set())
         fixed = [i for i in actual.get(t, []) if i not in came_on] or None if state == "post_toss" else None
-        s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date), fill=True)
+        s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date, r.date + NEWS_BY), fill=True)
         if s is None:
             return None
         sides[t] = s
         over[t] = len(set(s["xii"]) & set(actual.get(t, []))) / max(len(s["xii"]), 1)
-    A = {"name": r.team1, **{k: sides[r.team1][k] for k in ("order", "plan")}}
-    B = {"name": r.team2, **{k: sides[r.team2][k] for k in ("order", "plan")}}
+    A = {"name": r.team1, **{k: sides[r.team1][k] for k in ("order", "plan", "attack")}}
+    B = {"name": r.team2, **{k: sides[r.team2][k] for k in ("order", "plan", "attack")}}
     if getattr(H, "words", None) is not None:
         P.new = {p: x for s in sides.values() for p, x in newmen.records(P, s["order"], s["plan"], *H.style).items()}
     first = H.bat_first.get(r.match_id)

@@ -51,7 +51,7 @@ except ImportError:                                # then OPENBLAS_NUM_THREADS=1
 KINDS = ["wide", "noball", "byes", "wicket", "r1", "r23", "r4", "r6"]              # the outcomes that swing
 K = len(KINDS)
 OF = np.array([KINDS.index({"r2": "r23", "r3": "r23"}.get(n, n)) if n != "runout" else -1 for n in NAMES])     # the fit's outcome -> one of them
-TOP = ("re_match", "re_side")                  # swings that several innings of a match share; the others stay inside one
+TOP = ("re_match", "re_fmatch", "re_side")                  # swings that several innings of a match share; the others stay inside one
 OWN = 30.0                                     # units' worth of belief that a kind's spreads keep to its size and the outcomes' usual pattern
 BEND = 0.35                                    # how far off that pattern a spread may be, in logs
 TINY = 1e-3                                    # variance of what has no swing of its own: threes against twos, run-outs
@@ -654,7 +654,7 @@ def share(fitr, f, sample=150, seed=0):
 
 # %% the sizing run
 # where a kind that the file has no size for begins: another kind's covariance and how much of it
-BEGIN = {"re_late": ("re_inn", 1.0), "re_stage": ("re_inn", 0.6), "re_lstage": ("re_inn", 0.6), "re_short": ("re_inn", 0.6), "re_spell": ("re_bowl", 0.5)}
+BEGIN = {"re_fmatch": ("re_match", 0.6), "re_late": ("re_inn", 1.0), "re_stage": ("re_inn", 0.6), "re_lstage": ("re_inn", 0.6), "re_short": ("re_inn", 0.6), "re_spell": ("re_bowl", 0.5)}
 
 
 def started(pri, blocks):
