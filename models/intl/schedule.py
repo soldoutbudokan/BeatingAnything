@@ -15,7 +15,9 @@ fixture records what was used under "weather". INTL_TEST_WEATHER=0 turns this of
 INTL_TEST_ELO_BLEND=w blends each Test's two-way price with results-only Elo at weight w (models/intl/elo_blend.py);
 INTL_ODI_ELO_BLEND=w does the same for ODIs with an associate side. Unset, the projections are the simulator's alone.
 
-Usage: python -m models.intl.schedule [odi] [test] [--days 300] [--no-sim] [--no-squads] [--out DIR]
+Beside each projection stands what Kalshi and Polymarket quote for the match (models/intl/market/now.py); --no-market leaves it out.
+
+Usage: python -m models.intl.schedule [odi] [test] [--days 300] [--no-sim] [--no-squads] [--no-market] [--out DIR]
 """
 # %% imports
 import json
@@ -564,9 +566,10 @@ def mix_variants(r, proj, res):
                                                       **{k: s[k] for k in keys}) for a, s in alts]}
 
 
-def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
+def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None, quotes=None):
     """Map, line up and simulate the fixtures of one format; writes schedule.json to out_dir (default: the export).
-    fetch(fx) returns the parsed summary (default: announced); squads=False ignores announced squads."""
+    fetch(fx) returns the parsed summary (default: announced); squads=False ignores announced squads; quotes: the exchanges' prices for
+    this format (market/now.py), None to leave the market out."""
     fmt = FORMATS[key]
     ex = fmt.export
     ask = facts if fetch is None else None       # player pages are read on a live run only
@@ -679,6 +682,10 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None):
                 if elo and blend_w and elo_blend.applies(key, r["A"], r["B"]):
                     elo_blend.apply(proj, r["A"], r["B"], r["home"], elo, blend_w)
                 r["proj"] = proj
+    if quotes is not None:
+        from models.intl.market.now import attach
+        last = json.loads((ex / "schedule.json").read_text())["fixtures"] if (ex / "schedule.json").exists() else []
+        print(f"{key}: {attach(rows, quotes, last, now)} fixtures with a market price")
     out = {"generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "ESPN cricket scoreboard API", "fmt": key,
            "sims_per_fixture": SIMS[key] if sim else 0, "fixtures": rows, "since": since,
            "sides": {t: {k: teams[t][k] for k in ("last_match", "default", "usual") if k in teams[t]} for t in sorted(moved)}}
@@ -729,9 +736,13 @@ def main(argv):
     if kept:
         print(f"kept {kept} published fixtures the feed did not return this run")
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else None
+    quotes = {}
+    if "--no-market" not in argv:
+        from models.intl.market import now as market
+        quotes = market.quotes(keys)
     for k in keys:
         build(k, list(fixtures.values()), sim="--no-sim" not in argv, squads="--no-squads" not in argv,
-              out_dir=(Path(out_dir) / k) if out_dir else None)
+              out_dir=(Path(out_dir) / k) if out_dir else None, quotes=quotes.get(k))
 
 
 if __name__ == "__main__":

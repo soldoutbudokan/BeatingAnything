@@ -722,6 +722,7 @@ that cricsheet has no record of.
 | `lineups.A / .B` | `order` (11 ids, batting order), `plan` (bowling plan), `roles` and `names` for unrated players, `source` |
 | `toss` | `winner`, `decision`, `bat_first` once known |
 | `proj` | pre-match simulation: `p_A`, `p_B`, `p_draw`, `p_tie`, `match_runs`, `match_sixes`{', `lead1_mean`, `overs_mean`, `day[]` (share ending on each day)' if test else ''}, and per side `bat_first_total`, `t1_mean`, `t1_q` (5/25/50/75/95th percentiles), `top_bat[]`, `top_bowl[]`{'; `elo_blend` (`weight`, `elo_p_A`, `as_of`, and the `simulator` `p_A`, `p_B` before blending) only when the Elo blend is switched on' if test else ''} |
+| `market` | what the exchanges quoted at `at`, before the match: `p_A`, `p_draw` (Tests), `p_B` (the middle of the best bid and offer, scaled to add up to 1, averaged over `from[]`: each exchange's `A`, `draw`, `B` as [bid, offer], its `volume` and the `unit` of that) |
 | `raw` | the feed fields kept so a later run can retain the fixture if the feed drops out |
 
 ## teams.json
@@ -739,7 +740,7 @@ group. A bowling plan entry is `{{id, {'nb, mid, old' if test else 'pp, mid, dea
 holds `avg`, `sr`, `out_pct`, `bnd_pct`, `six_pct`, `dot_pct`, `rv100`; a bowling split `avg`, `econ`, `sr` (balls per
 wicket), `wkt_pct`, `dot_pct`, `bnd_pct`, `rv_over`. `vs_avg` is the same metric minus the average player's on the
 same deliveries, `sd` the posterior SDs, `by_type` the batter's record against each bowling type, `career` and
-`recent` the raw record, `role`, and `inactive_factor`. Top level: `avg_bat`, `avg_bowl` (reference averages),
+`recent` the raw record, `role`, and `inactive_factor` where a man's rating has shrunk for want of matches. Top level: `avg_bat`, `avg_bowl` (reference averages),
 `phase_labels`, `runs_per_wicket_ref`, `ref_since`, `pool_since`.
 
 ## venues.json

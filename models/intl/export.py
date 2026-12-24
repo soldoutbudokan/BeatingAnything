@@ -151,7 +151,8 @@ def main(key):
                                      fifties=int(fifties.get(pid, 0)))
             if pid in rec_b.index:
                 blk["recent"] = bat_line(rec_b.loc[pid])
-            blk["inactive_factor"] = float(R["bat_inact"].get(pid, 1.0))
+            if R["bat_inact"].get(pid, 1.0) < 0.999:     # fits whose men do not change shrink a man long unseen; the others leave this out
+                blk["inactive_factor"] = float(R["bat_inact"][pid])
             d["bat"] = blk
         if pid in bowl.index and pid in car_w.index and car_w.loc[pid, "balls"] > 0:
             b = bowl.loc[pid]

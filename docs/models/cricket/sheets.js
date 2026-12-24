@@ -22,6 +22,8 @@ async function schedule(panel, sheet) {
   const more = [`Each fixture is simulated ${F.int(D.SCH.sims_per_fixture || 0)} times before the match, with the elevens named at the toss when they are out. Before that a side is given the eleven it is expected to pick: its last one if it has just played, else the men it has picked most lately, less those left out of an announced squad.`];
   if (eb) more.push(`${isTest ? 'Win chances' : 'When an associate side plays, win chances'} average the simulator's with a results-only Elo rating (results to ${CK.dateStr(eb.elo_blend.as_of)}), half each on the log-odds${isTest ? "; the draw is the simulator's" : ''}. The Match sheet shows both.`);
   if (!isTest) more.push('A tie goes to a Super Over: half its chance is in each side\'s price.');
+  const priced = fx.some(r => r.market);
+  if (priced) more.push('Market is what Kalshi and Polymarket quoted when this page was built; a match under way keeps the last price from before it began. The model does not use it and has not been shown to beat it.');
   if (since.length) more.push(`Played since the ball-by-ball data ended${D.T.data_to ? ` on ${CK.dateStr(D.T.data_to)}` : ''}: ${since.slice(-6).map(g => `${g.A} v ${g.B} (${g.text})`).join('; ')}${since.length > 6 ? `; and ${since.length - 6} earlier` : ''}. The results are in the Elo ratings and the elevens in the line-ups expected next; the players' own ratings wait for the deliveries.`);
   panel.append(h('p', { class: 'ck-intro', html: `Upcoming men's ${NAME}s${gen ? `, fetched ${S.esc(gen.replace('T', ' ').replace(/:\d\dZ$/, ' UTC'))}${age > 30 ? ` (${Math.round(age)} hours ago: the refresh, twice a day, is late)` : ''}` : ''}. <b>Click a row</b> to change the XI, batting order, bowling plan, toss, pitch${isTest ? ' or time available' : ' or dew'} in the Match sheet and simulate it again.` }));
   if (!fx.length) { panel.append(h('div', { class: 'sh-note', text: 'No fixtures published yet. The Match sheet works without one: pick any two sides and a ground.' })); return; }
@@ -30,6 +32,9 @@ async function schedule(panel, sheet) {
   const bar = r => { if (!r.proj) return ''; const p = { p_A: CK.fxWin(r, 'A'), p_B: CK.fxWin(r, 'B'), p_draw: r.proj.p_draw || 0 }, t = p.p_A + p.p_B + p.p_draw || 1; return `<span class="ck-bar3" title="${S.esc(r.A)} ${F.pct(p.p_A, 0)}${isTest ? ' · draw ' + F.pct(p.p_draw, 0) : ''} · ${S.esc(r.B)} ${F.pct(p.p_B, 0)}"><i class="a" style="width:${100 * p.p_A / t}%"></i><i class="d" style="width:${100 * p.p_draw / t}%"></i><i class="b" style="width:${100 * p.p_B / t}%"></i></span>`; };
   const STATE = { pre: 'Upcoming', in: 'In progress', over: 'Over, result to come' }, state = r => !r.modelled && CK.phase(r) === 'pre' ? 'Not modelled' : STATE[CK.phase(r)];
   const status = r => `<span class="ck-chip${CK.phase(r) === 'in' ? ' live' : state(r) === 'Upcoming' ? '' : ' off'}">${state(r)}</span>`;
+  const cents = v => F.num(100 * v, Math.abs(100 * v - Math.round(100 * v)) < 0.05 ? 0 : 1);
+  const quotes = r => r.market.from.map(q => `${q.name}: ${['A', 'draw', 'B'].filter(k => q[k]).map(k => `${k === 'draw' ? 'draw' : CK.short(r[k])} ${cents(q[k][0])} bid, ${cents(q[k][1])} offered`).join('; ')} (${F.int(q.volume)} ${q.unit} traded)`).concat(`Read ${r.market.at.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')}`).join('\n');
+  const market = (key, label, k, desc) => ({ key, label, group: 'Market', type: 'num', fmt: 'pct:1', heat: { type: 'seq', domain: [0, 1] }, desc, get: r => r.market ? r.market[k] : null, render: (v, r) => v == null ? '–' : `<span title="${S.esc(quotes(r))}">${F.pct(v, 1)}</span>` });
   const lined = r => { const m = ['A', 'B'].map(k => r.lineups[k].method), n = x => m.filter(y => y === x).length; return n('announced XI') === 2 ? 'Announced XIs' : n('announced XI') ? 'One announced XI' : n('squad') === 2 ? 'From the squads' : n('squad') ? 'One squad named' : 'Expected XIs'; };
   const cols = [
     { key: 'date', label: 'Date', type: 'text', width: 128, frozen: true, desc: 'First day (local).', render: v => S.esc(CK.dateStr(v)) },
@@ -40,6 +45,8 @@ async function schedule(panel, sheet) {
     ...(isTest ? [{ key: 'pd', label: 'Draw', group: 'Model', get: prob('p_draw'), fmt: 'pct:1', heat: { type: 'seq', domain: [0, 1] } }] : []),
     { key: 'pb', label: 'Side B', group: 'Model', get: prob('p_B'), fmt: 'pct:1', heat: { type: 'seq', domain: [0, 1] }, desc: 'Win probability of the second-named side.' },
     { key: 'bar', label: 'Split', group: 'Model', type: 'text', width: 112, get: r => r.proj ? r.proj.p_A : null, render: (v, r) => bar(r), filter: false, csv: () => '' },
+    ...(priced ? [market('ma', 'Side A', 'p_A', 'The middle of the best bid and offer on Kalshi and Polymarket, scaled so that the results add up to 100%. Hover a price for the quotes.'),
+      ...(isTest ? [market('md', 'Draw', 'p_draw')] : []), market('mb', 'Side B', 'p_B')] : []),
     { key: 'fa', label: 'Fair A', group: 'Fair price', get: prob('p_A'), fmt: v => fp(v), type: 'num', csv, desc: 'No-vig price of the first-named side (toggle American / decimal in the header).' },
     ...(isTest ? [{ key: 'fd', label: 'Fair draw', group: 'Fair price', get: prob('p_draw'), fmt: v => fp(v), type: 'num', csv }] : []),
     { key: 'fb', label: 'Fair B', group: 'Fair price', get: prob('p_B'), fmt: v => fp(v), type: 'num', csv },
@@ -56,7 +63,7 @@ async function schedule(panel, sheet) {
     { key: 'toss', label: 'Toss', group: 'Fixture', type: 'text', width: 170, get: r => r.toss ? `${CK.short(r.toss.winner)} won, chose to ${r.toss.decision}` : null },
   ];
   const tools = h('span', { class: 'ck-links' }, h('a', { href: CK.matchHash({}), text: 'Custom match →', onclick: e => { e.preventDefault(); WB.activate('match', { push: true, params: {} }); } }));
-  const grid = sheet.grid(panel, { height: 'auto', frozen: phone ? 1 : 2, columns: forPhone(cols, ['match', 'pa', 'pd', 'pb', 'fa', 'fd', 'fb', 'date'], { match: 132, date: 118 }), rows: fx, sort: 'date', csv: `${CK.FMT}-schedule.csv`, footer: false, tools, searchPlaceholder: 'Search sides, grounds, series',
+  const grid = sheet.grid(panel, { height: 'auto', frozen: phone ? 1 : 2, columns: forPhone(cols, ['match', 'pa', 'pd', 'pb', 'ma', 'md', 'mb', 'fa', 'fd', 'fb', 'date'], { match: 132, date: 118 }), rows: fx, sort: 'date', csv: `${CK.FMT}-schedule.csv`, footer: false, tools, searchPlaceholder: 'Search sides, grounds, series',
     rowClass: r => r.modelled ? '' : 'dim',
     onRowClick: r => { if (!r.modelled) return; WB.activate('match', { push: true, params: { fx: String(r.id) } }); } });
   CK.odds.bind(panel, () => grid.setRows(fx));

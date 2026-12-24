@@ -7,6 +7,8 @@
 .ck-links a,.ck-link{color:var(--model);text-underline-offset:2px;cursor:pointer}
 .sh-fxa .ck-odds .ui-seg button{height:20px;font-size:11.5px;padding:0 8px}
 /* schedule */
+/* a table keeps its height and the sheet scrolls: the notes under it had squeezed the Schedule to one row on a phone */
+.sh-panel>.sg:not(.sg-fill){flex-shrink:0;max-height:75vh}
 .ck-chip{display:inline-block;font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;border:1px solid var(--rule);color:var(--ink2);white-space:nowrap}
 .ck-chip.live{border-color:var(--good);color:var(--good)}
 .ck-chip.off{color:var(--muted)}

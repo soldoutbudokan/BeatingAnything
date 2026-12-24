@@ -849,15 +849,16 @@ def across(fitr, W, rows):
 
 def spreads(ll):
     """Each outcome's variance by itself, from how likely each size makes the deliveries (ll: sizes, outcomes) and what is known of spreads
-    beforehand. The 91 parts of the ODI and Test designs of which the deliveries say much have spreads between 0.03 and 0.3, half of them between
-    0.05 and 0.15, and the outcomes of a kind (runs, dismissals, extras) are much alike in it. So a kind has a common size, log-normal about USUAL
+    beforehand. Of the 91 parts of the ODI and Test designs that the deliveries settle, nine in ten have a spread between 0.025 and 0.3 and half one
+    between 0.05 and 0.15, and the outcomes of a kind (runs, dismissals, extras) are much alike in it. So a kind has a common size, log-normal about USUAL
     (RANGE: the standard deviation of its log), and the log of an outcome's ratio to it has a t distribution with 3 degrees of freedom (ALIKE:
     its scale): a factor two in the spread is little, and a factor ten costs not much more than five.
 
     The answer is the middle of what is left possible, the median, and not the likeliest size. Where the deliveries say much the two are the same.
     Where they say little the likeliest is nothing at all, or something by chance: how far ODI bowlers differ in taking wickets came out at 0.002
     with one set of random probes and at 0.062 with another, and at 0.035 or 0.056 the fit looked equally right. On made-up seasons with steps of
-    0.025 the likeliest size was up to three times too large, the median right to a third. Worked out on a grid, so neither a flat likelihood nor
+    0.025 the likeliest size came out at 0.033 to 0.052 for runs and 0.052 to 0.078 for wickets, the median at 0.022 to 0.033 and 0.038 to 0.062;
+    with steps of 0.08 and 0.25 the two agree. Worked out on a grid, so neither a flat likelihood nor
     the size a block starts from can hold it back."""
     out, usual = np.zeros(KM), -0.5 * ((0.5 * LV - np.log(USUAL)) / RANGE) ** 2
     near = -2.0 * np.log1p(((LV[:, None] - LV) / (2 * ALIKE)) ** 2 / 3)                                                 # (sizes, common sizes)

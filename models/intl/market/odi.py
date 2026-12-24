@@ -75,9 +75,9 @@ def pair(text):
     return (found[0][1], found[1][1]) if len(found) == 2 else None
 
 
-def poly_odi(ev):
+def poly_odi(ev, name=c.nation):
     """(side A, side B, result market) for a Polymarket men's ODI between Test nations, else None. Sides are the
-    result market's outcomes in its own order."""
+    result market's outcomes in its own order. `name` turns an outcome into a side: another one admits other sides."""
     title = ev.get("title") or ""
     ms = [m for m in ev.get("markets") or [] if (m.get("sportsMarketType") or "moneyline") == "moneyline"]
     if len(ms) != 1 or c.NOT_SENIOR.search(title) or NOT_ODI.search(title):
@@ -87,7 +87,7 @@ def poly_odi(ev):
         outs = json.loads(mk.get("outcomes") or "[]")
     except ValueError:
         return None
-    sides = [c.nation(o) for o in outs]
+    sides = [name(o) for o in outs]
     if len(sides) != 2 or not all(sides) or sides[0] == sides[1]:
         return None
     # the format is named in the title, or in the first sentence of the rules ("... in ODI Series Zimbabwe vs Bangladesh")
