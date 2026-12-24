@@ -22,8 +22,11 @@ HAS_NODE = shutil.which("node") is not None
 # weights that make every kind of fact count: a new man, a spell, wickets, runs, overs left
 WEIGHTS = {"odi": {"share0": 1.0, "share1": 0.7, "share2": 0.9, "cont0": 2.0, "cont1": 1.5, "cont2": 1.0, "back0": 0.3, "usual_new": 0.5, "usual_back": 0.4, "left": 0.6,
                    "spell4": -0.8, "struck": 0.9, "hit": -1.2, "dear_back": -0.3, "wickets_back": 0.3, "opens": 1.0, "spin_new": -0.7, "kept40": 0.8, "fell_new": -0.4,
-                   "spin_from15": 0.6, "spin_from48": -1.5, "saved30": -1.5, "pace_saved35": -0.7, "one_left": 1.0, "hold_two": -0.5, "off": -0.3, "off_left2": 1.0, "leg_left1": -0.6},
+                   "spin_from15": 0.6, "spin_from48": -1.5, "late5_8": -2.0, "late7_30": -1.5, "used5_15": -0.5, "used8_35": -0.6, "few3_25": -0.4, "few_20": 0.3, "to_come": 0.2, "must": 0.5,
+                   "pace_saved35": -0.7, "one_left": 1.0, "hold_two": -0.5, "off": -0.3, "off_left2": 1.0, "leg_left1": -0.6},
            "test": {"share0": 1.0, "share1": 0.8, "share2": 0.9, "cont0": 3.0, "cont1": 2.5, "cont2": 2.5, "pace_spell5": -1.0, "spin_cont1": 0.8, "rest": 0.5, "load": -3.0,
+                    "pace_used5_20": 0.4, "pace_used10_35": -0.7, "spin_used3_20": 0.5, "opener_used7_20": -1.0, "opener_used10_80": 1.0, "pace_rest5": -0.5, "pace_rest14": 0.6,
+                    "spin_rest10": 0.4, "day_new20": 0.8, "ball_opener": 2.0, "ball_waits": -1.5, "hit_back": -0.4, "load0": 1.0, "opens_usual": -0.5,
                     "usual_new": 0.6, "usual_new_late": 0.2, "struck": 1.2, "hit": -0.8, "dear_cont": -0.2, "ball_spin": -1.0, "opens": 1.0, "spin_fourth": 0.5, "spin_wear": 0.4, "ball_fresh": 1.0, "ball_tired": -0.8,
                     "spin_from0": -1.0, "spin_from55": 0.5, "off_left1": 0.5, "leg_left2": -0.7}}
 

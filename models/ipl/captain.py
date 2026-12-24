@@ -3,7 +3,7 @@
 A list of overs written before the match has a man bowl his four whatever happens. A captain does not: a bowler hit for 15 comes off, one who has
 struck stays on, an off-spinner waits until a left-hander is in, and the men of the last overs are held back once they have bowled two. Fitted on the
 overs of the franchise leagues since 2010, those of other leagues than the IPL at 0.3. On the IPL's overs of 2015 to 2018, each season from the ones
-before it, the choices cost 1.13 nats, against 1.37 when only a man's usual overs count and 1.66 for a draw among the men who could bowl.
+before it, the choices cost 1.12 nats, against 1.37 when only a man's usual overs count and 1.66 for a draw among the men who could bowl.
 
 The weights go into sim_params.captain by name. The simulators (sim.py and docs/models/ipl/sim.js) work out the same facts before every over and draw
 the bowler from `Attack`: the men of a side with their usual overs in the powerplay, the middle overs and the death.
@@ -20,9 +20,17 @@ FIRST, HALF_LIFE, OTHERS = "2010-01-01", 4.0, 0.3       # overs since; years; th
 CAP, OF, PHASES, WHOLE = 4, 20, (6, 15), np.array([6.0, 9.0, 5.0])
 MOST, LEAST = 8, 0.2                                    # men who can be asked, and the usual overs a match a man needs to be one
 TURN = {"OB": 1, "SLW": 1, "LB": 2, "SLA": 2}           # as in models/intl/captain.py
-KEPT = ((3, 6), (6, 9), (9, 12), (12, 14), (14, 16), (16, 18), (18, 20))
+SAVED = ((3, 6), (6, 9), (9, 12), (12, 14), (14, 16), (16, 18), (18, 20))
 TWO = ((3, 6), (6, 9), (9, 12), (16, 18), (18, 20))
-SAVED = ((8, 12), (12, 16))
+PACE = ((8, 12), (12, 16))
+# how many overs a man has bowled counts in steps of its own from each of these overs on, as in the longer formats: for all, for the men of the last
+# overs (by their share of them) and for men who bowl fewer than MAIN overs as a rule
+STEPS, FEW, MAIN = (3, 6, 8, 10, 12, 14, 16, 17, 18, 19), (6, 10, 14, 17), 3.0
+RESTS = (4, 6, 9, 13)                                   # overs since his last that make a difference
+
+
+def stages(starts):
+    return zip(starts, (*starts[1:], OF))
 
 
 # %% what he goes by
@@ -43,25 +51,32 @@ def terms(f):
         put(f"cont{p}", cont & (ph == p))
         put(f"back{p}", back & (ph == p))
     put("left", True, (np.minimum(tot, 4.0) - used) / (20 - o) * 4)
-    put("spell2", cont & (L >= 2))
-    put("used2", used >= 2)
-    put("used3", used >= 3)
-    put("used_share", True, used / (o + 1))
+    for k in (2, 3):
+        put(f"spell{k}", cont & (L >= k))
+    for k in RESTS:
+        put(f"rest{k}", ~new & (f["gap"] >= k))
+    few = np.maximum(MAIN - tot, 0.0) / 2
+    for a, b in stages(STEPS):
+        now = (o >= a) & (o < b)
+        put(f"late0_{a}", now, sh2)
+        for k in range(1, min(CAP, (a + 1) // 2 + 1)):
+            put(f"used{k}_{a}", now & (used >= k))
+            put(f"late{k}_{a}", now & (used >= k), sh2)
+    for a, b in stages(FEW):
+        for k in range(CAP - 1):
+            put(f"few{k}_{a}", (o >= a) & (o < b) & (used >= k), few)
     put("opens", o <= 1, np.log(f["sh0"] + 0.01))
     put("opens_spin", (o <= 1) & spin, np.log(f["sh0"] + 0.01))
     put("opens_usual", o <= 1, usual)
     put("first_change", new & (o < 6), o / 6)
-    for a, b in KEPT:                                                # the more a man of the last overs has bowled, the longer he waits
-        put(f"kept{a}", (o >= a) & (o < b), sh2)
+    for a, b in SAVED:                                               # the more a man of the last overs has bowled, the longer he waits
         put(f"saved{a}", (o >= a) & (o < b), sh2 * used / 2)
     for a, b in TWO:                                                 # with two gone the other two are for the end
         put(f"two{a}", (o >= a) & (o < b) & (used == 2), sh2)
     must = (o >= 12) & (o % 2 == 1) & (CAP - used > (19 - o) / 2)     # one of his four overs is gone if he does not bowl this one
     put("must_death", must, sh2)
     put("must_want", must, np.clip(np.minimum(tot, 4.0) - used, -1, 3))
-    put("one_late", (used <= 1) & (o >= 15))
-    put("two_early", (used >= 2) & (o >= 6) & (o < 10))
-    for a, b in SAVED:
+    for a, b in PACE:
         put(f"pace_saved{a}", (o >= a) & (o < b) & ~spin, used / 2)
     for a in range(0, 20, 2):
         put(f"spin_from{a}", spin & (o >= a) & (o < a + 2))

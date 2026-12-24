@@ -20,8 +20,8 @@ except ImportError:   # numba is not in the locked test requirements
 HAS_NODE = shutil.which("node") is not None
 JS = str(ROOT / "docs" / "models" / "ipl" / "sim.js")
 # weights that make every kind of fact count: a new man, a spell, wickets, runs, overs left, hands
-WEIGHTS = {"share0": 1.0, "share1": 0.6, "share2": 0.9, "cont0": 2.0, "cont1": 1.0, "cont2": 1.5, "back0": 0.5, "left": 0.5, "spell2": -0.4, "used3": -0.5, "used_share": -1.0,
-           "opens": 0.6, "first_change": 1.0, "kept14": 0.8, "saved9": -2.0, "saved18": 1.5, "pace_saved8": -0.7, "spin_from6": 0.7, "spin_from18": -1.0, "off": -0.5, "off_left1": 0.8,
+WEIGHTS = {"share0": 1.0, "share1": 0.6, "share2": 0.9, "cont0": 2.0, "cont1": 1.0, "cont2": 1.5, "back0": 0.5, "left": 0.5, "spell2": -0.4, "used2_6": -0.6, "used3_12": -0.7, "used1_16": 0.5,
+           "few1_10": -0.6, "late0_14": 0.8, "late2_8": -1.5, "late3_18": 1.0, "rest6": 0.4, "opens": 0.6, "first_change": 1.0, "saved9": -2.0, "saved18": 1.5, "pace_saved8": -0.7, "spin_from6": 0.7, "spin_from18": -1.0, "off": -0.5, "off_left1": 0.8,
            "leg_left2": -0.9, "new_late": -0.8, "share_new": 0.4, "usual_new": 0.5, "usual_back_late": 0.7, "wickets_cont": 0.3, "dear_cont": -0.4, "dear_back": -0.3, "hit_cont": -1.2,
            "struck": 0.8, "fell_new": -0.4}
 

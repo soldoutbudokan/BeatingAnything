@@ -795,7 +795,7 @@ def shared_day(M, rates, exs):
     from models.intl.ratings import easy_day
     size = lambda *names: sum(np.linalg.norm(easy_day(axes(M.m["priors"]["ridge_" + b]), rates, exs)) ** 2 for b in names if b in M.m["swings"]) ** 0.5
     day = easy_day(axes(M.m["priors"]["ridge_" + SWINGS["match"]]), rates, exs)
-    return {"sd": 0.0, "innings_sd": 0.0, "easy": 1.0, "chase_sd": float(2 ** 0.5 * size("re_inn", "re_side") / np.linalg.norm(day)), "dir": r3(day, 4)}
+    return {"sd": 0.0, "innings_sd": 0.0, "easy": 1.0, "chase_sd": float(2 ** 0.5 * size(SWINGS["inn"], SWINGS["side"]) / np.linalg.norm(day)), "dir": r3(day, 4)}
 
 
 def ipl_day(M, f, cov, BAT, BOWL, exs, h=0.05):
@@ -813,7 +813,7 @@ def axes(C, least=1e-4):
     return np.insert((U * np.sqrt(np.maximum(v, 0.0))).T[v > least][::-1], REF, 0.0, axis=1)
 
 
-SWINGS = {"match": "re_fmatch", "side": "re_side", "inn": "re_inn", "short": "re_short", "bat": "re_bat", "bowl": "re_bowl", "spell": "re_spell"}
+SWINGS = {"match": "re_fmatch", "side": "re_side", "inn": "re_finn", "short": "re_short", "bat": "re_bat", "bowl": "re_bowl", "spell": "re_spell"}
 
 
 def swings_of(M):

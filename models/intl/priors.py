@@ -1,6 +1,6 @@
 """Priors of the ball model, sized from the training deliveries alone.
 
-    python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 4] [--start FILE] [--hold]
+    python -m models.intl.priors test size3crease y2015 [--rounds 8] [--probes 6] [--start FILE] [--hold]
     python -m models.intl.priors test size3crease h2019a --doubt          (what else goes with that run's sizes: see `write_doubt`)
     python -m models.intl.priors test size3crease h2019a --publish        (that run's sizes into static/priors_test.json, for the build)
 
@@ -61,9 +61,12 @@ OWN = 2.0               # rows' worth of belief that a block's outcomes move apa
                         # and grounds left out of the sizing were likelier under it than under 8 (ODIs before 2019: by 55 log points) or more
 FEW = 5                 # a part of fewer rows keeps the size it is given
 SMALL, LARGE = 1e-3, 5.0   # bounds of a standard deviation, in log-odds
+USUAL, RANGE, ALIKE = 0.1, 0.8, 0.5     # the spreads there are, in log-odds (`spreads`)
 LEAST = 0.02            # below this one is next to nothing: it may leap from there, however small it was
-OPEN, APART = 0.88, 0.05   # what the deliveries say of men's years, or of a year of a walk, with every other row held, is this much too much: the other
-                        # rows take their share. Worked out exactly for the ones of ODIs: 0.79 to 0.96 for six walks. APART: how far outcomes differ in it
+OPEN, VARIES, APART = 0.88, 0.15, 0.035     # what the deliveries say of a part's rows with every other row held is this much too much: the other rows take
+                        # their share. Worked out exactly for the ones of ODIs: 0.79 to 0.96 for six walks. Measured with many probes: 0.89, give or take 0.05,
+                        # for the parts of which the deliveries say most, less for the small ones (VARIES), and the outcomes of a part differ by 0.035 (APART)
+STALE = 0.02            # how far such a ratio may have moved since it was measured at other sizes
 SHARED, OFTEN = 2500, 1e-3   # rows that are solved together: at most so many, each in at least this share of the deliveries (Scales)
 
 
@@ -274,6 +277,12 @@ class Part:
         if self.prev is not None:
             G[self.from_] -= self.keep * V[self.on]
 
+    def alone(self, H, E):
+        """The share of the prior's variance the data take away when every other row is known, by row and outcome, and the same as probes E (probes,
+        rows, outcomes) see it. H: what the data say of each row of the design (rows, outcomes, outcomes)."""
+        V, var = np.linalg.inv(self.prec + H[self.ix] / self.s[:, :, None]), np.diag(self.cov)
+        return 1.0 - np.einsum("jaa->ja", V) / var, (E @ self.cov - np.einsum("jab,pjb->pja", V, E)) * E / var
+
     def draw(self, rng, W):
         """Fill the part's rows of W with draws from their prior. A row that hangs on another starts from what that one is in W."""
         W[self.ix] = rng.standard_normal((len(self.ix), KM)) * np.sqrt(self.room)[:, None] @ np.linalg.cholesky(self.cov).T
@@ -306,6 +315,24 @@ class Careers(Part):
         root, y = self.laid(np.sqrt(np.maximum(J, 0.0))), self.laid(self.year)
         e, U = np.linalg.eigh(root[:, :, None] * (1.0 + np.exp(-np.abs(y[:, :, None] - y[:, None]) / self.fade)) * root[:, None])
         return np.maximum(e, 0.0), U, root
+
+    def alone(self, H, E):
+        """As for other parts, but a man's rows are known or not known together."""
+        n, at, y, L = np.bincount(self.man, minlength=self.n), self.laid(np.arange(len(self.year))).astype(int), self.laid(self.year), root(self.cov)
+        K, s, var = L @ H[self.ix[self.n:]] @ L, np.sqrt(self.s[:, 0]), np.diag(self.cov)
+        share, seen = np.zeros((len(self.ix), KM)), np.zeros_like(E)
+        for T in np.unique(n[n > 0]):                               # men with equally many years, all at once
+            m = np.flatnonzero(n == T)
+            i, t = at[m, :T], y[m, :T]
+            rows = np.c_[m, self.n + i]
+            # a year's level is his own row and what is left of every year before it: B maps his rows, each in units of its prior, to those levels
+            B = np.concatenate([np.ones((len(m), T, 1)), np.tril(np.exp(-np.abs(t[:, :, None] - t[:, None]) / self.fade))], 2) / s[rows][:, None]
+            J = np.einsum("mta,mtb,mtcd->macbd", B, B, K[i]).reshape(len(m), (T + 1) * KM, -1)
+            V = np.linalg.inv(np.eye((T + 1) * KM) + J).reshape(len(m), T + 1, KM, T + 1, KM)
+            V = np.einsum("ca,mrasb,bd->mrcsd", L, V, L, optimize=True)
+            share[rows] = 1.0 - np.einsum("mrcrc->mrc", V) / var
+            seen[:, rows] = (E[:, rows] @ self.cov - np.einsum("mrcsd,pmsd->pmrc", V, E[:, rows], optimize=True)) * E[:, rows] / var
+        return share, seen
 
     def unsure(self, J):
         """The variance left of every man's level to come, given information J (years, outcomes) on the levels of his years."""
@@ -687,33 +714,24 @@ def root(A, power=0.5):
     return (U * np.maximum(v, 1e-14) ** power) @ U.T
 
 
-def wanted(alone, g, se):
-    """The share of the prior's variance to go by, when a block alone would give `alone` and the probes say g with standard error se. Where they
-    leave it vague it stays near `alone`: other rows seldom take away more than half."""
-    sure = (alone / np.maximum(se, 1e-12)) ** 2 / 4       # against a belief of one, give or take a half
-    return np.clip(alone * np.clip((g / alone * sure + 1) / (sure + 1), 0.02, 3.0), 1e-9, 0.995)
+def left_open(r, se):
+    """What a part's rows say with everything open over what they say with the rest known, by outcome, from measured ratios and their standard
+    errors. Where the spread is small the probes cannot tell a share of two per cent from none or from four, but the outcomes of a part have much
+    the same ratio: they are drawn to a common one, itself drawn to OPEN, as far as the probes leave it unsettled. It cannot be above one."""
+    k = 1.0 / (se ** 2 + APART ** 2)
+    one = (k @ r + OPEN / VARIES ** 2) / (k.sum() + 1.0 / VARIES ** 2)
+    return np.clip((r / se ** 2 + one / APART ** 2) / (1.0 / se ** 2 + 1.0 / APART ** 2), 0.1, 1.0)
 
 
-def left_open(alone, g, se):
-    """What a part's rows can say with everything open, over what they say with the rest held (`alone`: the share of the prior they take away then),
-    by outcome. A few probes (g, se) cannot tell a share of two per cent from none or from four, but the outcomes of a part have much the same
-    ratio: drawn to a common one, itself drawn to OPEN, as far as the probes leave it unsettled."""
-    r, e = g / alone, se / alone
-    k = 1.0 / (e ** 2 + APART ** 2)
-    one = (k @ r + OPEN / 0.15 ** 2) / (k.sum() + 1.0 / 0.15 ** 2)
-    return np.clip((r / np.maximum(e, 1e-6) ** 2 + one / APART ** 2) / (1.0 / np.maximum(e, 1e-6) ** 2 + 1.0 / APART ** 2), 0.3, 1.0)
-
-
-def informed(part, H, gain):
+def informed(part, H, ratio):
     """What the data say of each row of a part: its information (rows, 10, 10) in units where the prior is the part's covariance.
 
     H is the information there would be if every other row were known: the data's own curvature of every row, or `across`. It is scaled outcome
-    by outcome until the prior gives way to it, on average over the rows, as far as `gain` says it does with nothing known. `gain` holds that
-    share and its standard error (`wanted`)."""
+    by outcome until the prior gives way to it, on average over the rows, as far as it does with nothing known: `ratio` times as far (`shares`)."""
     I = H[part.ix] / part.s[:, :, None]
     s, var = part.s[:, 0] / part.s.sum(), np.diag(part.cov)
     alone = np.clip(1 - np.einsum("j,jaa->a", s, np.linalg.inv(part.prec + I)) / var, 1e-9, 1 - 1e-6)
-    want = wanted(alone, *gain[:2])
+    want = np.clip(alone * ratio, 1e-9, 0.995)
     e = np.ones(KM)
     for _ in range(12):
         post = np.linalg.inv(part.prec + e[:, None] ** 0.5 * I * e ** 0.5)
@@ -830,15 +848,28 @@ def across(fitr, W, rows):
 
 
 def spreads(ll):
-    """Each outcome's variance by itself: the most likely one by ll (sizes, outcomes), and with a belief that an outcome varies about as much
-    as others of its kind (runs, dismissals, extras). The belief is a t distribution of the log ratio to their common size, which the data
-    choose too: a factor two in the spread is nothing much, and a factor ten costs little more than five. Found on a grid, so neither a flat
-    likelihood nor the size a block starts from can hold it back."""
-    lv, out = LV, np.zeros(KM)
-    like = -2.0 * np.log1p(((lv[:, None] - lv) / 1.4) ** 2 / 3)                                                         # 3 degrees of freedom
+    """Each outcome's variance by itself, from how likely each size makes the deliveries (ll: sizes, outcomes) and what is known of spreads
+    beforehand. The 91 parts of the ODI and Test designs of which the deliveries say much have spreads between 0.03 and 0.3, half of them between
+    0.05 and 0.15, and the outcomes of a kind (runs, dismissals, extras) are much alike in it. So a kind has a common size, log-normal about USUAL
+    (RANGE: the standard deviation of its log), and the log of an outcome's ratio to it has a t distribution with 3 degrees of freedom (ALIKE:
+    its scale): a factor two in the spread is little, and a factor ten costs not much more than five.
+
+    The answer is the middle of what is left possible, the median, and not the likeliest size. Where the deliveries say much the two are the same.
+    Where they say little the likeliest is nothing at all, or something by chance: how far ODI bowlers differ in taking wickets came out at 0.002
+    with one set of random probes and at 0.062 with another, and at 0.035 or 0.056 the fit looked equally right. On made-up seasons with steps of
+    0.025 the likeliest size was up to three times too large, the median right to a third. Worked out on a grid, so neither a flat likelihood nor
+    the size a block starts from can hold it back."""
+    out, usual = np.zeros(KM), -0.5 * ((0.5 * LV - np.log(USUAL)) / RANGE) ** 2
+    near = -2.0 * np.log1p(((LV[:, None] - LV) / (2 * ALIKE)) ** 2 / 3)                                                 # (sizes, common sizes)
+    near -= np.log(np.exp(near).sum(0))
     for g in GROUPS:
-        both = ll[:, g, None] + like[:, None, :]                                                                        # (sizes, outcomes, centres)
-        out[g] = np.exp(lv[both[:, :, both.max(0).sum(0).argmax()].argmax(0)])
+        z = ll[:, g][:, :, None] + near[:, None, :]                                                                     # (sizes, outcomes, common sizes)
+        top = z.max(0)
+        both = top + np.log(np.exp(z - top).sum(0))                                                                     # of an outcome, by the common size
+        w = usual + both.sum(0)
+        w = np.exp(w - w.max())
+        p = np.exp(z - both) @ (w / w.sum())
+        out[g] = [np.exp(np.interp(0.5, np.cumsum(q) - 0.5 * q, LV)) for q in p.T]
     return out
 
 
@@ -876,13 +907,13 @@ def most_likely(apart, tell, own, steps=40):
     return C
 
 
-def resize(part, W, H, gain, own=OWN):
+def resize(part, W, H, ratio, own=OWN):
     """A part's next covariance: the most likely one given what the data say of each row.
 
     A block of a few rows cannot say how ten outcomes move together, or even how far each one does. So the outcomes are first sized apart
     (`spreads`), and the matrix is then drawn to those variances with `own` rows' worth of belief. What the data say of a row leans on the
     present size of the other blocks, so no spread changes by more than a factor two a round."""
-    I, s, U0 = informed(part, H, gain), part.s[:, 0], part.of(W)
+    I, s, U0 = informed(part, H, ratio), part.s[:, 0], part.of(W)
     B = np.einsum("jab,jb->ja", I + part.prec, U0)
     d = np.maximum(np.einsum("jaa->ja", I), 1e-12)
 
@@ -982,18 +1013,18 @@ def by_career(part, I, B):
     return tell
 
 
-def resize_careers(part, W, I, g, gain=None, own=OWN):
+def resize_careers(part, W, I, g, ratio=None, own=OWN):
     """(Next covariance, share of the prior's variance the data take away) for men who change: the most likely sizes given what the deliveries
     say of every year of every man. I and g, `across` for part.ix[part.n:], hold the other rows. But a man's splits, his side and his kind are
     not known for sure either, and part of what is said of his level may be theirs. Held, they took over from the level round by round: on
     made-up bowlers a level half as wide as the splits came out at a fifth of its size. So what is said of the years is scaled down, outcome by
-    outcome as in `informed`, until they give way to it as far as they do with everything open (gain: see `left_open`)."""
+    outcome as in `informed`, until they give way to it as far as they do with everything open (ratio: see `shares`)."""
     level, L = W[part.ix[part.n:]] + W[part.ix[part.man]], root(part.cov)
-    if gain is not None:
+    if ratio is not None:
         scaled = lambda e: e[:, None] ** 0.5 * I * e ** 0.5
         share = lambda I: np.clip(np.diag(L @ by_career(part, I, g)(part.cov, L, None)[3] @ L) / np.diag(part.cov) / len(part.ix), 1e-9, 1 - 1e-6)
         alone = share(I)
-        want, e = alone * left_open(alone, *gain[:2]), np.ones(KM)
+        want, e = alone * ratio, np.ones(KM)
         for _ in range(12):
             have = share(scaled(e))
             e = np.clip(e * (want / (1 - want)) / (have / (1 - have)), 0.01, 5.0)
@@ -1041,33 +1072,62 @@ def damped(old, new, was=None, way=1.0):
     return 0.5 * (old / np.outer(a, a) + new / np.outer(b, b)) * np.outer(z, z), (share, move)
 
 
-def gains(fitr, W, probes, seed, last, need=None):
-    """For every part, the share of each outcome's prior variance that the data take away, averaged over its rows, its standard error, and
-    what they take away of the whole covariance, from random probes of the inverse curvature. Taking prior minus posterior inside each probe
-    removes most of its noise: where the data say little the two are nearly equal. The probes are the same in every round, so their noise
-    does not jog the sizes, and each solve starts from the last round's answer, kept in `last`: what a round leaves undone (a few small
-    blocks that all but repeat one another; the men's shares stand after 50 steps) the next one goes on with. need: the parts whose share is
-    wanted."""
+def weigh(q):
+    """How much each row of a part counts in the part's averages."""
+    return np.full(len(q.ix), 1 / len(q.ix)) if isinstance(q, Careers) else q.s[:, 0] / q.s.sum()
+
+
+def gains(fitr, W, probes, seed, need=None, H=None):
+    """For every part, the share of each outcome's prior variance that the data take away, averaged over its rows, its standard error, and the
+    share if every other row were known, from random probes of the inverse curvature. Taking prior minus posterior inside each probe removes
+    most of its noise: where the data say little the two are nearly equal. need: the parts whose share is wanted.
+
+    H, what the data say of each row by itself, takes most of the noise that is left: with the other rows known the share can be worked out,
+    and the same probes miss it by as much as they miss the one that is wanted (`alone`). An outcome with a small spread, tied to one with a
+    large spread, needs that most: for the wickets of ODI bowlers it takes a standard error of 13% to 2%."""
     C, out, its, rng = Curvature(fitr, W), [[] for _ in fitr.parts], 0, np.random.default_rng(seed)
-    away = [np.zeros((KM, KM)) for _ in fitr.parts]
+    sent = [[] for _ in fitr.parts]
     for i in range(probes):
         z, eps = np.zeros((fitr.p, KM)), []
         for q in fitr.parts:
             e = rng.choice((-1.0, 1.0), (len(q.ix), KM))
             eps.append(e)
             q.add(z, e * np.sqrt(q.s))
-        x, k = C.solve(z, last.get(i), tol=0.05, most=120, need=need)
-        last[i], its = x, its + k
-        for q, e, o, A in zip(fitr.parts, eps, out, away):
-            v = e @ q.cov - np.sqrt(q.s) * q.of(x)
-            A += (q.s * e).T @ v / q.s.sum() / probes
-            o.append(v * e / np.diag(q.cov))
+        x, k = C.solve(z, None, tol=0.02, most=250, need=need)
+        its += k
+        for q, e, o, b in zip(fitr.parts, eps, out, sent):
+            o.append((e @ q.cov - np.sqrt(q.s) * q.of(x)) * e / np.diag(q.cov))
+            b.append(e)
     res = []
-    for q, o, A in zip(fitr.parts, out, away):
-        w, o = np.full(len(q.ix), 1 / len(q.ix)) if isinstance(q, Careers) else q.s[:, 0] / q.s.sum(), np.stack(o)      # (probes, rows, outcomes)
+    for i, (q, o, e) in enumerate(zip(fitr.parts, out, sent)):
+        w, o, held = weigh(q), np.stack(o), None                # o: (probes, rows, outcomes)
+        if H is not None and (need is None or need[i]):
+            share, seen = q.alone(H, np.stack(e))
+            held, o = w @ share, o - seen
         m = np.einsum("j,ijk->k", w, o) / probes
-        res.append((m, np.sqrt(np.einsum("j,ijk->k", w ** 2, (o - m) ** 2)) / probes, 0.5 * (A + A.T)))
+        se = np.sqrt(np.einsum("j,ijk->k", w ** 2, (o - m) ** 2)) / probes
+        res.append((m if held is None else held + m, se, held))
     return res, its // probes
+
+
+def shares(fitr, W, H, need, opened, probes, seed):
+    """For every part, by outcome, the share of the prior's variance that the data take away with everything open, and its ratio to the share there
+    would be if the other rows were known. The first is dear to work out, and to a few probes it is vague, but the ratio hardly moves while
+    the sizes settle. So it is measured when there are probes (`gains`), joined to what was found before, and kept as measured in `opened`
+    ({part: (ratio, its standard error)}); every other round works out the known share only. What goes for vague ratios: `left_open`."""
+    held, its = {q.name: weigh(q) @ q.alone(H, np.zeros((0, len(q.ix), KM)))[0] for q, n in zip(fitr.parts, need) if n}, 0
+    if probes:
+        R, its = gains(fitr, W, probes, seed, need, H)
+        for q, v, n in zip(fitr.parts, R, need):
+            if n:
+                r, se = v[0] / np.maximum(v[2], 1e-9), np.maximum(v[1] / np.maximum(v[2], 1e-9), 1e-6)
+                if q.name in opened:
+                    was, sw = np.array(opened[q.name][0]), np.array(opened[q.name][1])
+                    a, b = 1.0 / (sw ** 2 + STALE ** 2), 1.0 / se ** 2
+                    r, se = (a * was + b * r) / (a + b), (a + b) ** -0.5
+                opened[q.name] = r.tolist(), se.tolist()
+    ratio = [left_open(*map(np.array, opened[q.name])) if n else np.zeros(KM) for q, n in zip(fitr.parts, need)]
+    return [(r * held[q.name] if n else r, r) for q, r, n in zip(fitr.parts, ratio, need)], its
 
 
 # %% the loop
@@ -1076,7 +1136,7 @@ def table(fitr, new, R, fit, moves):
     correlations, and `fit_`: the fitted rows' mean square over what the old size makes of it (above one: too small)."""
     rows, at = [], NAMES.index
     for q, c, r, f, m in zip(fitr.parts, new, R, fit, moves):
-        b, known = np.sqrt(np.diag(c)), np.maximum(r[0] - r[1], 1e-9)
+        b, known = np.sqrt(np.diag(c)), np.maximum(r[0], 1e-9)
         rows.append(dict(part=q.name, rows=len(q.ix), pinned=float(r[0].sum()) * len(q.ix), moved=float(known @ np.abs(m) / known.sum()),
                          **{n: b[k] for k, n in enumerate(NAMES)},
                          r14=c[at("r1"), at("r4")] / (b[at("r1")] * b[at("r4")]), r46=c[at("r4"), at("r6")] / (b[at("r4")] * b[at("r6")]),
@@ -1084,12 +1144,12 @@ def table(fitr, new, R, fit, moves):
     return pd.DataFrame(rows)
 
 
-def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=print, keep=None, hold=(), still=0.02, way=1.0):
+def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=6, seed=0, say=print, keep=None, hold=(), still=0.02, way=1.0, opened=None):
     """Covariances for every part of a design but the overall level, the parts of a few rows and those named in `hold`, which stay as they
     are. Goes on until the spreads want to move by less than `still`, averaged over what the data pin down, and none is still growing, or for
     `rounds` rounds. Returns ({part: covariance}, the last fit's coefficients, the last round's table). `priors`: sizes to go on from; way: see
-    `damped`."""
-    last, was = {}, {}
+    `damped`. The probes are for the first round (`shares`); opened: a dict that keeps what they say, for another run to go on with."""
+    was, opened = {}, {} if opened is None else opened
     for r in range(rounds):
         t = time.time()
         f = PriorFitter(X, y, w, D, lam, priors)
@@ -1101,8 +1161,8 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
         at[rows], (I, g), H = np.arange(len(rows)), across(f, W, rows), f.row_curves(W, prior=False)
         H[rows] = I * f.weight[rows][:, None, None]
         walks = resize_walks(f, W, hold)
-        R, its = gains(f, W, probes, seed, last, need & np.array([q.name not in walks for q in f.parts]))
-        R = [(walks[q.name][1], np.zeros(KM), None) if q.name in walks else v for q, v in zip(f.parts, R)]
+        R, its = shares(f, W, H, need & np.array([q.name not in walks for q in f.parts]), opened, 0 if r else probes, seed)
+        R = [(walks[q.name][1], None) if q.name in walks else v for q, v in zip(f.parts, R)]
         new, fit, moves = [], [], []
         for q, v, n in zip(f.parts, R, need):
             if n:
@@ -1111,7 +1171,7 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
                     was[q.name] = 1.0, 0.5 * np.log(np.diag(c) / np.diag(q.cov))
                 else:
                     i = at[q.ix[q.n:]] if isinstance(q, Careers) else None
-                    c = resize(q, W, H, v) if i is None else resize_careers(q, W, I[i], g[i], v)[0]
+                    c = resize(q, W, H, v[1]) if i is None else resize_careers(q, W, I[i], g[i], v[1])[0]
                     c, was[q.name] = damped(q.cov, c, was.get(q.name), way)
                 u = (q.s * q.of(W) ** 2).sum(0) / (q.s[:, 0] @ q.room) / np.diag(q.cov) / np.maximum(v[0], 1e-9)
                 m = was[q.name][1]
@@ -1125,7 +1185,7 @@ def size(X, y, w, D, lam, W=None, priors=None, rounds=8, probes=4, seed=0, say=p
         m = T[need & (T["pinned"] > 0.5 * KM)]
         mean = float(m["moved"] @ m["pinned"] / m["pinned"].sum()) if len(m) else 0.0
         if len(m):
-            say(f"round {r + 1}: fit {res.nit} steps {tf:.0f}s, probes of {its} steps, {time.time() - t:.0f}s in all; loss {res.fun:.0f}; "
+            say(f"round {r + 1}: fit {res.nit} steps {tf:.0f}s, {f'{probes} probes of {its} steps' if its else 'no probes'}, {time.time() - t:.0f}s in all; loss {res.fun:.0f}; "
                 f"spreads want to move by {100 * mean:.1f}% on average, {100 * m['moved'].max():.0f}% at most ({m.loc[m['moved'].idxmax(), 'part']})")
         if keep:
             keep(priors, T, r, W)
@@ -1182,7 +1242,7 @@ def write_doubt(key, name, fold):
     return out
 
 
-def run(key, name, fold, rounds=8, probes=4, start=None, hold=False, way=None):
+def run(key, name, fold, rounds=8, probes=6, start=None, hold=False, way=None):
     """Size a lab variant on a fold's training deliveries. `start`: the sizes of an earlier run (its .json; the .pkl beside it is where the
     first fit starts); near the end the sizes of rare outcomes swing about it, so the first round then goes half of the way unless `way` says
     otherwise. hold: leave the swings' sizes as they are there."""
@@ -1191,11 +1251,13 @@ def run(key, name, fold, rounds=8, probes=4, start=None, hold=False, way=None):
     from models.intl.config import FORMATS
     from models.intl.fit import build_design
     f, w, idx, hl, lam, W, blocks = lab.training(key, name, fold)
+    opened = {}
     if start:
         near = Path(start).with_suffix(".pkl")
         start = json.loads(Path(start).read_text())
         if near.exists():
-            W, blocks = (pickle.loads(near.read_bytes())[k] for k in ("W", "blocks"))
+            d = pickle.loads(near.read_bytes())
+            W, blocks, opened = d["W"], d["blocks"], d.get("opened", {})
     D, X = build_design(f, idx, FORMATS[key], lam)
     W0 = None if W is None else warm_start(W, blocks, D.blocks, D.p)[0]
     out = folds.BASE / f"priors_{key}_{name}_{fold}.json"
@@ -1205,19 +1267,19 @@ def run(key, name, fold, rounds=8, probes=4, start=None, hold=False, way=None):
     def keep(priors, T, r, W):       # every round, so that a run that is stopped loses one round at most
         for p in (out, out.with_suffix(f".r{r + 1}.json")):
             p.write_text(json.dumps(priors))
-        out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))     # where the next fit can start
+        out.with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks, opened=opened)))     # where the next fit can start
         hist.append(T.assign(round=r + 1))
         pd.concat(hist).to_csv(out.with_suffix(".csv"), index=False)
     print(f"{key} {name}/{fold}: {len(f):,} deliveries, {D.p:,} rows", flush=True)
     pri, W, T = size(X, f["y"].to_numpy(), w, D, lam, W0, start, rounds, probes, say=lambda s: print(f"{key} {name}/{fold} {s}", flush=True), keep=keep,
-                     hold=["ridge_" + b for b in RANDOM] if hold else (), way=way or (0.5 if start else 1.0))
+                     hold=["ridge_" + b for b in RANDOM] if hold else (), way=way or (0.5 if start else 1.0), opened=opened)
     return pri, W, T
 
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("key"), a.add_argument("variant"), a.add_argument("fold")
-    a.add_argument("--rounds", type=int, default=8), a.add_argument("--probes", type=int, default=4), a.add_argument("--start")
+    a.add_argument("--rounds", type=int, default=8), a.add_argument("--probes", type=int, default=6), a.add_argument("--start")
     a.add_argument("--way", type=float), a.add_argument("--hold", action="store_true"), a.add_argument("--publish", action="store_true"), a.add_argument("--doubt", action="store_true")
     a = a.parse_args()
     if a.publish:

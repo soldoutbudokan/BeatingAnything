@@ -71,7 +71,7 @@ def begin(year, D, start=None):
     return json.loads(p.read_text()), None if d is None else warm_start(d["W"], d["blocks"], D.blocks, D.p)[0]
 
 
-def size(year, rounds=8, probes=4, start=None, hold=False, way=None):
+def size(year, rounds=8, probes=6, start=None, hold=False, way=None):
     half_life, lam = settings()
     f, w, D, X = design(year, lam, half_life)
     pri, W0 = begin(year, D, start)

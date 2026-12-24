@@ -194,8 +194,8 @@ class Small(OneThread):
         self.assertGreater(far(only), 0.05)
 
     def test_the_gain_is_prior_minus_posterior(self):
-        R, _ = priors.gains(self.f, self.f.W, 200, 5, {})
-        for q, (r, se, away) in zip(self.f.parts, R):
+        R, _ = priors.gains(self.f, self.f.W, 200, 5)
+        for q, (r, se, _) in zip(self.f.parts, R):
             exact = np.zeros((priors.KM, priors.KM))
             for k, i in enumerate(q.ix):
                 b = self.block(i, i)
@@ -206,7 +206,75 @@ class Small(OneThread):
             miss = (r - np.diag(exact) / np.diag(q.cov)) / se
             self.assertLess(np.abs(miss).max(), 4.0, q.name)
             self.assertLess(se.max(), 0.08, q.name)
-            self.assertLess(np.abs((away - exact) / np.sqrt(np.outer(np.diag(q.cov), np.diag(q.cov)))).max(), 0.12, q.name)
+        # what is known of the rows by themselves takes most of the noise away, and nothing else
+        need = np.array([q.name == "ridge_bat" for q in self.f.parts])
+        i = need.argmax()
+        paired, _ = priors.gains(self.f, self.f.W, 200, 5, need, self.f.row_curves(self.f.W, prior=False))
+        q, (r, se, held) = self.f.parts[i], paired[i]
+        exact = np.mean([(q.cov - q.s[k] * self.block(j, j)).diagonal() * q.s[k] / q.s.mean() for k, j in enumerate(q.ix)], 0) / np.diag(q.cov)
+        self.assertLess(np.abs((r - exact) / se).max(), 4.0)
+        self.assertLess((se / R[i][1]).max(), 0.9)                             # 12 innings, 6 men: they share most deliveries
+        self.assertTrue((held > r).all())                                      # the other rows take their share
+
+    def test_the_open_share_is_measured_once_and_kept(self):
+        """The first round probes; the next go by its ratio to what can be worked out, and a second measurement counts by how sure it is."""
+        f, H, seen = self.f, self.f.row_curves(self.f.W, prior=False), {}
+        need = np.array([q.name in ("ridge_bat", "ridge_re_inn") for q in f.parts])
+        first, its = priors.shares(f, f.W, H, need, seen, 40, 5)
+        plain, _ = priors.gains(f, f.W, 40, 5, need, H)
+        self.assertEqual(set(seen), {"ridge_bat", "ridge_re_inn"})
+        self.assertGreater(its, 0)
+        later, none = priors.shares(f, f.W, H * 1.5, need, dict(seen), 0, 0)
+        self.assertEqual(none, 0)
+        for q, (a, r), (m, se, held), (c, r2), n in zip(f.parts, first, plain, later, need):
+            if not n:
+                self.assertFalse(a.any())
+                continue
+            np.testing.assert_allclose(seen[q.name], (m / held, se / held), rtol=1e-9)
+            np.testing.assert_allclose(r, priors.left_open(m / held, se / held))
+            np.testing.assert_allclose(a, r * held)
+            self.assertTrue((c > a).all())                                     # more is known of the rows, and in the same proportion
+            np.testing.assert_allclose(r2, r)
+        old = {"ridge_bat": ([0.5] * priors.KM, [1e-3] * priors.KM)}
+        priors.shares(f, f.W, H, need, old, 40, 5)
+        r, se = np.array(old["ridge_bat"][0]), np.array(old["ridge_bat"][1])
+        new, sn = np.array(seen["ridge_bat"][0]), np.array(seen["ridge_bat"][1])
+        w = 1 / sn ** 2 / (1 / sn ** 2 + 1 / (1e-6 + priors.STALE ** 2))
+        np.testing.assert_allclose(r, 0.5 + w * (new - 0.5))
+        self.assertTrue((se < sn).all())
+
+    def test_what_the_data_take_away_when_the_rest_is_known(self):
+        """`alone` against dense algebra, for rows by themselves and for men who change: three years, one and four, some with years off between them."""
+        K, rng, played = priors.KM, np.random.default_rng(3), {"a": (1, 2, 5), "b": (3,), "c": (1, 2, 3, 6)}
+        D = design(io=(1, "l0"), bat=(list(played), "bat"), bat_was=([f"{m}|{y:02d}" for m, ys in played.items() for y in ys], "bat"))
+        A, H = rng.normal(size=(K, K)), rng.normal(size=(D.p, K, 2 * K))
+        cov, H = 0.05 * (A @ A.T / K + np.eye(K)), H @ H.transpose(0, 2, 1) * rng.uniform(1, 20, (D.p, 1, 1))
+        man = np.concatenate([[m] * len(ys) for m, ys in enumerate(played.values())])
+        for q in (priors.Careers(D.blocks, "bat_was", 5.0, rng.uniform(0.2, 1, D.p), cov), priors.Part("ridge_bat", np.arange(1, 4), None, rng.uniform(0.2, 1, (3, 1)), cov)):
+            of = np.stack([q.of(e[:, None])[:, 0] for e in np.eye(D.p)], 1)[:, q.ix]        # (prior rows, rows)
+            prec = np.kron(of.T @ (q.s * of), q.prec)
+            for j in range(len(q.ix)):                                                      # what the data say of a year's level, or of a row
+                m = np.zeros(len(q.ix))
+                if isinstance(q, priors.Careers):
+                    if j < q.n:
+                        continue
+                    m[man[j - q.n]] = 1.0
+                m[j] = 1.0
+                prec += np.kron(np.outer(m, m), H[q.ix[j]])
+            u = np.kron(np.sqrt(q.s) * of, np.eye(K))
+            V, E = u @ np.linalg.inv(prec) @ u.T, rng.choice((-1.0, 1.0), (2, len(q.ix), K))
+            share, seen = q.alone(H, E)
+            np.testing.assert_allclose(share, 1 - np.diag(V).reshape(-1, K) / np.diag(cov), atol=1e-9)
+            np.testing.assert_allclose(seen, (E @ cov - (E.reshape(2, -1) @ V).reshape(E.shape)) * E / np.diag(cov), atol=1e-9)
+
+    def test_a_spread_the_data_cannot_tell_from_none(self):
+        """It comes out below a standard error, but not at nothing; one they can tell is left alone; and nothing known gives the usual one."""
+        size = np.exp(priors.LV)
+        got = lambda f: np.sqrt(priors.spreads(np.repeat(f(size)[:, None], priors.KM, 1)))
+        self.assertTrue(((lambda s: (s > 0.015) & (s < 0.04))(got(lambda v: -0.5 * (v / 0.04 ** 2) ** 2))).all())         # none is likeliest; 0.04 is a standard error away
+        np.testing.assert_allclose(got(lambda v: 0.0 * v), priors.USUAL, rtol=0.05)                                        # nothing is known
+        for s in (0.02, 0.4):
+            np.testing.assert_allclose(got(lambda v: -200 * (np.log(v) + s ** 2 / v)), s, rtol=0.03)                       # 400 rows known for sure
 
     def test_draws_of_the_error_are_as_wide_as_the_fit_misses_by(self):
         """Old deliveries pull less but are no noisier: the errors are smaller than the inverse curvature, which they have for covariance only when
@@ -285,8 +353,9 @@ class Small(OneThread):
         f = priors.PriorFitter(X, self.y[:600], np.ones(600), D, {**LAM, "l0": 1e9, "cs": 1e9}, {"ridge_bat": self.cov})
         f.solve(None, 300, 1e-11)
         k = next(k for k, q in enumerate(f.parts) if q.name == "ridge_bat")
-        q, R = f.parts[k], priors.gains(f, f.W, 400, 5, {})[0][k]
-        I = priors.informed(q, f.row_curves(f.W, prior=False), R)
+        q, H = f.parts[k], f.row_curves(f.W, prior=False)
+        R = priors.gains(f, f.W, 400, 5, H=H)[0][k]
+        I = priors.informed(q, H, R[0] / R[2])
         C = priors.Curvature(f, f.W)
         e = np.zeros(f.W.shape)
         e[q.ix[1], 4] = 1.0
@@ -471,14 +540,13 @@ class Small(OneThread):
 
 
     def test_how_much_is_left_open(self):
-        """Sure probes are taken at their word; where they say nothing an outcome gets its part's ratio, and a part the usual one."""
-        alone, sure, vague = np.full(10, 0.1), np.full(10, 1e-5), np.full(10, 0.5)
-        np.testing.assert_allclose(priors.left_open(alone, 0.07 * np.ones(10), sure), 0.7, rtol=1e-3)
-        np.testing.assert_allclose(priors.left_open(alone, 5.0 * np.ones(10), vague), priors.OPEN, atol=0.12)
-        g, se = np.r_[np.full(9, 0.07), 0.4], np.r_[np.full(9, 1e-3), 0.5]
-        out = priors.left_open(alone, g, se)
+        """Sure probes are taken at their word; where they say nothing an outcome gets its part's ratio, and a part the usual one; and what the
+        deliveries say of a row is never more with the other rows unknown."""
+        np.testing.assert_allclose(priors.left_open(np.full(10, 0.7), np.full(10, 1e-4)), 0.7, rtol=1e-3)
+        np.testing.assert_allclose(priors.left_open(np.full(10, 50.0), np.full(10, 200.0)), priors.OPEN, atol=0.01)
+        out = priors.left_open(np.r_[np.full(9, 0.7), 4.0], np.r_[np.full(9, 0.01), 5.0])
         self.assertAlmostEqual(out[-1], 0.7, delta=0.01)                       # not 4, nor 1
-        self.assertTrue(((out >= 0.3) & (out <= 1.0)).all())
+        self.assertAlmostEqual(priors.left_open(np.full(10, 1.2), np.full(10, 0.1))[0], 1.0)
 
 
 # %% known answers
@@ -546,7 +614,7 @@ class Recovery(OneThread):
         self.assertLess(np.abs(np.mean(got, 1) - 0.2).max(), 0.02, got)
         self.assertLess(np.abs(np.array(got) - 0.2).max(), 0.08, got)
         self.assertLess(np.abs(np.log(got[0] / got[1])).max(), 0.10, got)
-        slope = lambda said: np.mean([(said[:, a] @ true[:, a]) / (said[:, a] @ said[:, a]) for a in at])
+        slope = lambda said, at=at: np.mean([(said[:, a] @ true[:, a]) / (said[:, a] @ said[:, a]) for a in at])
         error = lambda said: ((said - true)[:, at] ** 2).mean()
         fitr = priors.PriorFitter(X, y, w, D, lam, pri)
         fitr.solve(fitted)
@@ -556,7 +624,7 @@ class Recovery(OneThread):
         self.assertLess(abs(((said - true)[:, at] ** 2 / sure).mean(0)[:3].mean() - 1), 0.15)
         D2, lam2 = design(io=(1, "l0"), bat=(ids, "bat"), cs=(["x|1"], "cs")), {**LAM, "l0": 0.1, "cs": 100.0}
         never = priors.size(matrix(D2, [np.zeros(n, int), man, np.zeros(n, int)]), y, w, D2, lam2, rounds=8, probes=3, say=lambda s: None)[1][1:1 + men]
-        self.assertLess(slope(never), slope(said) - 0.08)
+        self.assertLess(slope(never, at[:3]), slope(said, at[:3]) - 0.08)                           # in runs: of wickets there are too few to tell
         self.assertLess(error(said), 0.98 * error(never))
 
     def test_good_days_are_not_taken_for_good_men(self):

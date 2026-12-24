@@ -654,7 +654,7 @@ def share(fitr, f, sample=150, seed=0):
 
 # %% the sizing run
 # where a kind that the file has no size for begins: another kind's covariance and how much of it
-BEGIN = {"re_fmatch": ("re_match", 0.6), "re_late": ("re_inn", 1.0), "re_stage": ("re_inn", 0.6), "re_lstage": ("re_inn", 0.6), "re_short": ("re_inn", 0.6), "re_spell": ("re_bowl", 0.5)}
+BEGIN = {"re_fmatch": ("re_match", 0.6), "re_finn": ("re_inn", 0.8), "re_late": ("re_inn", 1.0), "re_stage": ("re_inn", 0.6), "re_lstage": ("re_inn", 0.6), "re_short": ("re_inn", 0.6), "re_spell": ("re_bowl", 0.5)}
 
 
 def started(pri, blocks):

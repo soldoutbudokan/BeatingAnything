@@ -161,18 +161,42 @@
   // ---------------------------------------------------------------- the captain's choice of bowler (sim_params.captain)
   var CAPTAIN = {
     both: ['share0', 'share1', 'share2', 'cont0', 'cont1', 'cont2', 'back0', 'back1', 'back2', 'new_late', 'share_new', 'share_new_late', 'usual_new', 'usual_new_late',
-           'usual_cont', 'usual_cont_late', 'usual_back', 'usual_back_late', 'opens', 'spin_new', 'wickets_cont', 'wickets_back',
+           'usual_cont', 'usual_cont_late', 'usual_back', 'usual_back_late', 'opens', 'opens_usual', 'spin_new', 'wickets_cont', 'wickets_back',
            'struck', 'dear_cont', 'dear_back', 'hit', 'fell_cont', 'fell_new', 'off', 'off_left1', 'off_left2', 'leg_left1', 'leg_left2'],
-    odi: ['left', 'spell2', 'spell4', 'used4', 'used6', 'used8', 'used_late', 'used_share', 'rest_end', 'last_overs', 'kept25', 'kept35', 'kept40',
-          'kept45', 'first_change', 'spin_new_later', 'part_timer', 'hold_two', 'two_left', 'one_left', 'spin_stays_late', 'spin_from0', 'spin_from10', 'spin_from15',
-          'spin_from30', 'spin_from40', 'spin_from45', 'spin_from48', 'saved30', 'saved35', 'saved40', 'pace_saved30', 'pace_saved35', 'pace_saved40'],
+    odi: ['left', 'spell2', 'spell3', 'spell4', 'spell5', 'spell6', 'spell7', 'used_share', 'to_come', 'must', 'few_0', 'few_10', 'few_20', 'few_30', 'few_40', 'rest_end',
+          'last_overs', 'kept25', 'kept35', 'kept40', 'kept45', 'first_change', 'spinner_opens', 'spin_new_later', 'part_timer', 'hold_two', 'two_left', 'one_left', 'spin_stays_late',
+          'spin_from0', 'spin_from10', 'spin_from15', 'spin_from30', 'spin_from40', 'spin_from45', 'spin_from48', 'pace_saved30', 'pace_saved35', 'pace_saved40'],
     test: ['pace_spell2', 'pace_spell3', 'pace_spell4', 'pace_spell5', 'pace_spell6', 'pace_spell7', 'spin_cont0', 'spin_cont1', 'spin_cont2', 'spin_spell2',
            'spin_spell4', 'spin_spell6', 'spin_spell11', 'rest', 'spin_rest', 'other_end', 'spin_other_end', 'spin_new_late', 'ball_stays', 'ball_spin',
            'opens_spin', 'load', 'load_later', 'used', 'spin_fourth', 'spin_cont_fourth', 'spin_wear', 'ball_fresh', 'ball_tired', 'spin_from0', 'spin_from5',
-           'spin_from10', 'spin_from20', 'spin_from35', 'spin_from55']
+           'spin_from10', 'spin_from20', 'spin_from35', 'spin_from55', 'load0', 'load1', 'ball_opener', 'ball_opener_log', 'ball_waits', 'hit_back']
   };
   var STAGES = { odi: [0, 10, 15, 30, 40, 45, 48], test: [0, 5, 10, 20, 35, 55] };   // how much a spinner is wanted, by the over (Tests: the ball's age)
   var TURN = { OB: 1, SLW: 1, LB: 2, SLA: 2 };                                       // turns in to a right-hander, or away from him
+  // from this over on, the numbers of overs bowled that make a difference (captain.py STEPS, FEW, MAIN); a term's name holds both: used4_35
+  var STEPS = { odi: { 8: [3, 4, 5, 6], 15: [3, 4, 5, 6, 7], 20: [3, 4, 5, 6, 7], 25: [3, 4, 5, 6, 7, 8], 30: [3, 4, 5, 6, 7, 8], 35: [4, 5, 6, 7, 8, 9], 40: [4, 5, 6, 7, 8, 9], 45: [6, 7, 8, 9] },
+                test: { 10: [1, 3, 5, 7, 10], 20: [3, 5, 7, 10, 14, 18], 35: [5, 7, 10, 14, 18, 24], 55: [7, 10, 14, 18, 24], 80: [10, 14, 18, 24], 100: [10, 14, 18, 24] } };
+  var RESTS = [5, 7, 10, 14, 18, 23, 31, 46], DAY = { 2: 5, 20: 26, 30: 40, 40: 60 };   // captain.py: overs of rest that make a difference; first overs on a first day
+  var FEW = { 15: [1, 3, 5], 25: [1, 3, 5], 35: [1, 3, 5] }, MAIN = 7;
+  function stepNames(name, table) {
+    var out = [];
+    Object.keys(table).forEach(function (a) { table[a].forEach(function (k) { out.push(name + k + '_' + a); }); });
+    return out;
+  }
+  /** What a table of steps adds up to, by the over and the overs he has bowled (`stepAt`). */
+  function stepTable(g, name, table) {
+    var from = Object.keys(table).map(Number), last = from[from.length - 1], n = 1, v = [];
+    from.forEach(function (a) { table[a].forEach(function (k) { n = Math.max(n, k + 1); }); });
+    for (var o = 0; o <= last; o++) {
+      var a = from.filter(function (x) { return x <= o; }).pop(), s = 0;
+      for (var used = 0; used < n; used++) { if (a !== undefined && table[a].indexOf(used) >= 0) s += g[name + used + '_' + a]; v.push(s); }
+    }
+    return { last: last, n: n, v: v };
+  }
+  function stepAt(T, o, used) { return T.v[(o < T.last ? o : T.last) * T.n + (used < T.n ? used : T.n - 1)]; }
+  CAPTAIN.odi = CAPTAIN.odi.concat(stepNames('used', STEPS.odi), stepNames('late', STEPS.odi), stepNames('few', FEW));
+  CAPTAIN.test = CAPTAIN.test.concat(stepNames('pace_used', STEPS.test), stepNames('spin_used', STEPS.test), stepNames('opener_used', STEPS.test),
+    RESTS.map(function (k) { return 'pace_rest' + k; }), RESTS.map(function (k) { return 'spin_rest' + k; }), Object.keys(DAY).map(function (a) { return 'day_new' + a; }));
   /** The weights by name, nothing for one that is not given; refuses a name it does not know. */
   function captainOf(raw, isTest) {
     if (!raw) return null;
@@ -190,6 +214,17 @@
         turn.push(turn[k - 1] + (k === 2 || k === 4 || k === 6 || k === 11 ? g['spin_spell' + k] : 0));
       }
       g.pace_spell = pace; g.spin_spell = turn; g.spin_cont = [g.spin_cont0, g.spin_cont1, g.spin_cont2];
+      g.pace_used = stepTable(g, 'pace_used', STEPS.test); g.spin_used = stepTable(g, 'spin_used', STEPS.test); g.opener_used = stepTable(g, 'opener_used', STEPS.test);
+      g.pace_rest = [0]; g.spin_rest_at = [0]; g.day_new = [];
+      for (k = 1; k <= 46; k++) {
+        g.pace_rest.push(g.pace_rest[k - 1] + (RESTS.indexOf(k) >= 0 ? g['pace_rest' + k] : 0));
+        g.spin_rest_at.push(g.spin_rest_at[k - 1] + (RESTS.indexOf(k) >= 0 ? g['spin_rest' + k] : 0));
+      }
+      for (k = 0; k < 60; k++) g.day_new.push(Object.keys(DAY).reduce(function (s, a) { return s + (k >= +a && k < DAY[a] ? g['day_new' + a] : 0); }, 0));
+    } else {
+      g.used_at = stepTable(g, 'used', STEPS.odi); g.late_at = stepTable(g, 'late', STEPS.odi); g.few_at = stepTable(g, 'few', FEW);
+      g.few_by = [g.few_0, g.few_10, g.few_20, g.few_30, g.few_40]; g.spell_at = [0, 0];
+      for (var L = 2; L <= 7; L++) g.spell_at.push(g.spell_at[L - 1] + g['spell' + L]);
     }
     return g;
   }
@@ -203,9 +238,13 @@
     if (!isTest) {
       ph = o < 10 ? 0 : (o < 40 ? 1 : 2); cont = f.gap === 2; back = !isNew && !cont;
       late = (o - 10) / 40; usual = Math.log(Math.min(Math.max(f.tot, 0.1), 10));
-      s = g.left * (Math.min(f.tot, 10) - f.used) / (50 - o) * 5 + g.used_share * f.used / (o + 1);
-      if (cont) s += (f.L >= 2 ? g.spell2 : 0) + (f.L >= 4 ? g.spell4 : 0);
-      s += (f.used >= 4 ? g.used4 : 0) + (f.used >= 6 ? g.used6 : 0) + (f.used >= 8 ? g.used8 : 0) + (o >= 30 ? g.used_late * f.used / 10 : 0);
+      var due = Math.min(f.tot, 10) - f.used, few = Math.max(MAIN - f.tot, 0) / 3;
+      s = g.left * due / (50 - o) * 5 + g.used_share * f.used / (o + 1) + stepAt(g.used_at, o, f.used) + stepAt(g.late_at, o, f.used) * f.sh2;
+      s += (stepAt(g.few_at, o, f.used) + g.few_by[Math.floor(o / 10)]) * few;
+      if (cont) s += g.spell_at[Math.min(f.L, 7)];
+      if (o >= 20) s += g.to_come * Math.min(Math.max(due, -2), 6);
+      if (o >= 30 && o % 2 === 1 && 10 - f.used > (49 - o) / 2) s += g.must;
+      if (o <= 1 && spin) s += g.spinner_opens * Math.log(f.sh0 + 0.01);
       if (o >= 40 && back) s += g.rest_end * f.sh2;
       if (o >= 47) s += g.last_overs * f.sh2;
       if (!cont) s += f.sh2 * (o >= 45 ? g.kept45 : (o >= 40 ? g.kept40 : (o >= 35 ? g.kept35 : (o >= 25 && o < 30 ? g.kept25 : 0))));
@@ -213,24 +252,28 @@
       if (f.tot < 4) s += g.part_timer * (f.wt - o / 8) / 3;
       if (f.used === 8) s += o >= 35 && o < 42 ? g.hold_two : (o === 46 || o === 47 ? g.two_left : 0);
       if (f.used === 9 && o >= 48) s += g.one_left;
-      if (o >= 30 && o < 45) { var k5 = o < 35 ? '30' : (o < 40 ? '35' : '40'); s += (g['saved' + k5] * f.sh2 + (spin ? 0 : g['pace_saved' + k5])) * f.used / 5; }
+      if (o >= 30 && o < 45 && !spin) s += (o < 35 ? g.pace_saved30 : (o < 40 ? g.pace_saved35 : g.pace_saved40)) * f.used / 5;
       if (spin) s += g.spin_at[o] + (cont && o >= 45 ? g.spin_stays_late : 0);
       dear = Math.min(Math.max(dear, -20), 30) / 10;
     } else {
       var age = o % 80, ball = o >= 80 && age < 2, load = f.used / (o + 1) - f.tot, L = Math.min(f.L, 30), rest;
       ph = age < 20 ? 0 : (age < 55 ? 1 : 2); cont = f.gap === 2 && !ball; back = !isNew && !cont;
       late = Math.log((o + 1) / 20); usual = Math.log(Math.max(f.tot, 0.002));
-      s = (g.load + (o >= 20 ? g.load_later : 0)) * load + g.used * Math.min(f.used, 40) / 10;
+      s = (g.load + (o >= 20 ? g.load_later : 0) + (age < 20 ? g.load0 : (age < 55 ? g.load1 : 0))) * load + g.used * Math.min(f.used, 40) / 10;
+      s += spin ? stepAt(g.spin_used, o, f.used) : stepAt(g.pace_used, o, f.used) + stepAt(g.opener_used, o, f.used) * f.sh0;
+      if (o >= 60 && age >= 70 && !spin) s += g.ball_waits * f.sh0;
+      if (isNew && f.inn === 1 && o < 60) s += g.day_new[o];
       if (cont) s += spin ? g.spin_cont[ph] + g.spin_spell[L] + (f.inn === 4 ? g.spin_cont_fourth : 0) : g.pace_spell[L];
-      if (back) { rest = Math.log(Math.min(f.gap, 60) / 10); s += g.rest * rest + (spin ? g.spin_rest * rest : 0) + (f.gap === 3 ? g.other_end + (spin ? g.spin_other_end : 0) : 0); }
+      if (back) { rest = Math.log(Math.min(f.gap, 60) / 10); s += g.rest * rest + (spin ? g.spin_rest * rest : 0) + (f.gap === 3 ? g.other_end + (spin ? g.spin_other_end : 0) : 0)
+        + (spin ? g.spin_rest_at : g.pace_rest)[Math.min(f.gap, 46)] + g.hit_back * Math.min(f.lc, 16) / 10; }
       if (isNew && spin) s += g.spin_new + g.spin_new_late * late;
-      if (ball) s += (f.gap === 2 ? g.ball_stays + (spin ? 0 : (f.L <= 1 ? g.ball_fresh : (f.L >= 3 ? g.ball_tired : 0))) : 0) + (spin ? g.ball_spin : 0);
+      if (ball) s += (f.gap === 2 ? g.ball_stays + (spin ? 0 : (f.L <= 1 ? g.ball_fresh : (f.L >= 3 ? g.ball_tired : 0))) : 0) + (spin ? g.ball_spin : 0) + g.ball_opener * f.sh0 + g.ball_opener_log * Math.log(f.sh0 + 0.01);
       if (spin) s += (o <= 1 ? g.opens_spin : 0) + (f.inn === 4 ? g.spin_fourth : 0) + g.spin_wear * f.clock / 450 + g.spin_at[age];
       dear = Math.min(Math.max(dear, -40), 40) / 10;
     }
     if (isNew) s += g.new_late * late + (g.share_new + g.share_new_late * late) * lsh + (g.usual_new + g.usual_new_late * late) * usual;
     else s += cont ? (g.usual_cont + g.usual_cont_late * late) * usual : (g.usual_back + g.usual_back_late * late) * usual;
-    s += g.share[ph] * lsh + (o <= 1 ? g.opens * Math.log(f.sh0 + 0.01) : 0) + g.turn[f.turn][f.lefts];
+    s += g.share[ph] * lsh + (o <= 1 ? g.opens * Math.log(f.sh0 + 0.01) + g.opens_usual * usual : 0) + g.turn[f.turn][f.lefts];
     var most = isTest ? 6 : 4;
     if (cont) s += g.cont[ph] + g.wickets_cont * Math.min(f.wk, most) + g.struck * Math.min(f.lw, 2) + g.dear_cont * dear + g.hit * Math.min(f.lc, isTest ? 16 : 20) / 10 + (f.fell ? g.fell_cont : 0);
     if (back) s += g.back[ph] + g.wickets_back * Math.min(f.wk, most) + g.dear_back * dear;

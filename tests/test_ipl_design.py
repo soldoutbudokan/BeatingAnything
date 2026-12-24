@@ -169,6 +169,10 @@ class Rows(unittest.TestCase):
         np.testing.assert_array_equal(own[0].sum(1), f["franchise"])
         np.testing.assert_array_equal(other[0].sum(1), ~f["franchise"])
         self.assertEqual(sorted(own[1] + other[1]), sorted(f["match_id"].unique()))
+        own, other = self.block("re_finn"), self.block("re_inn")                         # and an innings as well
+        np.testing.assert_array_equal(own[0].sum(1), f["franchise"])
+        np.testing.assert_array_equal(other[0].sum(1), ~f["franchise"])
+        self.assertEqual(sorted(own[1] + other[1]), sorted({f"{m}|{i}" for m, i in zip(f["match_id"], f["inn"])}))
         self.assertEqual(self.block("twelve")[0].sum(), 0)
         late = design.build(f.assign(date=f["date"] + pd.Timedelta(days=1600)), self.cov, *self.idx, self.opts)[1]
         np.testing.assert_array_equal(self.block("twelve", late)[0], np.stack([np.ones(len(f)), f["phase"] == 0, f["phase"] == 2], 1))

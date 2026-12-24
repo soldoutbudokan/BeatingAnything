@@ -26,12 +26,20 @@ from models.intl.config import BOWLER_WICKETS, FORMATS, OTHER_WICKETS
 FIRST = {"odi": "2004-01-01", "test": "2008-01-01"}
 HALF_LIFE = {"odi": 2.0, "test": 4.0}          # years; chosen on the overs of 2015 to 2018
 RIDGE = 1.0
+BLOCK = 20_000                                  # choices worked on at a time
 MOST = workload.MEN                            # men in a plan
 PHASES = {"odi": (10, 40), "test": (20, 55)}   # overs at which the second and third phases start (Tests: of the ball's age)
 WHOLE = {"odi": np.array([10.0, 30.0, 10.0]), "test": np.full(3, 1 / 3)}      # what his shares of the phases make in all: overs, or a share
 FACTS = ["man", "sh", "sh0", "sh2", "tot", "used", "gap", "L", "wk", "conc", "lw", "lc", "spin", "o", "inn", "rr", "wt", "fell", "clock", "turn", "lefts"]
 TURN = {"OB": 1, "SLW": 1, "LB": 2, "SLA": 2}   # 1: turns in to a right-hander, 2: away from him; 0 for pace and unknown spin
 STAGES = {"odi": (0, 10, 15, 30, 40, 45, 48), "test": (0, 5, 10, 20, 35, 55)}   # how much a spinner is wanted, by the over (Tests: the ball's age)
+# How many overs a man has bowled counts in steps of its own at every stage of an innings, and no straight line follows them. In ODIs a man of the last
+# overs comes off after five and waits with three or four in hand. {from this over on: the numbers of overs bowled that make a difference}
+STEPS = {"odi": {8: (3, 4, 5, 6), 15: (3, 4, 5, 6, 7), 20: (3, 4, 5, 6, 7), 25: (3, 4, 5, 6, 7, 8), 30: (3, 4, 5, 6, 7, 8), 35: (4, 5, 6, 7, 8, 9), 40: (4, 5, 6, 7, 8, 9), 45: (6, 7, 8, 9)},
+         "test": {10: (1, 3, 5, 7, 10), 20: (3, 5, 7, 10, 14, 18), 35: (5, 7, 10, 14, 18, 24), 55: (7, 10, 14, 18, 24), 80: (10, 14, 18, 24), 100: (10, 14, 18, 24)}}
+RESTS = (5, 7, 10, 14, 18, 23, 31, 46)                    # Tests: overs since a man's last that make a difference: he comes back after an hour, not after ten overs
+DAY = {2: 5, 20: 26, 30: 40, 40: 60}                      # overs of a match's first day at which a man gets his first one more or less often (the last before lunch)
+FEW, MAIN = {15: (1, 3, 5), 25: (1, 3, 5), 35: (1, 3, 5)}, 7.0      # ODIs: the same for men who bowl fewer than MAIN overs as a rule, the more so the fewer
 
 
 # %% the facts at the start of an over
@@ -177,6 +185,11 @@ def terms(key, X):
 
     def put(name, when, x=1.0):
         out[name] = np.where(when, x, 0.0)
+
+    def steps(name, table, when=True, x=1.0):
+        for a, b in zip(table, [*table][1:] + [1000]):
+            for k in table[a]:
+                put(f"{name}{k}_{a}", (o >= a) & (o < b) & (used >= k) & when, x)
     if key == "odi":
         ph, cont = np.where(o < 10, 0, np.where(o < 40, 1, 2)), gap == 2
         back = ~new & ~cont
@@ -187,20 +200,25 @@ def terms(key, X):
         for p in range(3):
             put(f"cont{p}", cont & (ph == p))
             put(f"back{p}", back & (ph == p))
-        for k in (2, 4):
+        for k in range(2, 8):
             put(f"spell{k}", cont & (L >= k))
-        for k in (4, 6, 8):
-            put(f"used{k}", used >= k)
-        put("used_late", o >= 30, used / 10)
+        few = np.maximum(MAIN - tot, 0.0) / 3
+        steps("used", STEPS[key])
+        steps("late", STEPS[key], x=sh2)                             # the more so the more of the last overs are his
+        steps("few", FEW, x=few)
+        for a in range(0, 50, 10):
+            put(f"few_{a}", (o >= a) & (o < a + 10), few)
         put("used_share", True, used / (o + 1))
+        put("to_come", o >= 20, np.clip(np.minimum(tot, 10.0) - used, -2, 6))
+        put("must", (o >= 30) & (o % 2 == 1) & (10 - used > (49 - o) / 2))      # now, or he cannot bowl all he has left
         put("rest_end", back & (o >= 40), sh2)
         put("last_overs", o >= 47, sh2)
         for a, b in ((25, 30), (35, 40), (40, 45), (45, 50)):
             put(f"kept{a}", (o >= a) & (o < b) & ~cont, sh2)
-        for a, b in ((30, 35), (35, 40), (40, 45)):                 # the more a man of the last overs, or a quick, has bowled, the longer he waits
-            put(f"saved{a}", (o >= a) & (o < b), sh2 * used / 5)
+        for a, b in ((30, 35), (35, 40), (40, 45)):                 # the more a quick has bowled, the longer he waits
             put(f"pace_saved{a}", (o >= a) & (o < b) & ~spin, used / 5)
         put("opens", o <= 1, np.log(sh0 + 0.01))
+        put("spinner_opens", (o <= 1) & spin, np.log(sh0 + 0.01))
         put("first_change", new & (o < 10), o / 10)
         put("spin_new", new & spin & (o < 10))
         put("spin_new_later", new & spin & (o >= 10))
@@ -229,6 +247,9 @@ def terms(key, X):
             put(f"spin_spell{k}", cont & spin & (L >= k))
         put("rest", back, np.log(np.minimum(gap, 60) / 10))
         put("spin_rest", back & spin, np.log(np.minimum(gap, 60) / 10))
+        for k in RESTS:
+            put(f"pace_rest{k}", back & ~spin & (gap >= k))
+            put(f"spin_rest{k}", back & spin & (gap >= k))
         put("other_end", back & (gap == 3))
         put("spin_other_end", back & spin & (gap == 3))
         late, usual = np.log((o + 1) / 20), np.log(np.maximum(tot, 0.002))
@@ -238,10 +259,21 @@ def terms(key, X):
         put("ball_spin", ball & spin)
         put("ball_fresh", ball & (gap == 2) & ~spin & (L <= 1))      # a new ball goes to a man who has just come on, not to one in a long spell
         put("ball_tired", ball & (gap == 2) & ~spin & (L >= 3))
+        put("ball_opener", ball, sh0)                                 # and to the men who had the first one
+        put("ball_opener_log", ball, np.log(sh0 + 0.01))
+        put("ball_waits", (o >= 60) & (age >= 70) & ~spin, sh0)       # they rest in the last overs before it
+        steps("pace_used", STEPS[key], ~spin)
+        steps("spin_used", STEPS[key], spin)
+        steps("opener_used", STEPS[key], ~spin, sh0)
+        for a, b in DAY.items():
+            put(f"day_new{a}", new & (f["inn"] == 1) & (o >= a) & (o < b))
+        put("hit_back", back, np.minimum(lc, 16) / 10)                # runs off the last over of his last spell
         put("opens", o <= 1, np.log(sh0 + 0.01))
         put("opens_spin", (o <= 1) & spin)
         put("load", True, used / (o + 1) - tot)
         put("load_later", o >= 20, used / (o + 1) - tot)
+        put("load0", age < 20, used / (o + 1) - tot)
+        put("load1", (age >= 20) & (age < 55), used / (o + 1) - tot)
         put("used", True, np.minimum(used, 40) / 10)
         put("spin_fourth", spin & (f["inn"] == 4))
         put("spin_cont_fourth", cont & spin & (f["inn"] == 4))
@@ -255,6 +287,7 @@ def terms(key, X):
     for k in (1, 2):                                                  # left-handers at the crease
         put(f"off_left{k}", into & (lefts == k))
         put(f"leg_left{k}", away & (lefts == k))
+    put("opens_usual", o <= 1, usual)
     put("new_late", new, late)
     put("share_new", new, lsh)
     put("share_new_late", new, lsh * late)
@@ -285,16 +318,21 @@ def _chances(t, X, b):
 
 def fit_terms(t, X, w, ridge=RIDGE, rounds=30):
     """Newton's method for the weights b of the columns of X, with a weight w for every choice. Returns (b, standard errors)."""
-    g = np.repeat(np.arange(len(t["size"])), t["size"])
-    taken, wg, b = np.zeros(len(X)), w[g], np.zeros(X.shape[1])
-    taken[t["start"] + t["pick"]] = 1.0
+    n, b = X.shape[1], np.zeros(X.shape[1])
     loss = lambda b: float(w @ _chances(t, X, b)[1] + 0.5 * ridge * b @ b)
     now = loss(b)
     for _ in range(rounds):
         p, _ = _chances(t, X, b)
-        mu = np.add.reduceat(X * p[:, None], t["start"], axis=0)
-        G = X.T @ (wg * (p - taken)) + ridge * b
-        H = (X * (wg * p)[:, None]).T @ X - (mu * w[:, None]).T @ mu + ridge * np.eye(len(b))
+        G, H = ridge * b, ridge * np.eye(n)
+        for i in range(0, len(t["size"]), BLOCK):
+            j = slice(i, i + BLOCK)
+            a = t["start"][j] - t["start"][i]
+            r = slice(t["start"][i], t["start"][i] + t["size"][j].sum())
+            x, q, wg = X[r].astype(float), p[r], np.repeat(w[j], t["size"][j])
+            mu, y = np.add.reduceat(x * q[:, None], a, axis=0), q.copy()
+            y[a + t["pick"][j]] -= 1.0
+            G += x.T @ (wg * y)
+            H += x.T @ (x * (wg * q)[:, None]) - mu.T @ (mu * w[j][:, None])
         d, a = np.linalg.solve(H, G), 1.0
         while (new := loss(b - a * d)) > now and a > 1e-3:
             a /= 2
@@ -310,9 +348,31 @@ def fit(t, before, half_life=None, terms=terms, each=1.0):
     before = np.datetime64(pd.Timestamp(before))
     age = (before - t["date"]).astype("timedelta64[D]").astype(float) / 365.25
     w = np.where(age > 0, 0.5 ** (np.maximum(age, 0.0) / (half_life or HALF_LIFE[t["key"]])), 0.0) * each
-    X = terms(t["key"], t["X"])
-    b, _ = fit_terms(t, np.stack(list(X.values()), 1), w)
-    return {n: round(float(v), 4) for n, v in zip(X, b)}
+    t, w = recent(t, w)
+    names, X = columns(t, terms)
+    b, _ = fit_terms(t, X, w)
+    return {n: round(float(v), 4) for n, v in zip(names, b)}
+
+
+def recent(t, w, least=0.01):
+    """The choices that still count: (table, weights)."""
+    keep = w > least * w.max()
+    size = t["size"][keep]
+    return {**t, "X": t["X"][np.repeat(keep, t["size"])], "size": size, "start": np.r_[0, np.cumsum(size)[:-1]], **{k: t[k][keep] for k in ("pick", "date", "match") if k in t}}, w[keep]
+
+
+def columns(t, terms=terms):
+    """(names of the terms, their columns for every candidate in single precision)."""
+    out, names = None, None
+    ends = np.r_[t["start"], len(t["X"])]
+    for i in range(0, len(t["size"]), BLOCK):
+        r = slice(ends[i], ends[min(i + BLOCK, len(t["size"]))])
+        x = terms(t["key"], t["X"][r])
+        if out is None:
+            names, out = list(x), np.empty((len(t["X"]), len(x)), np.float32)
+        for k, v in enumerate(x.values()):
+            out[r, k] = v
+    return names, out
 
 
 def weights(key, before):
@@ -326,7 +386,7 @@ def weights(key, before):
 
 def score(t, weights, since, until):
     """Minus log likelihood of every choice in [since, until), and its match."""
-    X = terms(t["key"], t["X"])
-    _, ll = _chances(t, np.stack(list(X.values()), 1), np.array([weights[n] for n in X]))
+    names, X = columns(t)
+    _, ll = _chances(t, X, np.array([weights[n] for n in names]))
     k = (t["date"] >= np.datetime64(pd.Timestamp(since))) & (t["date"] < np.datetime64(pd.Timestamp(until)))
     return ll[k], t["match"][k]

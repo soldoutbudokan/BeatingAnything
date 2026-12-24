@@ -168,13 +168,29 @@
 
   // ---------------------------------------------------------------- the captain's choice of bowler (sim_params.captain, models/ipl/captain.py)
   var CAP = 4, MOST = 8, WHOLE = [6, 9, 5], TURN = { OB: 1, SLW: 1, LB: 2, SLA: 2 };      // turns in to a right-hander, or away from him
-  var KEPT = [0, 0, 0, 3, 3, 3, 6, 6, 6, 9, 9, 9, 12, 12, 14, 14, 16, 16, 18, 18];         // the stage an over belongs to, from the fourth on
-  var CAPTAIN = ["share0", "share1", "share2", "cont0", "cont1", "cont2", "back0", "back1", "back2", "left", "spell2", "used2", "used3", "used_share", "opens", "opens_spin",
-    "opens_usual", "first_change", "kept3", "saved3", "two3", "two6", "two9", "two16", "two18", "kept6", "kept9", "kept12", "kept14", "kept16", "kept18", "saved6", "saved9", "saved12", "saved14", "saved16", "saved18", "must_death",
-    "must_want", "one_late", "two_early", "pace_saved8", "pace_saved12", "spin_from0", "spin_from2", "spin_from4", "spin_from6", "spin_from8", "spin_from10", "spin_from12", "spin_from14", "spin_from16",
+  var SAVED = [0, 0, 0, 3, 3, 3, 6, 6, 6, 9, 9, 9, 12, 12, 14, 14, 16, 16, 18, 18];        // the stage an over belongs to, from the fourth on
+  var STEPS = [3, 6, 8, 10, 12, 14, 16, 17, 18, 19], FEW = [6, 10, 14, 17], MAIN = 3, RESTS = [4, 6, 9, 13];      // as in captain.py: steps in the overs bowled, by stage
+  var CAPTAIN = ["share0", "share1", "share2", "cont0", "cont1", "cont2", "back0", "back1", "back2", "left", "spell2", "spell3", "opens", "opens_spin",
+    "opens_usual", "first_change", "saved3", "two3", "two6", "two9", "two16", "two18", "saved6", "saved9", "saved12", "saved14", "saved16", "saved18", "must_death",
+    "must_want", "pace_saved8", "pace_saved12", "spin_from0", "spin_from2", "spin_from4", "spin_from6", "spin_from8", "spin_from10", "spin_from12", "spin_from14", "spin_from16",
     "spin_from18", "off", "off_left1", "off_left2", "leg_left1", "leg_left2", "new_late", "share_new", "share_new_late", "usual_new", "usual_new_late",
     "usual_cont", "usual_cont_late", "usual_back", "usual_back_late", "wickets_cont", "wickets_back", "dear_cont", "dear_back", "hit_cont", "hit_back",
     "struck", "fell_cont", "fell_new"];
+  STEPS.forEach(function (a) {
+    CAPTAIN.push("late0_" + a);
+    for (var k = 1; k < CAP && k <= (a + 1) / 2; k++) CAPTAIN.push("used" + k + "_" + a, "late" + k + "_" + a);
+  });
+  FEW.forEach(function (a) { for (var k = 0; k < CAP - 1; k++) CAPTAIN.push("few" + k + "_" + a); });
+  RESTS.forEach(function (k) { CAPTAIN.push("rest" + k); });
+  /** What the steps named so add up to, by the over and the overs he has bowled: [o * CAP + used]. */
+  function stepsOf(g, name, starts) {
+    var v = [];
+    for (var o = 0; o < 20; o++) {
+      var a = starts.filter(function (x) { return x <= o; }).pop(), s = 0;
+      for (var k = 0; k < CAP; k++) { s += a === undefined ? 0 : g[name + k + "_" + a] || 0; v.push(s); }
+    }
+    return v;
+  }
   /** The weights by name, nothing for one that is not given; refuses a name it does not know. */
   function captainOf(raw) {
     if (!raw) return null;
@@ -183,10 +199,12 @@
     Object.keys(raw).forEach(function (n) { if (CAPTAIN.indexOf(n) < 0) throw new Error("unknown term in sim_params.captain: " + n); });
     g.share = [g.share0, g.share1, g.share2]; g.cont = [g.cont0, g.cont1, g.cont2]; g.back = [g.back0, g.back1, g.back2];
     g.turn = [[0, 0, 0], [g.off, g.off + g.off_left1, g.off + g.off_left2], [0, g.leg_left1, g.leg_left2]];   // by his turn and the left-handers at the crease
-    g.kept_at = KEPT.map(function (a) { return a ? g["kept" + a] : 0; }); g.saved_at = KEPT.map(function (a) { return a ? g["saved" + a] / 2 : 0; });       // by the over
-    g.two_at = KEPT.map(function (a) { return g["two" + a] || 0; });
-    g.spin_at = KEPT.map(function (a, o) { return g["spin_from" + (o - o % 2)]; });
-    g.pace_at = KEPT.map(function (a, o) { return o < 8 || o >= 16 ? 0 : (o < 12 ? g.pace_saved8 : g.pace_saved12) / 2; });
+    g.used_at = stepsOf(g, "used", STEPS); g.late_at = stepsOf(g, "late", STEPS); g.few_at = stepsOf(g, "few", FEW);
+    g.rest_at = SAVED.map(function (a, gap) { return RESTS.reduce(function (s, k) { return s + (gap >= k ? g["rest" + k] : 0); }, 0); });      // by the overs since his last
+    g.saved_at = SAVED.map(function (a) { return a ? g["saved" + a] / 2 : 0; });                  // these four by the over
+    g.two_at = SAVED.map(function (a) { return g["two" + a] || 0; });
+    g.spin_at = SAVED.map(function (a, o) { return g["spin_from" + (o - o % 2)]; });
+    g.pace_at = SAVED.map(function (a, o) { return o < 8 || o >= 16 ? 0 : (o < 12 ? g.pace_saved8 : g.pace_saved12) / 2; });
     return g;
   }
   /** A side's bowlers as its captain sees them. men: [{id, usual}] or the entries of a plan. */
@@ -206,16 +224,14 @@
   function captainScore(g, f) {
     var o = f.o, isNew = f.used === 0, cont = f.gap === 2, back = !isNew && !cont, spin = f.spin > 0, ph = PHASE_OF[o], late = (o - 4) / 16;
     var lsh = Math.log(f.sh + 0.01), usual = Math.log(Math.min(Math.max(f.tot, 0.1), 4)), dear = Math.min(Math.max(f.conc - f.used * f.rr, -15), 25) / 10;
-    var s = g.share[ph] * lsh + g.turn[f.turn][f.lefts] + g.left * (Math.min(f.tot, 4) - f.used) / (20 - o) * 4 + g.used_share * f.used / (o + 1) +
-      (f.used >= 2 ? g.used2 : 0) + (f.used >= 3 ? g.used3 : 0);
+    var at = o * CAP + f.used, s = g.share[ph] * lsh + g.turn[f.turn][f.lefts] + g.left * (Math.min(f.tot, 4) - f.used) / (20 - o) * 4 +
+      g.used_at[at] + g.few_at[at] * Math.max(MAIN - f.tot, 0) / 2 + (isNew ? 0 : g.rest_at[Math.min(f.gap, 19)]);
     if (o <= 1) s += (g.opens + (spin ? g.opens_spin : 0)) * Math.log(f.sh0 + 0.01) + g.opens_usual * usual;
-    s += f.sh2 * (g.kept_at[o] + g.saved_at[o] * f.used + (f.used === 2 ? g.two_at[o] : 0)) + (spin ? g.spin_at[o] : g.pace_at[o] * f.used);
+    s += f.sh2 * (g.late_at[at] + g.saved_at[o] * f.used + (f.used === 2 ? g.two_at[o] : 0)) + (spin ? g.spin_at[o] : g.pace_at[o] * f.used);
     if (o >= 12 && o % 2 === 1 && CAP - f.used > (19 - o) / 2) s += g.must_death * f.sh2 + g.must_want * Math.min(Math.max(Math.min(f.tot, 4) - f.used, -1), 3);
-    if (f.used <= 1 && o >= 15) s += g.one_late;
-    if (f.used >= 2 && o >= 6 && o < 10) s += g.two_early;
     if (isNew) return s + (o < 6 ? g.first_change * o / 6 : 0) + g.new_late * late + (g.share_new + g.share_new_late * late) * lsh + (g.usual_new + g.usual_new_late * late) * usual +
       (f.fell ? g.fell_new : 0);
-    if (cont) return s + g.cont[ph] + (f.L >= 2 ? g.spell2 : 0) + (g.usual_cont + g.usual_cont_late * late) * usual + g.wickets_cont * Math.min(f.wk, 3) + g.dear_cont * dear +
+    if (cont) return s + g.cont[ph] + (f.L >= 2 ? g.spell2 : 0) + (f.L >= 3 ? g.spell3 : 0) + (g.usual_cont + g.usual_cont_late * late) * usual + g.wickets_cont * Math.min(f.wk, 3) + g.dear_cont * dear +
       g.hit_cont * Math.min(f.lc, 25) / 10 + g.struck * Math.min(f.lw, 2) + (f.fell ? g.fell_cont : 0);
     return s + g.back[ph] + (g.usual_back + g.usual_back_late * late) * usual + g.wickets_back * Math.min(f.wk, 3) + g.dear_back * dear + g.hit_back * Math.min(f.lc, 25) / 10;
   }

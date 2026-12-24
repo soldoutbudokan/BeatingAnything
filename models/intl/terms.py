@@ -107,6 +107,7 @@ def term_rows(blocks, pri, words):
 
 
 SWING_NAMES = {"re_match": ("the match", "both sides: pitch, ball, weather"), "re_fmatch": ("a match of a franchise league", "both sides"), "re_side": ("a side in the match", "both its innings"),
+               "re_finn": ("an innings of a franchise league", "all of it"),
                "re_inn": ("the innings", "all of it"), "re_late": ("a third or fourth innings", "all of it, in place of the one above"),
                "re_stage": ("a stage of the innings", "every {stage} overs"), "re_lstage": ("a stage of a third or fourth innings", "every {stage} overs"),
                "re_short": ("a short stage", "every {short} overs"), "re_bat": ("the batter's day", "his innings"),
