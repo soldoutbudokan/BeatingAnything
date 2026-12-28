@@ -232,7 +232,7 @@ def write_params(year, f=None, styles=None):
     pool = sorted(set(M.bat_pos) | set(M.bowl_pos))
     venues = sorted(set(train["venue"].astype(str)))
     write_sim_params(M, BAT, BOWL, pb, pw, ex, pool, venues, styles, load_people(), path=params_path(year),
-                     **(dict(default_env=f"IPL|{year}", captain=captain.weights(cut, captain.table(train))) if M.sized else dict(env_alias={f"IPL|{year}": last}, default_env=last)),
+                     **(dict(default_env=f"IPL|{year}", choices=(captain.weights(cut, captain.table(train)), cut, train, year)) if M.sized else dict(env_alias={f"IPL|{year}": last}, default_env=last)),
                      match_shock={"sd": round(shock["sd"], 4), "innings_sd": round(shock["innings_sd"], 4),
                                   "dir": shock["dir"]})
     info = dict(year=year, cutoff=str(cut.date()), train_rows=int(len(train)), iters=M.m["iters"], secs=M.m.get("secs"),

@@ -40,7 +40,7 @@ captured, and what was wrong with prices already in hand. Model results are in
 | The Odds API | Snapshots of every listed match at several bookmakers, every ten minutes (five since September 2022). Its [cricket page](https://the-odds-api.com/sports/cricket-odds.html) dates the history from 6 June 2020 for Tests, 6 July 2020 for ODIs and 18 September 2020 for the IPL | Paid plans only, from $30 a month for 20,000 credits; a snapshot costs 10 credits per region and market | Not used. The cheapest deep source for Tests (last section) |
 | Wayback Machine | Old pages of odds sites | Allowed, but every connection resets after about 12 seconds | Unreachable (tried on two days) |
 | AusSportsBetting | Big Bash only | Its `www` host is not allowed | No Tests, ODIs or IPL |
-| Bet Better, "Closing odds vs results across 14 sports leagues, 2021-2026" ([Mendeley Data](https://data.mendeley.com/datasets/5mygfmbjsj/1), 1 November 2026) | Margin-free closing chance of the home side, three or more bookmakers averaged, beside the result. The cricket table (42 KB) covers ODIs, T20Is and The Hundred, 2023 to 2026. No Tests, no IPL | CC BY 4.0. The host is allowed since 21 December, but the site answers a program's request for the file with a browser check, so a person has to download it | Not read yet. An importer and a declared test wait for it (last section) |
+| Bet Better, "Closing odds vs results across 14 sports leagues, 2021-2026" ([Mendeley Data](https://data.mendeley.com/datasets/5mygfmbjsj/1), 1 November 2026) | Margin-free closing chance of the home side, three or more bookmakers averaged, beside the result. The cricket table (42 KB) covers ODIs, T20Is and The Hundred, 2023 to 2026. No Tests, no IPL | CC BY 4.0. The site answers a program's request for the file with a browser check, so the owner downloaded it (28 December) | In `data/markets/betbetter/`. 250 of the 526 held-out ODIs since 2023 have a price in it; [the result](cricket-odi-closing-odds-2026-12-28.md) |
 | Other GitHub repositories | About 25 read after searching names, descriptions and READMEs. Two hold odds: a log of The Odds API for ODIs, T20Is and the Big Bash from 11 November 2026, and four one-day snapshots from April 2026 | Public files | Too short to use |
 
 GitHub search terms: cricket odds, cricket betting odds dataset, oddsportal cricket, betfair cricket, ipl odds,
@@ -224,11 +224,10 @@ not refitted between matches.
    downloads them, so neither they nor the tables are tracked.
 3. **OddsPapi ODIs.** 25 to 30 counted requests list the 2026 ODI fixtures; their history at Pinnacle, Betfair
    and the other bookmakers is then free. They would price the same 2026 matches Kalshi and Polymarket already do.
-4. **Bet Better's cricket table: a download by hand.** Open
-   [the dataset](https://data.mendeley.com/datasets/5mygfmbjsj/1) in a browser, take
-   `cricket_2023_2026_closing_prices_vs_results.csv`, and put it anywhere this repo can read. Then
-   `python -m models.intl.market.betbetter PATH` keys it to the ODI walk-forward and runs the tests declared in
-   `reports/cricket-odi-closing-odds-declaration-2026-12-21.md`.
+4. **Bet Better's cricket table: done on 28 December.** The owner downloaded it, `python -m models.intl.market.betbetter`
+   keyed all 250 rows that fall in the ODI walk-forward, and the declared test ran once: the published model is level with
+   the closing price, +0.003 [−0.028, +0.034] in log loss, and has not beaten it
+   ([report](cricket-odi-closing-odds-2026-12-28.md)). 260 of the 526 held-out ODIs since 2023 still have no price.
 5. **The Odds API: a paid month and a key.** Since June 2020 there have been 251 Tests (217 with a winner), and the
    ODI walk-forward holds 526 matches. Two snapshots of each, a day before and at the close, come to about 15,500
    credits, inside one $30 month. On 217 decided Tests the blend's interval against the close would be about 0.023

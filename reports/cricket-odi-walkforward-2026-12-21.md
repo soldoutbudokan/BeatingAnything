@@ -61,6 +61,11 @@ resampling matches; whole series resampled give the same to within 0.005.
 
 ## Against the market
 
+> Added December 28. This section rests on 82 prices and on forecasts that took the batting order from the match itself.
+> With 250 closing prices, and orders from earlier matches for all but the men new to their side, the model is level with
+> the price, +0.003 [−0.028, +0.034]; the match's own order alone is worth about 0.016 a match
+> ([report](cricket-odi-closing-odds-2026-12-28.md), to be scored again without the exception).
+
 82 of these ODIs have a price from Kalshi, Polymarket or both. The market price is the median over sources with the
 margin taken out.
 

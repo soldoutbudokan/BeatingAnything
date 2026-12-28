@@ -34,6 +34,8 @@
  * terms of the deliveries after a wicket, of who bats with whom in the lower order, of the ball of the over, of a batter's own score
  * (he plays for fifty and a hundred), of a bowler's first over, and of the end and the start of a day's play.
  * sim_params.free_hit and last_ball (optional, ODIs): terms of a free hit and of the last ball of a full first innings.
+ * sim_params.next (optional): {weights: {term: weight}, of, usual}, who comes in at the fall of a wicket, from each man's usual place and time of
+ * coming in, how he bats and the state of the innings (models/intl/nextin.py). Without it the men come in as the order lists them.
  * sim_params.captain (optional): {term: weight}, the captain's choice of bowler over by over, from every man's usual overs (the plan), what he
  * has bowled so far and how it went (models/intl/captain.py). Without it an ODI's overs are one fixed list, and a Test's come from the
  * plan and the usual length of a spell. A side's own list (bowl.schedule) is kept as it is.
@@ -127,7 +129,7 @@
     // a bowler's first over, the end and the start of a day; Tests: the third innings' lead by the time left, the first innings by what the
     // winner of the toss chose; ODIs: spin by five overs
     ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps', 'setup', 'toss', 'spin_ov'].forEach(function (k) { P[k] = f64(raw[k]); });
-    P.captain = captainOf(raw.captain, P.isTest);
+    P.captain = captainOf(raw.captain, P.isTest); P.next = nextOf(raw.next, P.isTest);
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
       P.flow = raw.flow; P.declare = declareOf(raw.flow.declare);
@@ -156,6 +158,55 @@
     if (!P.isTest) return o < 10 ? 0 : (o < 40 ? 1 : 2);
     var age = o % 80;
     return age < 20 ? 0 : (age < 55 ? 1 : 2);
+  }
+
+  // ---------------------------------------------------------------- who comes in next (sim_params.next)
+  var NEXT = ['nth1', 'nth2', 'nth3', 'nth4', 'nth5', 'nth_more', 'gap1', 'gap2', 'gap3', 'gap_o', 'gap_wk', 'hit', 'hit_o', 'hit_wk', 'hold', 'hold_o', 'hold_wk', 'hold2',
+              'opp', 'opp_early', 'soon', 'late', 'late2', 'came', 'came_o', 'came_wk', 'up_first', 'up_five', 'up_due', 'up_loose'], EVE = ['eve1', 'eve2', 'eve3', 'eve_wk'];
+  var EVENINGS = [[76, 88], [165, 177], [240, 268]], TAIL = 7.5;       // nextin.py: overs of a Test near the end of a day; usual places of the bowlers
+  function nextOf(raw, isTest) {
+    if (!raw) return null;
+    var names = isTest ? NEXT.concat(EVE) : NEXT, w = {};
+    Object.keys(raw.weights).forEach(function (n) { if (names.indexOf(n) < 0) throw new Error('unknown term in sim_params.next: ' + n); });
+    names.forEach(function (n) { w[n] = raw.weights[n] || 0; });
+    return { w: w, of: raw.of, usual: raw.usual };
+  }
+  /** What the choice goes by for the men of an order (models/intl/nextin.py `down`). How a man bats is his own. A usual place, the time that goes with it
+      and how loose it is belong to the place in the order, so a man who is moved takes those of his new place. bt: the men's ratings, whose `next` is
+      [hitting, holding, usual place, usual time, how far his places lie apart]; one without it has what an average side's man there has */
+  function comers(P, bt) {
+    var own = bt.map(function (b, i) { var u = P.next.usual[i]; return b.next || [u[3], u[4], u[0], u[1], u[2]]; }), spot = own.slice().sort(function (a, b) { return a[2] - b[2]; });
+    var col = function (x, k) { return x.map(function (q) { return q[k]; }); };
+    return { place: col(spot, 2), came: col(spot, 3), loose: col(spot, 4), hit: col(own, 0), hold: col(own, 1), left: bt.map(function (b) { return b.hand === 'L'; }), s: new Float64Array(bt.length) };
+  }
+  /** The score of man k. nth: men yet to bat who are due before him; due: the first of them; o: share of the innings gone; wk: wickets down;
+      opp: his hand is not that of the man still in; eve: the evening it is, from 1, or 0. Mirrors `terms` in models/intl/nextin.py. */
+  function nextScore(w, D, k, nth, due, o, wk, opp, eve) {
+    var gap = D.place[k] - D.place[due], near = Math.min(gap, 3), came = D.came[k], h = D.hit[k], d = D.hold[k], late = Math.max(o - came, 0);
+    var s = (nth === 0 ? 0 : (nth === 1 ? w.nth1 : (nth === 2 ? w.nth2 : (nth === 3 ? w.nth3 : (nth === 4 ? w.nth4 : w.nth5))))) + w.nth_more * Math.max(nth - 5, 0)
+      + w.gap1 * Math.min(gap, 1) + w.gap2 * Math.min(Math.max(gap - 1, 0), 2) + w.gap3 * Math.min(Math.max(gap - 3, 0), 5) + near * (w.gap_o * o + w.gap_wk * wk)
+      + h * (w.hit + w.hit_o * o + w.hit_wk * wk) + d * (w.hold + w.hold_o * o + w.hold_wk * wk + w.hold2 * d) + (opp ? w.opp + (o < 0.6 ? w.opp_early : 0) : 0)
+      + w.soon * Math.max(came - o, 0) + late * (w.late + w.late2 * late) + came * (w.came + w.came_o * o + w.came_wk * wk);
+    if (nth) s += (wk === 1 ? w.up_first : 0) + (wk >= 5 ? w.up_five : 0) + w.up_due * D.loose[due] + w.up_loose * D.loose[k];      // ahead of the man who is due
+    if (eve && D.place[k] >= TAIL) s += w['eve' + eve] + w.eve_wk * wk;
+    return s;
+  }
+  /** Who comes in when wicket wk falls with `legal` balls of the innings and `clock` overs of the match gone; `mate` is still in, `batted` marks who has been. */
+  function nextMan(P, rng, D, batted, legal, wk, mate, clock) {
+    var n = D.s.length, nth = 0, due = 0, top = -Infinity, all = 0, only = -1, o = Math.min(legal / P.next.of, 1), eve = 0, k, u;
+    if (P.isTest) for (k = 0; k < 3; k++) if (clock >= EVENINGS[k][0] && clock < EVENINGS[k][1]) eve = k + 1;
+    for (k = 0; k < n; k++) {
+      if (batted[k]) continue;
+      if (!nth) due = k;
+      D.s[k] = nextScore(P.next.w, D, k, nth, due, o, wk, D.left[k] !== D.left[mate], eve);
+      if (D.s[k] > top) top = D.s[k];
+      nth++; only = k;
+    }
+    if (nth < 2) return only;
+    for (k = 0; k < n; k++) if (!batted[k]) all += D.s[k] = Math.exp(D.s[k] - top);
+    u = rng() * all;
+    for (k = 0; k < n; k++) if (!batted[k]) { u -= D.s[k]; if (u < 0) return k; }
+    return only;
   }
 
   // ---------------------------------------------------------------- the captain's choice of bowler (sim_params.captain)
@@ -451,7 +502,8 @@
     var side = { order: order, ids: ids, nb: nb, nw: nw, S: S, ea: bt.map(function (x) { return x.ea; }),
                  tl: bt.map(function (x) { return x.tl ? 1 : 0; }),
                  // his place among recognised, eight, nine, ten, eleven (an export without roles: a tail-ender is a ten)
-                 grp: bt.map(function (x) { return x.ro === undefined ? (x.tl ? 3 : 0) : Math.max(x.ro - 2, 0); }), spin: bw.map(function (x) { return x.spin ? 1 : 0; }) };
+                 grp: bt.map(function (x) { return x.ro === undefined ? (x.tl ? 3 : 0) : Math.max(x.ro - 2, 0); }), spin: bw.map(function (x) { return x.spin ? 1 : 0; }),
+                 come: P.next && !bat.kept ? comers(P, bt) : null };
     if (P.isTest) {
       // spell model: chance of being handed the ball = share of the phase's overs / expected spell length
       side.w = [0, 1, 2].map(function (ph) {
@@ -705,12 +757,13 @@
           if (I.fowB) { I.fowB[wk] = legal; I.fowR[wk] = score; }   // diagnostics only
           wk++;
           if (nxt < nb) {
+            var who = S.come ? nextMan(P, rng, S.come, I.batted, legal, wk, stk === victim ? nst : stk, isTest ? M.balls / 6 : 0) : nxt;
             if (P.strike) {
               var stay = stk === victim ? nst : stk, faces = gone === 1 ? P.strike.wicket : P.strike.runout[Math.min(ran, 2)][victim === faced ? 0 : 1];
-              if (faces >= 1 || rng() < faces) { stk = nxt; nst = stay; } else { stk = stay; nst = nxt; }
-            } else if (stk === victim) stk = nxt; else nst = nxt;
-            I.batted[nxt] = 1;
-            if (dB) swing(rng, P.sw.bat, dB, nxt * NC, dD);
+              if (faces >= 1 || rng() < faces) { stk = who; nst = stay; } else { stk = stay; nst = who; }
+            } else if (stk === victim) stk = who; else nst = who;
+            I.batted[who] = 1;
+            if (dB) swing(rng, P.sw.bat, dB, who * NC, dD);
           }
           nxt++;
           if (wk >= nb - 1) done = 'allout';
@@ -999,6 +1052,6 @@
   }
 
   return { prepare: prepare, simMatchRaw: simMatchRaw, mergeRaw: mergeRaw, summarizeRaw: summarizeRaw, hstats: hstats,
-           bowlingSchedule: bowlingSchedule, captainOf: captainOf, captainScore: captainScore, declFacts: declFacts, DECLARE: DECLARE, makeRng: makeRng, LEAD_OFF: LEAD_OFF, context: context, playInnings: playInnings,
+           bowlingSchedule: bowlingSchedule, captainOf: captainOf, captainScore: captainScore, nextOf: nextOf, nextScore: nextScore, comers: comers, nextMan: nextMan, declFacts: declFacts, DECLARE: DECLARE, makeRng: makeRng, LEAD_OFF: LEAD_OFF, context: context, playInnings: playInnings,
            newInnings: newInnings, newOvers: newOvers, newDays: newDays, swing: swing };
 });

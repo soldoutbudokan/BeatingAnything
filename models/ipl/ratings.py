@@ -9,6 +9,7 @@ import pandas as pd
 from models.intl.config import ROLES_BAT as SEVEN
 from models.intl.fit import SINCE_EDGES, SINCE_END, SPELL_GAP, forecast_part, men_change
 from models.ipl.config import CLASSES, COMP_NAMES, EXPORT, K, NEXT, PEOPLE, PROC, PROJ_DATE, REF, TIERS, twelve
+from models.ipl import nextin
 from models.ipl.captain import weights
 from models.ipl.crease import pair_group, pair_rows
 from models.ipl.fit import TYPES6, build_design, predict_eta, probs_from_eta
@@ -608,7 +609,7 @@ def main():
                      match_shock={"sd": round(shock["sd"], 4), "innings_sd": round(shock["innings_sd"], 4),
                                   "dir": shock["dir"]},
                      conditions=build_conditions(M, venues, shock), pair_terms=pair_terms, default_env=NEXT if M.sized else M.seen(NEXT),
-                     captain=weights(f["date"].max() + pd.Timedelta(days=1)) if M.sized else None)
+                     choices=(weights(day := f["date"].max() + pd.Timedelta(days=1)), day, f) if M.sized else None)
     print(f"ratings: pool={len(pool)} batters={len(bat_df)} bowlers={len(bowl_df)} venues={len(venues)}")
 
 
@@ -909,8 +910,9 @@ def build_conditions(M, venues, shock):
 
 
 def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names, path=None, env_alias=None,
-                     default_env="IPL|2026", match_shock=None, conditions=None, pair_terms=None, captain=None):
-    """captain: what captains go by when they pick a bowler (models/ipl/captain.py `weights`), for simulators without a fixed list of overs."""
+                     default_env="IPL|2026", match_shock=None, conditions=None, pair_terms=None, choices=None):
+    """choices: for simulators in which the state of the innings says who bowls and who comes in: what captains go by when they pick a bowler
+    (models/ipl/captain.py `weights`), then what models/ipl/nextin.py `put` asks for."""
     base = M.base_table()
     cs_lab = M.blocks["cs"][1]
     env, env_phase = {}, {}
@@ -1006,8 +1008,9 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
             params["ha"] = {"bat_home": r3(M.blk("ha")[0]), "bowl_home": r3(M.blk("ha")[1])}
         if M.m.get("swings"):
             params.update(swings=swings_of(M), short_overs=int(M.m["lam"].get("short_overs", 5)), spell_gap=SPELL_GAP)
-    if captain:
-        params["captain"] = captain
+    if choices:
+        params["captain"] = choices[0]
+        nextin.put(params, *choices[1:])
     (path or (EXPORT / "sim_params.json")).write_text(json.dumps(params, separators=(",", ":")))
     return params
 

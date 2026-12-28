@@ -10,6 +10,7 @@ import numpy as np
 from models.ipl.captain import Attack
 from models.ipl.config import CLASSES, EXPORT
 from models.ipl.crease import pair_group, pair_rows
+from models.ipl.nextin import Order
 
 C = {c: i for i, c in enumerate(CLASSES)}
 NC = len(CLASSES)
@@ -153,10 +154,11 @@ def draw_swing(P, rng, n, *what):
 
 
 def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=10, max_overs=20,
-                track=True, env_ph=None, shock=None, cond=None, home=None, days=None, log=None):
-    """order: list of 11 batter ids; sched: list of bowler ids (len max_overs), or the captain's Attack, who picks one before every over. home: "bat" or "bowl" for the side at home. days: (n, 11)
-    log-odds that every ball of a simulation gets (the swings of the match and of the side). log: a list to add the state and the chances of
-    every ball to (parity.fit_gap)."""
+                track=True, env_ph=None, shock=None, cond=None, home=None, days=None, log=None, coming=None):
+    """order: list of 11 batter ids; sched: list of bowler ids (len max_overs), or the captain's Attack, who picks one before every over.
+    coming: the side's Order, which picks the man who comes in at a wicket; without it the order is kept to. home: "bat" or "bowl" for the side at
+    home. days: (n, 11) log-odds that every ball of a simulation gets (the swings of the match and of the side). log: a list to add the state and the
+    chances of every ball to (parity.fit_gap)."""
     nbat = len(order)
     more, sw, raw = P.more, P.swings, P.raw
     bt = [P.batter(b) for b in order]
@@ -402,9 +404,12 @@ def sim_innings(P, rng, n, order, sched, venue, env, inn, target=None, max_wkts=
                 fow1[wi[fw]] = score[wi[fw]]
                 wk[wi] += 1
                 ph_wkts[wi, ph] += 1
-                newb = nxt[wi]
+                newb = nxt[wi].copy()
                 can = newb < nbat
                 at_stk = stk[wi] == victim
+                if coming is not None and can.any():
+                    c = wi[can]
+                    newb[can] = coming.pick(rng.random(len(c)), batted[c], legal[c], wk[c], np.where(at_stk, nst[wi], stk[wi])[can])
                 nb_ = np.minimum(newb, nbat - 1)
                 if strike:                     # the men may have crossed before he was out
                     stay = np.where(at_stk, nst[wi], stk[wi])
@@ -481,6 +486,11 @@ def team_inputs(P, team):
     return team["order"][:11], team.get("schedule") or bowling_schedule(team["plan"])
 
 
+def sent_in(P, team):
+    """The side's Order, where the parameters say who comes in next (models/ipl/nextin.py) and its order is not one to be kept to."""
+    return Order(P, team["order"][:11], team.get("coming")) if P.raw.get("next") and not team.get("kept") else None
+
+
 def ground(P, venue_id, season):
     """The terms of a ground; what a season does to spin goes with the ground's own."""
     V = P.raw["venues"].get(venue_id) or P.raw["venue_neutral"]
@@ -490,7 +500,9 @@ def ground(P, venue_id, season):
 
 
 def sim_match(P, A, B, venue_id, n=10000, seed=0, bat_first=None, env_key=None, conditions=None, home=None):
-    """A, B: dict(name, order=[11 ids], plan=[{id,pp,mid,death}] or schedule=[20 ids]).
+    """A, B: dict(name, order=[11 ids], plan=[{id,pp,mid,death}] or schedule=[20 ids], with a captain attack=[{id, usual}], and the usual place and
+    time of coming in down the order and how loose the place is, coming=[[place, share of the innings, spread]], if not the men's own;
+    kept=True: the men come in as listed, as in a match that has been played).
     bat_first: 'A', 'B' or None (half the sims each way). home: 'A' or 'B' for the side at home."""
     rng = np.random.default_rng(seed)
     ek = env_key or P.raw["default_env"]
@@ -508,6 +520,7 @@ def sim_match(P, A, B, venue_id, n=10000, seed=0, bat_first=None, env_key=None, 
     sh1, sh2 = innings_shocks(P, rng, n, shock)
     cond = condition_terms(P, conditions)
     x1, x2 = ({"home": home and ("bat" if home == t[0] else "bowl")} for t in (first, second))
+    x1["coming"], x2["coming"] = (sent_in(P, A if t[0] == "A" else B) for t in (first, second))
     if P.swings:                               # what the match has in common, and what either side has when it bats
         day = draw_swing(P, rng, n, "match")
         x1["days"], x2["days"] = day + draw_swing(P, rng, n, "side"), day + draw_swing(P, rng, n, "side")
@@ -518,7 +531,7 @@ def sim_match(P, A, B, venue_id, n=10000, seed=0, bat_first=None, env_key=None, 
     first_wins = (s1 > s2).astype(float)
     tie = s1 == s2
     if tie.any():
-        x1, x2 = ({k: v[tie] if k == "days" else v for k, v in x.items()} for x in (x1, x2))
+        x1, x2 = ({k: v[tie] if k == "days" else v for k, v in x.items() if k != "coming"} for x in (x1, x2))      # three men bat, as they are listed
         first_wins[tie] = super_over(P, rng, tie.sum(), first, second, V, env, eph,
                                      None if shock is None else shock[tie], cond, x1, x2)
     out = {first[0]: i1, second[0]: i2, "first": np.full(n, first[0]), "winA": first_wins if first[0] == "A" else 1 - first_wins,

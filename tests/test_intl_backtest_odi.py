@@ -510,7 +510,8 @@ class NothingAfterTheCut(unittest.TestCase):
         own, real = self.simulate(self.usual("In7"))                          # and the batting order from its earlier matches, if it has any
         self.assertEqual(jobs["1"]["A"]["order"], [f"In{k}" for k in range(11)])
         self.assertNotEqual(own["1"]["A"]["order"], jobs["1"]["A"]["order"])
-        self.assertEqual(jobs["1"]["B"]["order"], own["1"]["B"]["order"])
+        self.assertEqual(own["1"]["B"]["order"], [f"Ke{k}" for k in (10, 9, 8, 7, 6, 5, 4, 3, 0, 1, 2)])
+        self.assertEqual(jobs["1"]["B"]["order"], sorted(own["1"]["B"]["order"]))      # nothing is known of Kenya's men: not the order of the match, which is that of the list
         self.assertEqual((rows["plans"].tolist(), real["plans"].tolist(), rows["rule"].tolist()), (["before"], ["real"], [odi.RULE]))
         with self.assertRaises(ValueError):
             self.simulate(self.usual("In7"), "projected")

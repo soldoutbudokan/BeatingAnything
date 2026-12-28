@@ -795,6 +795,7 @@ async function simulator(panel, sheet) {
     const setSideClean = o => { const x = {}; for (const kk in o) if (o[kk] !== undefined) x[kk] = o[kk]; setSide(x); };
     box.append(h('div', { class: 'ip-rhead' }, h('div', { class: 'sh-h', text: `${t.short} XI` }), sideDefault(sd) ? h('span', { class: 'sh-note', text: 'default' }) : S.ui.button({ label: 'Reset ' + t.short, onClick: () => { sheet.set({ [k + 'o']: null, [k + 'i']: null, [planKey(k)]: null }); markStale(); drawControls(); } })));
     const lab = id => { const p = I.player(id); return p && p.bat ? `SR ${F.num(p.bat.all.sr, 0)} · avg ${F.num(p.bat.all.avg, 0)}` : 'no batting rating'; };
+    if (SP.next) box.append(h('div', { class: 'sh-note', text: 'The openers walk out as listed. After that the list says who is due, and the simulated side goes by the moment as sides do: a hitter earlier in the last overs, a steadier man after early wickets.' }));
     const dl = S.ui.dragList({ label: 'Batting order (drag, or focus and Alt+↑/↓)', items: sd.order.map(id => ({ id, label: I.pname(id) + (rated(id) ? '' : ' *'), sub: lab(id) })), onChange: ids => setSideClean({ order: ids }) });
     box.append(dl);
     // impact player + swap

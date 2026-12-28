@@ -3,6 +3,10 @@
 December 28, 2026. Declared in [cricket-odi-closing-odds-declaration-2026-12-21.md](cricket-odi-closing-odds-declaration-2026-12-21.md); amended on
 December 28, before this run. Prices: [Bet Better's closing odds](../data/markets/betbetter/SOURCE.md) (CC BY 4.0), downloaded by the owner.
 
+> **Correction, December 28.** The forecasts called "earlier matches only" (C1a) were not quite that. A man who had yet to bat for his side still took the
+> place the match gave him: at least one man in a third of the sides since 2015. From today his place comes from his record in all cricket. C1a will be scored
+> again under that rule, and the numbers below replaced.
+
 ## Result
 
 * **The published ODI model is about as good as the closing price, and has not beaten it.** With batting orders, bowling plans and new men's roles all

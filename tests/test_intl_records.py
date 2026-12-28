@@ -55,6 +55,14 @@ class OneMatch(unittest.TestCase):
         self.assertEqual(bowl.loc["v", ["n", "r", "o"]].tolist(), [5, 6, 1])    # the wide counts against him; the run out is not his
         self.assertNotIn("a", bowl.index)                                       # the super over is left out
 
+    def test_where_he_went_in(self):
+        """In his side's first innings, whether he faced a ball or not; nothing for one who did not go in."""
+        inns = lambda team, *balls: {"team": team, "overs": [{"over": 0, "deliveries": [ball(a, w, 0, b) for a, b, w in balls]}]}
+        d = {"innings": [inns("X", ("a", "b", "v"), ("a", "c", "v")), inns("Y", ("v", "w", "a")), inns("X", ("c", "d", "w"), ("d", "c", "w"))]}
+        r = records.match_records(d, "FC").set_index(["side", "p"])["place"]
+        self.assertEqual(r.dropna().to_dict(), {("bat", "a"): 1, ("bat", "c"): 3, ("bat", "v"): 1, ("bowl", "a"): 1, ("bowl", "v"): 1, ("bowl", "w"): 2})
+        self.assertTrue(np.isnan(r["bat", "d"]))                                      # only in the second innings
+
     def test_an_average_man_makes_what_the_match_gave(self):
         t = self.r.groupby(level="side")[["r", "xr", "o", "xo"]].sum()
         np.testing.assert_allclose(t["xr"], t["r"])

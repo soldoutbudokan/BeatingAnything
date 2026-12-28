@@ -151,8 +151,8 @@ def build(key):
     styles = pd.read_parquet(fmt.proc / "styles.parquet")
     ref = m["date"].max()
     since = ref - pd.DateOffset(months=SQUAD_MONTHS)
-    got, records, slots, asof = workload.bowled(f, key), workload.on_record(), orders.Slots(f), ref + pd.Timedelta(days=1)
-    teams = {}
+    got, records, asof = workload.bowled(f, key), workload.on_record(), ref + pd.Timedelta(days=1)
+    slots, teams = orders.Slots(f, records=records), {}
     names = sorted(set(m.loc[m["date"] >= since, "team1"]) | set(m.loc[m["date"] >= since, "team2"]))
     for team in names:
         tm = m[(m["team1"] == team) | (m["team2"] == team)].reset_index(drop=True)
@@ -178,14 +178,11 @@ def build(key):
         def expects(pid, place):
             """What he is expected to bowl when he bats at `place`."""
             return workload.usual(*use.get(pid, (0.0, np.zeros(3))), workload.expected(records.work(pid, asof, key), place, spin_of(pid), key))
-        usage = {pid: expects(pid, 11 if v is None else round(v)) for pid, v in pos.items()}
+        usage = {pid: expects(pid, round(slots.new(pid, asof) if v is None else v)) for pid, v in pos.items()}
 
         def lineup(row, xi=None):
             xi = list(xi or row.xi)[:11]
-            # each man's usual place for the side (cricsheet's team sheet is not always in batting order); one yet to bat for it starts
-            # at the end of the list, bowlers last
-            known = sorted((p for p in xi if pos[p] is not None), key=lambda p: pos[p])
-            order = slots.order(team, asof, known + sorted((p for p in xi if pos[p] is None), key=lambda p: sum(usage[p])))
+            order = slots.order(team, asof, xi)
             plan = plan_of(fmt, {p: expects(p, k + 1) for k, p in enumerate(order)})
             return {"xi": xi, "order": order, "plan": plan, "from_match": row.match_id, "date": str(row.date.date()),
                     "venue": row.venue, "country": row.country}

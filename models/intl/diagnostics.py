@@ -115,7 +115,7 @@ def replay(fmt, f):
                 spec = None
                 break
             plan = odi_plan(fmt, q) if key == "odi" else share_plan(q)
-            spec[t] = {"name": t, "order": order[:11], "plan": plan}
+            spec[t] = {"name": t, "order": order[:11], "plan": plan, "kept": True}
         if not spec:
             continue
         venue = r.venue if r.venue in sp["venues"] else None

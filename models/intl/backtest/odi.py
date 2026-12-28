@@ -84,7 +84,7 @@ def formats(variant, fold, base=None, fmt_over=None):
     d = folds.fold_dir(variant, fold, base)
     odi = dataclasses.replace(config.ODI, proc_dir=str(d), export_dir=str(d),
                               pool_since=str((c - pd.DateOffset(months=POOL_MONTHS)).date()),
-                              ref_since=str((c - pd.DateOffset(months=REF_MONTHS)).date()), **{"debut_prior": "", "sub_unrated": False, "captain": False, **spec_of(variant)["fmt"], **(fmt_over or {})})
+                              ref_since=str((c - pd.DateOffset(months=REF_MONTHS)).date()), **{"debut_prior": "", "sub_unrated": False, "captain": False, "next_man": False, **spec_of(variant)["fmt"], **(fmt_over or {})})
     test = dataclasses.replace(config.TEST, proc_dir=str(folds.data_dir(fold, "test", base)), export_dir=str(d / "test"))
     return {"odi": odi, "test": test}
 
@@ -253,7 +253,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, before=None, own=No
         spec, unk, planned = {}, 0, 0
         for t in (a, b):
             xi, here = eleven(r, t), seen.get((str(r.match_id), t), [])
-            order = slots.order(t, r.date, xi, here) if slots else [p for p in here if p in xi] + [p for p in xi if p not in here]
+            order = slots.order(t, r.date, xi) if slots else [p for p in here if p in xi] + [p for p in xi if p not in here]
             plan = usual_overs_plan(before.shares(r.match_id, t, order), "captain" not in sp) if before is not None else []
             planned += bool(plan)
             plan = plan or bowling_plan({p: list(v) for p, v in got.get((str(r.match_id), t), {}).items()}, order, usual)
@@ -262,7 +262,7 @@ def build_jobs(sp, m, f, styles, fold, n=N_SIMS, usual=None, before=None, own=No
                 break
             roles = simulate.new_men(sp, order, {x["id"] for x in plan}, spin, known)
             unk += len(roles)
-            spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles}
+            spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles, **({} if slots else {"kept": True})}
         if not spec:
             continue
         home = "A" if a == r.country else None

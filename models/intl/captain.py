@@ -342,7 +342,7 @@ def fit_terms(t, X, w, ridge=RIDGE, rounds=30):
     return b, np.sqrt(np.diag(np.linalg.inv(H)))
 
 
-def fit(t, before, half_life=None, terms=terms, each=1.0):
+def fit(t, before, half_life=None, terms=terms, each=1.0, ridge=RIDGE):
     """{term: weight} from the matches of a table before a date, a match counting half as much for every half-life it lies back. each: a further
     weight for every choice."""
     before = np.datetime64(pd.Timestamp(before))
@@ -350,7 +350,7 @@ def fit(t, before, half_life=None, terms=terms, each=1.0):
     w = np.where(age > 0, 0.5 ** (np.maximum(age, 0.0) / (half_life or HALF_LIFE[t["key"]])), 0.0) * each
     t, w = recent(t, w)
     names, X = columns(t, terms)
-    b, _ = fit_terms(t, X, w)
+    b, _ = fit_terms(t, X, w, ridge)
     return {n: round(float(v), 4) for n, v in zip(names, b)}
 
 
@@ -384,9 +384,9 @@ def weights(key, before):
     return fit(table(key, factors), before)
 
 
-def score(t, weights, since, until):
+def score(t, weights, since, until, terms=terms):
     """Minus log likelihood of every choice in [since, until), and its match."""
-    names, X = columns(t)
+    names, X = columns(t, terms)
     _, ll = _chances(t, X, np.array([weights[n] for n in names]))
     k = (t["date"] >= np.datetime64(pd.Timestamp(since))) & (t["date"] < np.datetime64(pd.Timestamp(until)))
     return ll[k], t["match"][k]

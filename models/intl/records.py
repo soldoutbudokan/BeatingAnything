@@ -52,12 +52,13 @@ def phase(family, over):
 
 def match_records(d, family):
     """Balls, runs and dismissals of every man who batted (side "bat") or bowled ("bowl") in a match, with xr and xo: what those
-    balls would have brought at the match's own rates, phase by phase."""
-    bat, bowl = [], []
+    balls would have brought at the match's own rates, phase by phase; and `place`, where he went in in his side's first innings (nothing if he did not)."""
+    bat, bowl, went = [], [], {}
     for inn, innings in enumerate(d["innings"]):
         if innings.get("super_over"):
             continue
         order = {}
+        went.setdefault(innings.get("team"), order)
         for ov in innings.get("overs", []):
             ph = phase(family, ov["over"])
             for x in ov["deliveries"]:
@@ -80,7 +81,8 @@ def match_records(d, family):
         rate = t[["r", "o"]].div(t["n"].clip(lower=1), axis=0)
         q["xr"], q["xo"] = q["n"] * q["ph"].map(rate["r"]), q["n"] * q["ph"].map(rate["o"])
         g = q.groupby("p")
-        out.append(g[SUMS].sum().assign(pos=g["pos"].mean(), side=side).reset_index())
+        r = g[SUMS].sum().assign(pos=g["pos"].mean(), side=side).reset_index()
+        out.append(r.assign(place=r["p"].map({p: k for o in went.values() for p, k in o.items()})))
     return pd.concat(out, ignore_index=True) if out else None
 
 
@@ -110,7 +112,7 @@ def build(path=None, procs=4):
         r = pd.concat([x for x in pool.imap_unordered(_one, names, chunksize=50) if x is not None], ignore_index=True)
     r["date"], r["last"] = pd.to_datetime(r["date"]), pd.to_datetime(r["last"])
     r = at_slot(r.dropna(subset=["p"])).sort_values(["last", "match_id", "side", "p"], ignore_index=True)
-    r[SUMS] = r[SUMS].astype("float32")
+    r[[*SUMS, "place"]] = r[[*SUMS, "place"]].astype("float32")
     r.astype({"family": "category", "side": "category"}).drop(columns="pos").to_parquet(path, index=False)
     print(f"records: {len(r):,} rows of {r['p'].nunique():,} men in {r['match_id'].nunique():,} matches to {r['last'].max().date()}")
 

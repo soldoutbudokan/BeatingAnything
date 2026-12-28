@@ -17,12 +17,15 @@ nothing in a forecast postdates the match. Market prices join on (match_id, stat
 python -m models.ipl.process 2026 [sim_params.json]
 """
 # %% imports
+import functools
 import json
 import sys
 
 import numpy as np
 import pandas as pd
 
+from models.intl.nextin import OF, arrivals
+from models.intl.orders import looseness
 from models.ipl import captain, newmen
 from models.ipl.config import PROC, STATIC, twelve
 from models.ipl.prep import home_sides
@@ -38,7 +41,8 @@ WORK_DAYS = 730                       # the other T20s behind the usual overs of
 # the newer design's sides (chosen on 2015-18: 9.28 of the eleven named right before the team news against 8.73 by the older rule, and the
 # first seven 0.72 of a place off, both elevens known, against 0.88)
 LAST_FIRST = 0.5                      # half-life in matches of an appearance: the last side first, then the one before it
-PLACE_HALF_LIFE, PLACE_PREV, PLACE_OTHER, PLACE_USUAL = 2.0, 0.2, 0.3, 0.15   # places: last season's count a fifth, a third of that for another side
+# places: last season's count a fifth, a third of that for another side; his mean in all T20s of four years as much as 0.6 of a match
+PLACE_HALF_LIFE, PLACE_PREV, PLACE_OTHER, PLACE_USUAL, PLACE_DAYS = 2.0, 0.2, 0.3, 0.6, 1460
 NEWCOMER_SPLIT = (0.30, 0.45, 0.25)   # powerplay, middle, death shares of a man with no T20 record
 NEWS_BY = pd.Timedelta(hours=7)       # UTC, on the day: three hours before the earlier match of a double-header
 
@@ -70,10 +74,9 @@ class History:
         for mid, team, pid in zip(s["match_id"], s["team"], s["player_in"]):
             self.subs.setdefault((str(mid), canon_team(team)), set()).add(pid)
         f = pd.read_parquet(PROC / "frame.parquet",
-                            columns=["match_id", "comp", "date", "innings", "phase", "batter", "bowler", "bat_pos",
-                                     "bat_team", "legal", "runs_total"])
+                            columns=["match_id", "comp", "date", "innings", "inn", "phase", "batter", "non_striker", "bowler", "bat_pos",
+                                     "bat_team", "legal", "legal_before", "wkts_before", "runs_total"])
         self.work = workload(pd.read_parquet(PROC / "matches.parquet", columns=["match_id", "date", "comp", "players"]), f)
-        self.places = places(f)
         f = f[f["comp"] == "IPL"]
         self.pos = f.drop_duplicates(["match_id", "batter"])[["match_id", "date", "batter", "bat_pos"]]
         i1 = f[f["innings"] == 1]
@@ -85,6 +88,12 @@ class History:
         self.nat, _ = nationality(pd.read_parquet(PROC / "matches.parquet"))
         self.avail = (pd.read_csv(AVAIL, dtype=str, parse_dates=["match_date", "known_at"]) if AVAIL.exists()
                       else pd.DataFrame(columns=["match_date", "team", "player_id", "status", "known_at", "source"]))
+
+    @functools.cached_property
+    def places(self):
+        """Where and when each man came in (`places`), shortened matches left out, as in the choice of the next man (models/ipl/nextin.py)."""
+        f = pd.read_parquet(PROC / "frame.parquet", columns=["match_id", "comp", "date", "innings", "inn", "batter", "non_striker", "bat_team", "legal_before", "wkts_before", "reduced"])
+        return places(f[~f["reduced"]])
 
     def overseas(self, pid):
         return pid in self.nat.index and self.nat[pid] != "India"
@@ -108,29 +117,36 @@ def workload(m, f):
 
 
 def places(f):
-    """{player: (dates, whether the match was in the IPL, places he batted at, sides)} over every T20 he batted in, by date."""
-    p = f.drop_duplicates(["match_id", "batter"]).sort_values(["date", "match_id"], kind="stable")
-    p = p.assign(ipl=p["comp"].astype(str) == "IPL", side=p["bat_team"].astype(str).map(canon_team))
-    return {i: (g["date"].to_numpy("datetime64[D]"), g["ipl"].to_numpy(bool), g["bat_pos"].to_numpy(float), g["side"].to_numpy(str))
-            for i, g in p.groupby("batter", observed=True)}
+    """{player: (dates, whether the match was in the IPL, places he came in at, sides, share of the twenty overs gone when he did)} over every T20 in
+    which he came in to bat, by date."""
+    p = arrivals(f[f["innings"] <= 2])
+    p = p.assign(place=p.groupby(["match_id", "inn"]).cumcount() + 1.0, ipl=p["match_id"].isin(f["match_id"][f["comp"].astype(str) == "IPL"].astype(str).unique()),
+                 side=p["side"].map({t: canon_team(t) for t in p["side"].unique()})).sort_values(["date", "match_id"], kind="stable")
+    return {i: (g["date"].to_numpy("datetime64[D]"), g["ipl"].to_numpy(bool), g["place"].to_numpy(), g["side"].to_numpy(str), np.minimum(g["balls"].to_numpy(float) / OF["t20"], 1.0))
+            for i, g in p.groupby("man", observed=True)}
 
 
 # %% lineup projection from earlier matches only
 
 
-def usual_place(places, pid, team, date, year):
-    """Where a man bats: the mean place in his IPL matches of this season and last, lately and for this side above all, with a little weight on
-    his place in all T20s of the two years before (or of his career). None if he has never batted."""
-    day = np.datetime64(pd.Timestamp(date), "D")
-    d, ipl, x, side = places.get(pid, (np.array([], "datetime64[D]"), np.array([], bool), np.array([]), np.array([], str)))
-    d, ipl, x, side = (a[d < day] for a in (d, ipl, x, side))
-    if not len(x):
+def usual_spot(places, pid, team, date, year):
+    """(place, share of the innings gone) at which a man usually comes in: the mean over his IPL matches of this season and last, lately and for this
+    side above all, with some weight on his mean in all T20s of the four years before (or of his career); and how far his last places in T20s lie apart
+    (orders.looseness). None if he has never batted."""
+    if pid not in places:
         return None
+    day = np.datetime64(pd.Timestamp(date), "D")
+    d, ipl, place, side, when = places[pid]
+    i = int(np.searchsorted(d, day))
+    if not i:
+        return None
+    d, ipl, side, x = d[:i], ipl[:i], side[:i], np.stack([place[:i], when[:i]])
     y = d.astype("datetime64[Y]").astype(int) + 1970
     k = ipl & (y >= year - 1)
-    n, late = int(k.sum()), d >= day - WORK_DAYS
+    n, late = int(k.sum()), d >= day - PLACE_DAYS
     w = 0.5 ** ((n - 1 - np.arange(n)) / PLACE_HALF_LIFE) * np.where(y[k] == year, 1.0, PLACE_PREV * np.where(side[k] == team, 1.0, PLACE_OTHER))
-    return float((w @ x[k] + PLACE_USUAL * x[late if late.any() else slice(None)].mean()) / (w.sum() + PLACE_USUAL))
+    out = (x[:, k] @ w + PLACE_USUAL * x[:, late if late.any() else slice(None)].mean(1)) / (w.sum() + PLACE_USUAL)
+    return float(out[0]), float(out[1]), looseness(place[:i])
 
 
 def usual_overs(work, pid, date, year):
@@ -159,7 +175,8 @@ def newcomers_overs(q):
 
 
 def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False):
-    """Returns {order, plan, attack, xii, n_prior} or None when the side has no earlier match to go on: the batting order, whole overs by phase
+    """Returns {order, coming, plan, attack, xii, n_prior} or None when the side has no earlier match to go on: the batting order with what `usual_spot`
+    says of each man (None for one without a T20 innings), by which the next man is chosen (models/ipl/nextin.py), whole overs by phase
     for a fixed list of bowlers, and the usual overs a captain goes by (models/ipl/captain.py). fixed: the players who
     took part, if known; fill completes such a list to twelve with the side's next most-used available players. Before the
     Impact Player rule (2023) a side is eleven."""
@@ -197,9 +214,9 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
         sortpos = {p: pos.get(p, H.cov["bat_pos_med"].get(p, np.nan)) for p in chosen}
         sortpos = {p: v if pd.notna(v) else 12 + (4 - tot[p]) for p, v in sortpos.items()}
     else:
-        sortpos = {p: usual_place(H.places, p, team, date, year) for p in chosen}
-        sortpos = {p: newmen.place(word.get(p)) if v is None else v for p, v in sortpos.items()}
-    order12 = sorted(chosen, key=lambda p: sortpos[p])
+        spot = {p: usual_spot(H.places, p, team, date, year) for p in chosen}
+        sortpos = {p: newmen.place(word.get(p)) if v is None else v[0] for p, v in spot.items()}
+    order12 = sorted(chosen, key=lambda p: sortpos[p] if word is None else (sortpos[p], p))      # the list itself is in the order of the match
     if len(order12) > 11:  # the 12th bowls but does not bat: lowest-ordered frontline bowler
         cand = [p for p in reversed(order12) if tot[p] >= 2.0]
         drop = cand[0] if cand else order12[-1]
@@ -208,13 +225,14 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
         order = order12
     while len(order) < 11:
         order.append(order[-1])
+    coming = None if word is None else [[sortpos[p], *(spot[p][1:] if spot[p] else (None, None))] for p in order[:11]]
     bowlers = sorted((p for p in chosen if tot[p] > 0.2), key=lambda p: -tot[p])[:7]
     if not bowlers:
         bowlers = order12[-5:]
         q.update({p: [1.2, 1.8, 1.0] for p in bowlers})
     plan = [{"id": p, "pp": v[0], "mid": v[1], "death": v[2]} for p, v in integer_plan({p: q[p] for p in bowlers}).items()
             if sum(v) > 0]
-    return {"order": order[:11], "plan": plan, "attack": [{"id": p, "usual": q[p]} for p in captain.attack(q)], "xii": chosen, "n_prior": n_prior}
+    return {"order": order[:11], "coming": coming, "plan": plan, "attack": [{"id": p, "usual": q[p]} for p in captain.attack(q)], "xii": chosen, "n_prior": n_prior}
 
 
 # %% forecasts
@@ -232,8 +250,7 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
             return None
         sides[t] = s
         over[t] = len(set(s["xii"]) & set(actual.get(t, []))) / max(len(s["xii"]), 1)
-    A = {"name": r.team1, **{k: sides[r.team1][k] for k in ("order", "plan", "attack")}}
-    B = {"name": r.team2, **{k: sides[r.team2][k] for k in ("order", "plan", "attack")}}
+    A, B = ({"name": t, **{k: sides[t][k] for k in ("order", "coming", "plan", "attack")}} for t in (r.team1, r.team2))
     if getattr(H, "words", None) is not None:
         P.new = {p: x for s in sides.values() for p, x in newmen.records(P, s["order"], [*s["plan"], *s["attack"]], *H.style).items()}
     first = H.bat_first.get(r.match_id)

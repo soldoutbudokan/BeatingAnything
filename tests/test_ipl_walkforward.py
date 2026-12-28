@@ -359,7 +359,8 @@ class TwelfthMan(unittest.TestCase):
         cov = pd.DataFrame({"overs_per_match": 0.0, "bat_pos_med": 8.0}, index=[f"p{i}" for i in range(20)])
         work = {p: (np.array([a[1] for a in apps if a[4] == p], "datetime64[D]"), np.ones(sum(a[4] == p for a in apps), bool),
                     np.array([[1.0, 2.0, 1.0] if 6 <= int(p[1:]) < 12 else [0.0] * 3 for a in apps if a[4] == p])) for p in {a[4] for a in apps}}
-        f = pd.DataFrame([(a[0], a[1], "IPL", a[4], int(a[4][1:]) + 1, a[3]) for a in apps], columns=["match_id", "date", "comp", "batter", "bat_pos", "bat_team"])
+        f = pd.DataFrame([(a[0], a[1], "IPL", a[4], a[3], 6 * int(a[4][1:])) for a in apps], columns=["match_id", "date", "comp", "batter", "bat_team", "legal_before"])
+        f = f.assign(innings=1, inn=1, wkts_before=0, non_striker=f.groupby("match_id")["batter"].shift(-1).fillna("p0"))
         return types.SimpleNamespace(
             apps=pd.DataFrame(apps, columns=["match_id", "date", "year", "team", "id"]), cov=cov, work=work, places=process.places(f),
             pos=pd.DataFrame([(a[0], a[4], int(a[4][1:]) + 1) for a in apps], columns=["match_id", "batter", "bat_pos"]),
@@ -403,10 +404,27 @@ class TwelfthMan(unittest.TestCase):
         # one man is said to have bowled nearly all of it
         last = {p: np.where((w[0] == np.datetime64("2024-04-02"))[:, None], [30.0, 0.0, 0.0] if p == "p9" else [0.0, 0.0, 0.1], w[2]) for p, w in H.work.items()}
         work = {p: (w[0], w[1], last[p]) for p, w in H.work.items()}
-        turned = {p: (w[0], w[1], np.where(w[0] == np.datetime64("2024-04-02"), 20.0 - w[2], w[2]), w[3]) for p, w in H.places.items()}
+        there = lambda w, old, new: np.where(w[0] == np.datetime64("2024-04-02"), new, old)
+        turned = {p: (w[0], w[1], there(w, w[2], 20.0 - w[2]), w[3], there(w, w[4], 1.0 - w[4])) for p, w in H.places.items()}
         later = {**vars(H), "apps": apps, "pos": pos, "work": work, "places": turned}
         self.assertEqual(process.project(types.SimpleNamespace(**later), "A", day, 2024), want)
         self.assertEqual(process.project(types.SimpleNamespace(**later, **words), "A", day, 2024), new)
+
+    def test_the_usual_places_go_down_the_order_of_the_eleven(self):
+        """Place, time and spread, in that order; the man who bowls but does not bat has none, and of one who has never batted only the place is a guess."""
+        H, day = self.history(), pd.Timestamp("2024-04-06")
+        H.words, unknown = {"p13": "Bowler"}, "p4"
+        del H.places[unknown]
+        s = process.project(H, "A", day, 2024)
+        self.assertEqual((len(s["xii"]), len(s["order"]), len(s["coming"])), (12, 11, 11))
+        rest = {p: process.usual_spot(H.places, p, "A", day, 2024) for p in s["xii"] if p != unknown}
+        out = ({*s["xii"]} - {*s["order"]}).pop()
+        self.assertLess(rest[out][0], max(v[0] for v in rest.values()))                       # there are men due after him
+        self.assertEqual([tuple(x) for x in s["coming"]], [rest.get(p, (newmen.place(None), None, None)) for p in s["order"]])
+        del H.places["p7"]                                                                    # two of whom nothing is known: by their ids, not as the match lists them
+        eleven = [f"p{i}" for i in range(11)]
+        one, other = (process.project(H, "A", day, 2024, fixed=x)["order"] for x in (eleven, eleven[::-1]))
+        self.assertEqual((one, one.index("p7")), (other, one.index("p4") + 1))
 
     def test_the_newer_design_names_the_last_side(self):
         # p0 and p1 played every match but the last; four new men played that one with the other ten
@@ -418,16 +436,16 @@ class TwelfthMan(unittest.TestCase):
         self.assertFalse({"p0", "p1"} & side(words={}))
 
     def test_a_place_is_where_he_has_batted_lately_and_for_this_side(self):
-        f = pd.DataFrame([(k, pd.Timestamp(d), c, "x", p, t) for k, (d, c, p, t) in enumerate([
-            ("2010-01-01", "T20I", 1, "Elsewhere"), ("2023-04-01", "IPL", 8, "B"), ("2023-04-05", "IPL", 6, "A"), ("2024-03-25", "IPL", 5, "A"), ("2024-04-02", "IPL", 3, "A")])],
-            columns=["match_id", "date", "comp", "batter", "bat_pos", "bat_team"])
-        at = lambda day, year=2024, team="A", w=process.places(f): process.usual_place(w, "x", team, pd.Timestamp(day), year)
+        f = pd.DataFrame([(k, pd.Timestamp(d), c, t, "x" if i == p else f"o{i}", "x" if i == p - 1 else f"o{i + 1}", 10 * i - 10) for k, (d, c, p, t) in enumerate([
+            ("2010-01-01", "T20I", 1, "Elsewhere"), ("2023-04-01", "IPL", 8, "B"), ("2023-04-05", "IPL", 6, "A"), ("2024-03-25", "IPL", 5, "A"), ("2024-04-02", "IPL", 3, "A")])
+            for i in range(1, 9)], columns=["match_id", "date", "comp", "bat_team", "batter", "non_striker", "legal_before"]).assign(innings=1, inn=1, wkts_before=0)
+        at = lambda day, year=2024, team="A", w=process.places(f): (process.usual_spot(w, "x", team, pd.Timestamp(day), year) or [None])[0]
         self.assertIsNone(at("2009-06-01"))
-        self.assertEqual(at("2015-06-01", 2015), 1.0)                                          # nothing in two years: his career
+        self.assertEqual(at("2015-06-01", 2015), 1.0)                                          # nothing in four years: his career
         lately, before = at("2024-04-06"), at("2024-04-02")
         self.assertTrue(3.0 < lately < 5.0 < before < 7.0)                                     # the match of the day itself is not read
         self.assertLess(at("2024-03-20", team="A"), at("2024-03-20", team="B"))
-        self.assertIsNone(process.usual_place({}, "x", "A", pd.Timestamp("2024-04-06"), 2024))
+        self.assertIsNone(process.usual_spot({}, "x", "A", pd.Timestamp("2024-04-06"), 2024))
 
     def test_each_state_is_given_only_what_was_known(self):
         day = pd.Timestamp("2024-04-06")
@@ -440,12 +458,13 @@ class TwelfthMan(unittest.TestCase):
         def project(H, team, date, year, fixed, unavailable, fill):
             asked.append((team, fixed, unavailable))
             self.assertTrue(fill)
-            return dict(order=[], plan=[], attack=[team], xii=["a1", "b1"], n_prior=3)
+            return dict(order=[], coming=[team], plan=[], attack=[team], xii=["a1", "b1"], n_prior=3)
 
         def sim(P, A, B, venue, n, seed, bat_first, home):
             toss.append(bat_first)
             self.assertIsNone(home)                                          # this fit has no home term
             self.assertEqual((A["attack"], B["attack"]), (["A"], ["B"]))     # the usual overs a captain goes by
+            self.assertEqual((A["coming"], B["coming"]), (["A"], ["B"]))     # the places and times by which the next man is chosen
             return {"winA": np.array([1.0, 0.0]), "first": ["A"], "A": {"score": np.array([1, 2])}}
         with mock.patch.object(process, "project", side_effect=project), mock.patch.object(process, "sim_match", side_effect=sim):
             for state in wf.STATES:
@@ -457,7 +476,7 @@ class TwelfthMan(unittest.TestCase):
     def test_a_fit_with_a_home_term_is_told_who_is_at_home(self):
         r = types.SimpleNamespace(date=pd.Timestamp("2024-04-06"), year=2024, venue="v", team1="A", team2="B", players=json.dumps({"A": ["a1"], "B": ["b1"]}))
         H = types.SimpleNamespace(bat_first={}, unavailable=lambda *a: set(), subs={}, home={"1": "A", "2": "B", "3": None})
-        sides, home = dict(order=[], plan=[], attack=[], xii=["a1"], n_prior=3), []
+        sides, home = dict(order=[], coming=None, plan=[], attack=[], xii=["a1"], n_prior=3), []
         sim = lambda *a, **k: home.append(k["home"]) or {"winA": np.array([1.0]), "first": ["A"], "A": {"score": np.array([1])}}
         with mock.patch.object(process, "project", return_value=sides), mock.patch.object(process, "sim_match", side_effect=sim):
             for r.match_id in ("1", "2", "3"):

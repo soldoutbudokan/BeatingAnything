@@ -120,7 +120,9 @@ class EveryEleven(unittest.TestCase):
     def test_weights_follow_from_the_rows(self):
         d = self.table(*world())
         w = pd.DataFrame(workload.weights(d), index=pd.MultiIndex.from_frame(d[["match_id", "side", "player"]]))
-        np.testing.assert_allclose(w.loc[("m0", "X", "x10")], workload.expected((0.0, 0), 11, False, "odi"))
+        at = d.set_index(["match_id", "side", "player"])["slot"]
+        np.testing.assert_allclose(w.loc[("m0", "X", "x10")], workload.expected((0.0, 0), at["m0", "X", "x10"], False, "odi"))
+        self.assertEqual(at["m1", "X"].tolist(), list(range(1, 12)))                  # from the second match on they stand where they batted
         self.assertAlmostEqual(w.loc[("m3", "X", "x10")][1], 10.0, delta=2.0)
         self.assertLess(w.loc[("m5", "X", "x0")].sum(), 0.3)
 
@@ -136,18 +138,81 @@ class EveryEleven(unittest.TestCase):
 # %% batting orders
 class UsualOrder(unittest.TestCase):
     def test_batting_orders_come_from_earlier_matches(self):
-        """A man's place is the mean of his earlier first innings for that side; the match itself says nothing but where a newcomer bats."""
+        """A man's place comes from his earlier first innings for that side; the match itself says nothing."""
         rows = [("m1", "2020-01-01", 1, "X", p, k) for k, p in enumerate("abcd", 1)] + [("m1", "2020-01-01", 3, "X", p, k) for k, p in enumerate("dcba", 1)]
         rows += [("m2", "2020-02-01", 2, "X", p, k) for k, p in enumerate("bacd", 1)] + [("m2", "2020-02-01", 1, "Y", "a", 9)]
         rows += [("m3", "2020-03-01", 1, "X", p, k) for k, p in enumerate("dnbac", 1)]
         f = pd.DataFrame(rows, columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]))
-        s = orders.Slots(f)
+        s = orders.Slots(f, (np.inf,))                                               # every innings counts the same
         day = lambda m: pd.Timestamp(f"2020-0{m}-01")
         self.assertEqual([s.place("X", "a", day(m)) for m in (1, 2, 3)], [None, 1.0, 1.5])
-        self.assertEqual((s.place("X", "a", day(4)), s.place("X", "n", day(3)), s.place("Y", "a", day(3))), ((1 + 2 + 4) / 3, None, 9.0))
-        self.assertEqual("".join(s.order("X", day(3), list("abcdn"), list("dnbac"))), "banc" + "d")
-        self.assertEqual("".join(s.order("X", day(1), list("cab"))), "cab")          # nobody has batted yet
-        self.assertEqual("".join(s.order("X", day(1), list("cab"), list("bz"))), "bca")      # a substitute who batted is not one of them
+        self.assertAlmostEqual(s.place("X", "a", day(4)), (1 + 2 + 4) / 3)
+        self.assertEqual((s.place("X", "n", day(3)), s.place("Y", "a", day(3))), (None, 9.0))
+        for xi in ("abcdn", "ndbca"):
+            self.assertEqual("".join(s.order("X", day(3), list(xi))), "bacdn")       # n is new and nothing is known of him: the middle of an order
+        self.assertEqual("".join(s.order("X", day(1), list("cab"))), "abc")          # nobody has batted yet: by their names, not as they are listed
+
+    def test_a_man_new_to_the_side_goes_in_where_all_his_cricket_puts_him(self):
+        """An opener elsewhere goes in second, a bowler who has never batted last, an unknown man in the middle. A match that ends on the day is not over."""
+        rows = [("m1", "2020-01-01", 1, "X", p, k) for k, p in enumerate("abcdefghij", 1)]
+        f = pd.DataFrame(rows, columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]))
+        had = [("open", d, "T20", None, 1.0) for d in (3, 9, 30)] + [("open", 0, "ODI", None, 11.0)] + [("ball", d, "FC", 30.0, np.nan) for d in (5, 15)] + [("both", d, "T20", 3.4, 7.0) for d in (4, 8)]
+        r = workload.Records(pd.DataFrame([dict(p=p, n=30 if o is None else 6 * o, side="bat" if o is None else "bowl", family=c, match_id=f"{c}{d}",
+                                                last=DAY - pd.Timedelta(days=d), place=k) for p, d, c, o, k in had]))
+        s, (start, more, unknown, few), w = orders.Slots(f, records=r), orders.NEW, 0.5 ** (1 / 5)
+        self.assertAlmostEqual(s.new("open", DAY), (few * start + 1 + w + w * w) / (few + 1 + w + w * w))
+        self.assertAlmostEqual(s.new("both", DAY), (few * (start + more) + 7 * (1 + w)) / (few + 1 + w))
+        self.assertAlmostEqual(s.new("ball", DAY), start + more)
+        self.assertEqual((s.new("who", DAY), orders.Slots(f).new("open", DAY)), (unknown, unknown))
+        for man, at in (("open", 1), ("ball", 10), ("who", 6), ("both", 7)):
+            self.assertEqual(s.order("X", DAY, [man, *"jihgfedcba"]).index(man), at, man)
+
+    def test_a_night_watchman_is_back_in_the_tail_the_next_time(self):
+        """One innings far above a bowler's place says nothing of the next, nor do two if he is one of the last three; a batter's does."""
+        self.assertEqual(orders.counted([10, 10, 4, 10, 4, 4, 5, 10]).tolist(), [True, True, False, True, False, False, True, True])
+        self.assertEqual(orders.counted([8, 8, 3, 4, 8]).tolist(), [True, True, False, True, True])
+        self.assertEqual(orders.counted([6, 6, 1, 6]).tolist(), [True] * 4)
+        self.assertEqual(orders.counted([9, 7, 6.5]).tolist(), [True] * 3)            # two or three up from there: he is coming up the order
+        rows = [(f"m{i}", f"2020-0{i}-01", 1, "X", p, k) for i, side in enumerate(("abcdz", "abcdz", "zabcd", "abcdz"), 1) for k, p in enumerate(side, 6)]
+        f = pd.DataFrame(rows, columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]))
+        s, day = orders.Slots(f), lambda m: pd.Timestamp(f"2020-0{m}-01")
+        self.assertEqual([s.place("X", "z", day(m)) for m in (2, 3, 4, 5)], [10.0] * 4)
+        self.assertEqual(s.loose("X", "z", day(4)), orders.looseness([10, 10]))
+        self.assertEqual(s.order("X", day(4), list("abcdz"))[-1], "z")
+
+    def test_the_latest_innings_count_most(self):
+        """A man who has moved from six to two is third in the order after one match and second after the next."""
+        rows = [(f"m{i}", f"2020-0{i}-01", 1, "X", p, k) for i in range(1, 9) for k, p in enumerate("abcdef" if i < 7 else "afbcde", 1)]
+        f = pd.DataFrame(rows, columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]))
+        s = orders.Slots(f)
+        self.assertEqual(["".join(s.order("X", pd.Timestamp(f"2020-0{m}-01"), list("fedcba"))) for m in (7, 8, 9)], ["abcdef", "abfcde", "afbcde"])
+        self.assertAlmostEqual(orders.recent_means([6, 6, 2], 1.0)[-1], (2 + 6 / 2 + 6 / 4) / 1.75)
+        self.assertAlmostEqual(orders.recent_means([6, 2], 1.0, 0.25, np.inf)[-1], 0.75 * (2 + 3) / 1.5 + 0.25 * 4)
+
+    def test_how_settled_a_place_is(self):
+        """A man always at three is settled; one who has just moved is less so, and one who went up and down least of all. Later matches say nothing."""
+        half, few, usual = orders.LOOSE
+        self.assertEqual(orders.looseness([]), usual)
+        self.assertAlmostEqual(orders.looseness([3, 5]), np.sqrt((1.0 * 2 ** 2 * (q := 0.5 ** (1 / half)) / (1 + q) + few * usual ** 2) / (1 + q + few)))      # w1 w2 / (w1 + w2) (5 - 3)^2
+        steady, moved, loose = (orders.looseness(x) for x in ([3] * 12, [3] * 11 + [6], [3, 6] * 6))
+        self.assertTrue(steady < moved < loose < usual)
+        rows = [(f"m{i}", f"2020-0{i}-01", 1, "X", p, k) for i in range(1, 7) for k, p in enumerate("ab" if i < 5 else "ba", 1)]
+        f = pd.DataFrame(rows, columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]))
+        s = orders.Slots(f)
+        self.assertEqual([s.loose("X", "a", pd.Timestamp(f"2020-0{m}-01")) for m in (1, 5, 6)], [orders.looseness(x) for x in ([], [1] * 4, [1] * 4 + [2])])
+        self.assertEqual(s.loose("X", "nobody", pd.Timestamp("2020-06-01")), usual)
+
+    def test_men_who_share_a_usual_place_are_not_put_in_the_order_of_the_match(self):
+        """b and c have both batted at two last, but c once went in at three: b is first, however the match lists them."""
+        rows = [("m1", "2020-01-01", p, k) for k, p in enumerate("abc", 1)] + [(f"n{i}", f"2020-02-0{i}", p, k) for i in range(1, 5) for k, p in enumerate("acd", 1)]
+        rows += [("o", "2020-03-01", p, k) for k, p in enumerate("abd", 1)]
+        f = pd.DataFrame(rows, columns=["match_id", "date", "batter", "bat_pos"]).assign(date=lambda x: pd.to_datetime(x["date"]), inn=1, bat_team="X")
+        s = orders.Slots(f, (1e-3,))
+        self.assertEqual([s.place("X", p, pd.Timestamp("2020-04-01")) for p in "bc"], [2.0, 2.0])
+        self.assertEqual({"".join(s.order("X", pd.Timestamp("2020-04-01"), list(q))) for q in ("abc", "acb", "cba")}, {"abc"})
+        f = pd.DataFrame([(m, d, p, k) for m, d, xi in (("m1", "2020-01-01", "abc"), ("m2", "2020-02-01", "abd")) for k, p in enumerate(xi, 1)], columns=["match_id", "date", "batter", "bat_pos"])
+        s = orders.Slots(f.assign(date=pd.to_datetime(f["date"]), inn=1, bat_team="X"))      # c and d have the same record: by their names
+        self.assertEqual({"".join(s.order("X", pd.Timestamp("2020-04-01"), list(q))) for q in ("abcd", "abdc", "dcba")}, {"abcd"})
 
     def test_who_batted_in_the_order_they_came_in(self):
         f = pd.DataFrame([("m", 2, "X", "c", 1), ("m", 1, "X", "b", 2), ("m", 1, "X", "a", 1), ("m", 2, "X", "a", 2)],

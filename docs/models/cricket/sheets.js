@@ -148,6 +148,7 @@ async function match(panel, sheet) {
     if (alt.length) box.append(h('div', { class: 'sh-note', text: `In doubt: ${alt.map(c => `${c.in_name} may play for ${c.out_name} (${F.pct(c.weight, 0)})`).join('; ')}. The Schedule's price averages over both elevens; this sheet simulates the one below.` }));
     if (sd.badOrder) box.append(h('div', { class: 'sh-note warn', text: 'The batting order in this link is not eleven different men, so the default eleven is shown.' }));
     const blab = id => { const p = CK.player(id); return p && p.bat ? `avg ${F.num(p.bat.all.avg, 1)} · SR ${F.num(p.bat.all.sr, 0)}` : 'no batting record'; };
+    if (SP.next) box.append(h('div', { class: 'sh-note', text: `The openers walk out as listed. After that the list says who is due, and the simulated side goes by the moment as sides do: a hitter earlier in the last overs, a steadier man after early wickets${isTest ? ', a bowler to see out the day' : ''}.` }));
     box.append(S.ui.dragList({ label: 'Batting order (drag, or focus and Alt+↑/↓)', items: sd.order.map(id => ({ id, label: CK.pname(id) + (rated(id) ? '' : ' *'), sub: blab(id) })), onChange: ids => put({ order: ids }) }));
     // swap a player
     const outSel = S.ui.select({ label: 'Take out', options: sd.order.map(id => ({ value: id, label: CK.pname(id) })), value: sd.order[sd.order.length - 1] });

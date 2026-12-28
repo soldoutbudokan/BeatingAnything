@@ -1176,6 +1176,9 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
     if fmt.captain:
         from models.intl import captain
         params["captain"] = captain.weights(key, proj_date)
+    if fmt.next_man:
+        from models.intl import nextin
+        nextin.put(params, key, proj_date)
     if key == "odi":
         nr = len(RRR_EDGES) - 1
         params.update({"chase": r3(M.blk("chase").ravel()), "rrr_edges": RRR_EDGES[1:-1], "rrr_labels": RRR_LABELS, "n_rrr": nr,

@@ -640,7 +640,9 @@ state, and the model's probabilities are averaged. That gives context-neutral, o
 * Before a squad is named, a side that has played in the last {FRESH_DAYS[key]} days is expected to keep its last XI. Any other
   side gets its usual XI: the eleven it picked most over its last {USUAL_MATCHES} matches, a selection counting half as much
   for every two matches back, with at least {BOWLS[key][1]} regular bowlers.{lineup_text(key)}
-  The batting order is each player's mean order of appearance over his last ten innings.
+  The batting order goes by each player's usual place: mostly where he went in the last time (0.7), the rest from the few times
+  before it. An innings far above a tail-ender's place, as a night-watchman's, is left out. A man who has yet to bat for the side
+  goes in where his record in all cricket puts him.
 * {'Bowling shares are each bowler' + chr(39) + 's share of the side' + chr(39) + 's overs by ball phase over its last 30 matches, weighted to the recent ones.' if test else 'Bowling plans turn each bowler' + chr(39) + 's usual overs by phase (last 30 matches, weighted to the recent ones) into whole overs that fill 10 / 30 / 10 with at most 10 a bowler. A captain rule then assigns the overs so nobody bowls two in a row.'}
 * Team strength is not a sum of player ratings: the Teams sheet plays every pair of the {n_teams} sides on neutral
   ground.

@@ -47,17 +47,19 @@ class Records:
         if table is None:
             table = ROOT / "data" / "processed" / "intl" / "records.parquet"
         if isinstance(table, (str, Path)):
-            table = pd.read_parquet(table, columns=["p", "n", "side", "family", "match_id", "last"])
-        t = table.assign(family=table["family"].astype(str), o=np.where(table["side"].astype(str) == "bowl", table["n"], 0) / 6.0)
-        t = t.groupby(["p", "match_id", "family", "last"], sort=False, observed=True, as_index=False)["o"].sum().sort_values(["p", "last"], kind="stable")
-        self.men = {p: (g["last"].to_numpy(), g["o"].to_numpy(), g["family"].to_numpy()) for p, g in t.groupby("p", sort=False)}
+            table = pd.read_parquet(table, columns=["p", "n", "side", "family", "match_id", "last", "place"])
+        t = table.assign(family=table["family"].astype(str), o=np.where(table["side"].astype(str) == "bowl", table["n"], 0) / 6.0,
+                         place=table["place"] if "place" in table else np.nan)
+        t = t.groupby(["p", "match_id", "family", "last"], sort=False, observed=True, as_index=False).agg(o=("o", "sum"), place=("place", "max"))
+        t = t.sort_values(["p", "last"], kind="stable")
+        self.men = {p: (g["last"].to_numpy(), g["o"].to_numpy(), g["family"].to_numpy(), g["place"].to_numpy(float)) for p, g in t.groupby("p", sort=False)}
 
     def work(self, man, date, key):
         """(work, matches) over the YEARS before `date`: his overs a match in each kind of cricket as a share of a front-line bowler's,
         times the matches."""
         if man not in self.men:
             return 0.0, 0
-        last, overs, family = self.men[man]
+        last, overs, family, _ = self.men[man]
         date = pd.Timestamp(date)
         a, z = np.searchsorted(last, [np.datetime64(date - pd.DateOffset(years=YEARS)), np.datetime64(date)])
         s, n = 0.0, 0
@@ -67,6 +69,17 @@ class Records:
                 k = min(len(o), MOST)
                 s, n = s + k * min(o.mean() / FULL[c], 1.0) ** POWER[key], n + k
         return s, n
+
+    def habits(self, man, date, half=5.0):
+        """(his overs as a share of a front-line bowler's, the weight of the matches he went in to bat in, the sum of his places in them, weighted), of
+        matches over before `date` in all cricket, one `half` matches older counting half; None without a match."""
+        last, overs, family, place = self.men.get(man, (np.array([], "datetime64[ns]"),) * 4)
+        z = int(np.searchsorted(last, np.datetime64(pd.Timestamp(date))))
+        if not z:
+            return None
+        w, x = 0.5 ** (np.arange(z)[::-1] / half), place[:z]
+        full, bat = np.array([FULL[c] for c in family[:z]]), ~np.isnan(x)
+        return float(w @ np.minimum(overs[:z] / full, 1.0) / w.sum()), float(w[bat].sum()), float(w[bat] @ x[bat])
 
 
 @functools.lru_cache(1)
@@ -125,15 +138,15 @@ def table(key, first=None, proc=None, records=None, slots=None):
     models.intl.orders.Slots), the weight of the matches his side picked him for (w) and his mean in them (u0-u2, NaN when it had not), his
     record's level in all cricket and what it points to (e0-e2). Then what he bowled (b0-b2: balls by phase) and `whole`: the innings was
     on full terms."""
-    from models.intl.orders import Slots, order_seen
+    from models.intl.orders import Slots
     proc = FORMATS[key].proc if proc is None else Path(proc)
     first = pd.Timestamp(FIRST[key] if first is None else first)
     m = pd.read_parquet(proc / "matches.parquet").sort_values(["date", "match_id"]).reset_index(drop=True)
     f = pd.read_parquet(proc / "frame.parquet", columns=["match_id", "date", "inn", "bat_team", "batter", "bat_pos", "bowl_team", "bowler", "phase", "legal"]
                         + (["whole"] if key == "odi" else []))
     records = on_record() if records is None else records
-    slots = Slots(f) if slots is None else slots
-    seen, got = order_seen(f), bowled(f, key)
+    slots = Slots(f, records=records) if slots is None else slots
+    got = bowled(f, key)
     lg = f[f["legal"]].groupby(["match_id", "bowl_team", "bowler", "phase"], observed=True).size()
     balls = {}
     for (i, t, p, ph), k in lg.items():
@@ -148,7 +161,7 @@ def table(key, first=None, proc=None, records=None, slots=None):
                 continue
             if r.date >= first:
                 had = recent(side.get(t, []))
-                for k, p in enumerate(slots.order(t, r.date, xi, seen.get((i, t), []))):
+                for k, p in enumerate(slots.order(t, r.date, xi)):
                     w, u = had.get(p, (0.0, None))
                     lv = records.work(p, r.date, key)
                     rows.append((i, r.date, t, p, bool(spin.get(p, False)), REGION.get(r.country, "other"), t == r.country, k + 1, w,

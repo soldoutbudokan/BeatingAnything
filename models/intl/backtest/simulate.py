@@ -103,7 +103,7 @@ def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None, slots=None
         spec, unk = {}, 0
         for t in (a, b):
             xi, here = eleven(r, t), seen.get((str(r.match_id), t), [])
-            order = slots.order(t, r.date, xi, here) if slots else [p for p in here if p in xi] + [p for p in xi if p not in here]
+            order = slots.order(t, r.date, xi) if slots else [p for p in here if p in xi] + [p for p in xi if p not in here]
             q = before.shares(r.match_id, t, order) if before is not None else {p: v for p, v in got.get((str(r.match_id), t), {}).items() if p in xi}
             plan = plan_of(FORMATS["test"], q)
             if len(plan) < 2:
@@ -111,7 +111,7 @@ def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None, slots=None
                 break
             roles = new_men(sp, order, {x["id"] for x in plan}, spin, known)
             unk += len(roles)
-            spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles}
+            spec[t] = {"name": t, "order": order, "plan": plan, "roles": roles, **({} if slots else {"kept": True})}
         if not spec:
             continue
         home = "A" if a == r.country else None

@@ -95,6 +95,7 @@ class Fmt:
     debut_prior: str = ""        # unrated men's prior from real debutants' age and other-format mix: "bat" (batters) or "both"
     sub_unrated: bool = False    # export blended bowling subtypes for unrated bowlers (sim_params.sub_unrated)
     captain: bool = False        # fit the captain's choice of bowler for the simulator (sim_params.captain, models/intl/captain.py)
+    next_man: bool = False       # fit who comes in at the fall of a wicket (sim_params.next, models/intl/nextin.py)
     shock_file: str = ""         # held-out shock sizes in static/ (live build only; never in a backtest fold)
 
     @property

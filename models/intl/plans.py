@@ -24,7 +24,7 @@ RIDGE = 2.0                    # pulls the log factors towards zero, in tens of 
 REGIONS = ("asia", "sena", "other")
 
 
-RULE = "2026-12-23"            # the day the backtests' rule for plans, batting orders and new men's roles last changed; kept with each simulation
+RULE = "2026-12-28b"           # the day the backtests' rule for plans, batting orders and new men's roles last changed; kept with each simulation
 
 
 def table(proc=None, first=FIRST, records=None):
