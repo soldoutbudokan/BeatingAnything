@@ -1,0 +1,9 @@
+{
+  "boosts": [
+    {"book": "betmgm_on", "note": "Race to 10, Magic", "boosted": 2.10,
+     "legs": [{"league": "nba", "home": "Orlando Magic", "away": "Philadelphia 76ers", "kind": "moneyline", "sel": "home"}]},
+    {"book": "proline", "note": "Sens boost: OTT ML + Stutzle goal", "boosted": 4.12,
+     "legs": [{"league": "nhl", "home": "Ottawa Senators", "away": "Buffalo Sabres", "kind": "moneyline", "sel": "home"},
+              {"league": "nhl", "home": "Ottawa Senators", "away": "Buffalo Sabres", "kind": "prop", "sel": "over", "line": 0.5, "player": "Tim Stutzle", "stat": "goals"}]}
+  ]
+}
