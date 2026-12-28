@@ -44,7 +44,7 @@ VARIANT = "odi_base"
 HALF_LIFE = 9.0
 LAM = dict(l0=1.0, cov=2.0, cell=30.0, comp=5.0, cs=200.0, rw=3000, gs=20.0, venue=1000, venue2=2000, bat=40.0,
            bat_split=100.0, bat_type=150.0, bowl=100.0, bowl_split=100.0, team=30, sit=3.0)
-# December 2026's second model (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part D): every prior sized by marginal likelihood
+# December 2026's second model (reports/cricket-sized-declaration-2026-12-28.md, part D): every prior sized by marginal likelihood
 # (static/priors_odi.json, on deliveries before 2019), the terms it has, and what its ratings do with men who have no record
 TERMS = ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split", "team",
          "sit", "exp_x", "dom", "ev", "rules", "since", "pair", "farm", "had", "mark", "fresh", "spin_ov", "gs_ov", "tier", "new",

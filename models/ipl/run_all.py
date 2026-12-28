@@ -7,8 +7,8 @@ Steps are cached on output files; --force rebuilds everything downstream of the 
 import subprocess
 import sys
 import time
-import urllib.request
 
+from models.fetch import fetch
 from models.ipl.config import ALL_ZIP, EXPORT, PEOPLE, PROC, ROOT
 
 URLS = {ALL_ZIP: "https://cricsheet.org/downloads/all_male_json.zip",
@@ -33,7 +33,7 @@ def main():
         for path, url in URLS.items():
             if force or not path.exists():
                 print(f"[download] {url}")
-                urllib.request.urlretrieve(url, path)
+                fetch(url, path)
     from models.ipl import (diagnostics, export, final_fit, holdout, ingest, parity, prep, ratings, tune, tune_r2, tune_r3,
                             tune_r4, tune_r5, tune_r6, tune_r7, wp)
     step("ingest", [PROC / "balls.parquet", PROC / "matches.parquet"], ingest.main, force, [ALL_ZIP])

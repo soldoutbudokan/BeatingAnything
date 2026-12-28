@@ -19,8 +19,8 @@ virtualenv) and node on the PATH for the simulator.
 # %% imports
 import sys
 import time
-import urllib.request
 
+from models.fetch import fetch
 from models.intl import records
 from models.intl.config import FORMATS, META_RDA, PEOPLE
 
@@ -48,8 +48,7 @@ def data(force=False, download=True):
         for path, url in urls.items():
             if force or not path.exists():
                 print(f"[download] {url}")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                urllib.request.urlretrieve(url, path)
+                fetch(url, path)
     from models.intl import ingest, prep
     known = FORMATS["test"].proc.parent / records.NAME
     if records.ZIP.exists():   # what every man has done outside the format; without the archive the fits go on without it
