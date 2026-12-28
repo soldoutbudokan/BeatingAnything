@@ -1,10 +1,14 @@
 """What the exchanges ask now, beside the model's price on the Schedule sheet (a fake network)."""
 import json
+import tempfile
 import unittest
 import urllib.error
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
+from models.intl import schedule
+from models.intl.config import FORMATS
 from models.intl.market import now
 
 T0 = datetime(2026, 12, 25, 23, 30, tzinfo=timezone.utc)
@@ -139,6 +143,23 @@ class UnderWay(unittest.TestCase):
         rows = [fixture()]
         now.attach(rows, live, late, T0 + timedelta(days=3))
         self.assertNotIn("market", rows[0])
+
+
+@unittest.skipUnless((FORMATS["test"].export / "players.json").exists(), "published Test exports not present")
+class OnTheSchedule(unittest.TestCase):
+    def test_a_build_puts_the_price_on_its_fixture_and_leaves_the_forecast_alone(self):
+        t = datetime.now(timezone.utc) + timedelta(days=9)
+        start = t.replace(hour=23, minute=30, second=0, microsecond=0)
+        fx = {**dict.fromkeys(schedule.RAW_KEYS), "id": "5", "fmt": "test", "date": start.date().isoformat(), "start_utc": start.strftime("%Y-%m-%dT%H:%MZ"), "end_utc": None, "league": "1",
+              "series": "A tour", "desc": "1st Test", "teams": ["Australia", "New Zealand"], "venue_name": "Melbourne Cricket Ground", "city": "Melbourne", "country_raw": "Australia",
+              "status": "pre", "status_text": "", "winner": None}
+        q = [{"source": "Kalshi", "a": "New Zealand", "b": "Australia", "start": start, "volume": 9, "unit": "contracts", "legs": {"a": (.28, .29), "b": (.41, .42), "d": (.32, .34)}}]
+        with tempfile.TemporaryDirectory() as td, mock.patch("builtins.print"), mock.patch.dict("os.environ", {"INTL_TEST_WEATHER": "0"}):
+            plain, priced = (schedule.build("test", [dict(fx)], sim=False, squads=False, out_dir=td, fetch=lambda f: {}, quotes=x)["fixtures"][0] for x in (None, q))
+            self.assertEqual(json.loads((Path(td) / "schedule.json").read_text())["fixtures"][0]["market"], priced["market"])
+        self.assertEqual((priced["A"], priced["home"]), ("Australia", "A"))
+        self.assertGreater(priced["market"]["p_A"], priced["market"]["p_B"])
+        self.assertEqual({k: v for k, v in priced.items() if k != "market"}, plain)
 
 
 if __name__ == "__main__":

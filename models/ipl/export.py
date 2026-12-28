@@ -588,7 +588,7 @@ def main():
     dump("matchups/index.json", {"files": index})
     dump("matchups.json", {"n_sims": 2 * N_SIMS, "toss": "half the sims with each side batting first (n_sims/2 each); per-condition pmfs in matchups/<home>.json", "env": P.raw["default_env"],
                            "matchups": mrows,
-                           "neutral": [{k: v for k, v in n.items() if k != "summary"} for n in neutral],
+                           "neutral": [{k: v for k, v in n.items() if k not in ("summary", "when")} for n in neutral],
                            "neutral_full": [{"A": n["A"], "B": n["B"], "venue": None, "n": n["summary"]["n"],
                                              "p_win_A": n["summary"]["p_win_A"], "p_tie": n["summary"]["p_tie"],
                                              "A_stats": n["summary"]["A"], "B_stats": n["summary"]["B"]} for n in neutral]})
