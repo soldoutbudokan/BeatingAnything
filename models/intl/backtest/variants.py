@@ -140,7 +140,7 @@ VARIANTS.update({
 })
 
 
-# %% 22 December 2026 (reports/cricket-fresh-eyes-declaration-2026-12-22.md, part C)
+# %% 22 December 2026 (reports/cricket-sized-declaration-2026-12-28.md, part C)
 # Every prior sized by marginal likelihood on deliveries before 2019 (static/priors_test.json) with the swings of a match, a side in it, an
 # innings and a man's own day in the fit; records outside the format; newcomers of both kinds priced from the men who came before them.
 VARIANTS.update({

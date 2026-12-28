@@ -36,6 +36,7 @@ AVAIL = STATIC / "availability.csv"   # match_date, team, player_id, status (out
 PREV_SEASON_WEIGHT = 0.3              # last season's appearances count this much (squads turn over)
 HALF_LIFE_MATCHES = 5.0
 N_SIMS = 4000
+QS = (5, 25, 50, 75, 95)              # the points of the first innings' range that a forecast quotes
 WORK_HALF_LIFE, WORK_PREV = 10.0, 0.5  # usual overs: an IPL match counts half as much every ten back, last season's half again
 WORK_DAYS = 730                       # the other T20s behind the usual overs of a man without an IPL match in the window
 # the newer design's sides (chosen on 2015-18: 9.28 of the eleven named right before the team news against 8.73 by the older rule, and the
@@ -261,7 +262,7 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
     t1 = np.concatenate([p[p["first"][0]]["score"] for p in parts])
     return {"p_team1": float(res["winA"].mean()), "overlap1": over[r.team1], "overlap2": over[r.team2],
             "n_prior1": sides[r.team1]["n_prior"], "n_prior2": sides[r.team2]["n_prior"],
-            "t1_mean": float(t1.mean())}
+            "t1_mean": float(t1.mean()), **{f"q{q:02d}_t1": float(x) for q, x in zip(QS, np.percentile(t1, QS))}}
 
 
 def run(year, params_path):

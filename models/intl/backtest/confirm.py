@@ -1,5 +1,5 @@
 """The new ball model against the old on the sixteen folds of 2019 to 2026, once, by the rules declared in
-reports/cricket-fresh-eyes-declaration-2026-12-22.md (parts C and D, as amended before the run).
+reports/cricket-sized-declaration-2026-12-28.md (parts C and D, in place of an amendment of 22 December's declaration that was lost).
 
     python -m models.intl.backtest.confirm balls test       every held-out delivery: log loss, new minus old, by match (C-a, D-a)
     python -m models.intl.backtest.confirm matches odi      every held-out match, new minus old: what can stop the new model (C-b, D-b)
@@ -283,14 +283,14 @@ def made():
             "changed_since": git("status", "--porcelain", "--untracked-files=no").splitlines()}
 
 
-def once(key, part, out=OUT, again=None, fl=ORDER):
-    """Run a part and keep its result. A part that has been run is refused; with a reason it runs again, and the first result stays on file."""
+def once(key, part, out=OUT, again=None, fl=ORDER, run=None):
+    """Run a part (or `run`, of another model's confirmation) and keep its result. A part that has been run is refused; with a reason it runs again, and the first result stays on file."""
     p = Path(out) / key / "sized.json"
     s = json.loads(p.read_text()) if p.exists() else {}
     if part in s and not again:
         raise SystemExit(f"{part} {key} was run at {s[part]['made']['at']}: the comparison is made once (--again REASON to repeat it)")
     p.parent.mkdir(parents=True, exist_ok=True)
-    r = {**{"balls": balls, "matches": matches, "context": context}[part](key, fl, Path(out)), "made": made()}
+    r = {**(run or {"balls": balls, "matches": matches, "context": context}[part])(key, fl, Path(out)), "made": made()}
     if part in s:
         s.setdefault("earlier", []).append({"part": part, "run_again_because": again, **s[part]})
     p.write_text(json.dumps({**s, part: r}, indent=1) + "\n")

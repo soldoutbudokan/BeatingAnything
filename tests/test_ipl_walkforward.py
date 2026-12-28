@@ -13,6 +13,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 
+from models.intl.config import file_stamp
 from models.ipl import newmen, process
 from models.ipl import walkforward as wf
 from models.ipl.market import walkforward_score as ws
@@ -122,9 +123,12 @@ class NothingFromTheSeason(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         for q in (mock.patch.object(wf, "PROC", self.tmp), mock.patch.object(wf, "OUT", self.tmp),
-                  mock.patch.object(wf, "FORECASTS", self.tmp / "forecasts.csv"), mock.patch.object(pd.DataFrame, "to_parquet")):
+                  mock.patch.object(wf, "FORECASTS", self.tmp / "forecasts.csv"), mock.patch.object(pd.DataFrame, "to_parquet"),
+                  mock.patch.object(wf, "stamp", lambda: "of" + wf.DESIGN)):
             q.start()
             self.addCleanup(q.stop)
+        for y in (2022, 2023):                                               # what write_sim_params leaves, which is a stand-in here
+            wf.params_path(y).write_text(f'{{"season": {y}}}')
         rows = [("2021-04-10", 1, "a", "w"), ("2022-04-10", 2, "b", "x"), ("2023-03-30", 0, "c", "y"),    # another league, the day before
                 ("2023-03-31", 6, "d", "z"), ("2024-04-10", 6, "d", "z")]
         self.f = pd.DataFrame(rows, columns=["date", "runs_total", "batter", "bowler"]).assign(venue="v", reduced=False)
@@ -175,7 +179,7 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertEqual(list(got["used"].index), ["a"])                     # the fold's covariates, not the full data's
         self.assertEqual(got["ref"], pd.Timestamp("2023-03-30"))
         saved = pickle.loads((self.tmp / "model_wf_2023.pkl").read_bytes())
-        self.assertEqual((saved["cutoff"], saved["ref_date"]), ("2023-03-31", "2023-03-30"))
+        self.assertEqual((saved["cutoff"], saved["ref_date"], saved["stamp"]), ("2023-03-31", "2023-03-30", "of"))
 
     def test_covariates_come_from_the_training_deliveries(self):
         full = pd.DataFrame({"overs_per_match": [9.0, 9.0], "dob": ["1990-01-01", "1995-01-01"]}, index=["a", "later"])
@@ -184,7 +188,7 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertEqual(c.to_dict("index"), {"a": {"overs_per_match": 1.0, "dob": "1990-01-01"}})    # only the date of birth is carried over
 
     def test_the_simulator_parameters_read_only_those_deliveries(self):
-        M = types.SimpleNamespace(sized=False, m={"cutoff": "2023-03-31", "iters": 3}, blk=lambda k: np.array([[1.0, 0], [2, 0], [9, 9]]),
+        M = types.SimpleNamespace(sized=False, m={"cutoff": "2023-03-31", "iters": 3, "stamp": "of"}, blk=lambda k: np.array([[1.0, 0], [2, 0], [9, 9]]),
                                   blocks={"cs": (None, ["IPL|2021", "IPL|2022", "IPL|2023"])},
                                   bat_pos={"a": 0, "b": 1, "c": 2, "d": 3}, bowl_pos={"w": 0, "x": 1, "y": 2, "z": 3})
         got, read = {}, []
@@ -203,6 +207,7 @@ class NothingFromTheSeason(unittest.TestCase):
             M.m["iters"] = wf.MAXITER
             self.assertFalse(wf.write_params(2023, self.f, pd.DataFrame())["converged"])
         self.assertTrue(info["converged"])
+        self.assertEqual((info["stamp"], info["params"]), ("of", file_stamp(self.tmp / "sim_params_roll_2023.json")))
         self.assertEqual(set(read), {"covariates_wf_2023.parquet"})
         self.assertEqual((got["since"], got["extras_since"]), ("2019-01-01", "2020-01-01"))
         for k in ("shock", "extras", "last"):
@@ -228,6 +233,7 @@ class NothingFromTheSeason(unittest.TestCase):
         self.assertEqual(read, ["covariates_wf_2023.parquet"])
         self.assertEqual(calls, [("sim_params_roll_2023.json", "fold's", "2", st, process.N_SIMS) for st in ("pre_news", "post_toss")])
         self.assertEqual(out["team1_won"].tolist(), [0.0, 0.0])
+        self.assertEqual(set(out["made_from"]), {file_stamp(self.tmp / "sim_params_roll_2023.json")})
 
     def test_the_table_tunes_elo_before_the_first_scored_season(self):
         rng = np.random.default_rng(1)
@@ -290,8 +296,11 @@ class NothingFromTheSeason(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as said:
             wf.main(["forecast", "2022", "2023"])
             wf.main(["repaired", "2022"])
-        self.assertEqual(ran, [(2022, wf.SIMS_LONG)] * 2 + [(2023, 4000)] * 2 + [(2022, 4000)] * 4)
-        self.assertEqual(set(kept), {"process_2022.parquet", "process_2023.parquet", "process_2022_plan.parquet", "process_2022_form.parquet"})
+            wf.params_path(2022).with_name("sim_params_roll_t20_2022.json").write_text("{}")
+            with mock.patch.object(wf, "DESIGN", ""), mock.patch("models.ipl.newmen.words"), mock.patch("models.ipl.newmen.facts"):
+                wf.main(["sized", "forecast", "2022"])
+        self.assertEqual(ran, [(2022, wf.SIMS_LONG)] * 2 + [(2023, 4000)] * 2 + [(2022, 4000)] * 4 + [(2022, 4000)] * 2)     # the newer design as often as the repaired
+        self.assertEqual(set(kept), {"process_2022.parquet", "process_2023.parquet", "process_2022_plan.parquet", "process_2022_form.parquet", "process_2022_t20.parquet"})
         self.assertIn(f"2022 1 matches forecast, {wf.SIMS_LONG} simulations each", said.getvalue())
         self.assertNotIn("loss", said.getvalue())
 

@@ -79,6 +79,14 @@ def info_path(year):
     return PROC / f"wf_fold{DESIGN}_{year}.json"
 
 
+def stamp():
+    """What tells one design from another under the same name: its settings and, for the one with sized priors, its file of sizes."""
+    from models.intl.config import STATIC as SIZES, file_stamp
+    from models.ipl.config import STATIC
+    files = [STATIC / "hyper_t20.json", SIZES / "priors_t20.json"] if DESIGN else [STATIC / "hyper.json"]
+    return "|".join(file_stamp(p) for p in files)
+
+
 def settings():
     """(half-life, penalties or terms) of the design."""
     from models.ipl.final_fit import STATIC, best_hyper
@@ -139,7 +147,7 @@ def fit_fold(year, f=None, cov_all=None, styles=None, warm=None, maxiter=MAXITER
     how = dict(start=warm, tol=1e-8) if DESIGN else dict(idx=indices(f), checkpoint=ck, tol=tol)
     fitr, D, idx = fit_model(train, cov, lam, H, train["date"].max(), maxiter=maxiter, **how)
     with open(model_path(year), "wb") as fh:
-        pickle.dump(saved(fitr, D, idx, H, lam, train["date"].max(), cutoff=str(cut.date()), secs=round(time.time() - t),
+        pickle.dump(saved(fitr, D, idx, H, lam, train["date"].max(), cutoff=str(cut.date()), secs=round(time.time() - t), stamp=stamp(),
                           fg_calls=int(getattr(fitr, "nit", 0))), fh)
     cov.to_parquet(cov_path(year))
     ck.unlink(missing_ok=True)
@@ -235,7 +243,8 @@ def write_params(year, f=None, styles=None):
                      **(dict(default_env=f"IPL|{year}", choices=(captain.weights(cut, captain.table(train)), cut, train, year)) if M.sized else dict(env_alias={f"IPL|{year}": last}, default_env=last)),
                      match_shock={"sd": round(shock["sd"], 4), "innings_sd": round(shock["innings_sd"], 4),
                                   "dir": shock["dir"]})
-    info = dict(year=year, cutoff=str(cut.date()), train_rows=int(len(train)), iters=M.m["iters"], secs=M.m.get("secs"),
+    from models.intl.config import file_stamp
+    info = dict(year=year, stamp=M.m.get("stamp"), params=file_stamp(params_path(year)), cutoff=str(cut.date()), train_rows=int(len(train)), iters=M.m["iters"], secs=M.m.get("secs"),
                 converged=M.m["iters"] < MAXITER,
                 shock_sd=shock["sd"], shock_innings_sd=shock["innings_sd"], shock_matches=shock["n_matches"],
                 shock_runs_per_unit=shock["runs_per_ball_per_unit"], shock_direction_seasons=[min(runs), max(runs)],
@@ -252,7 +261,8 @@ def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
     ratings have missed so far (models/ipl/form.py). Saved as process_<year><suffix>.parquet."""
     from models.ipl import form, newmen, process
     from models.ipl.sim import Params
-    H = process.History()
+    from models.intl.config import file_stamp
+    H, made = process.History(), file_stamp(params_path(year))
     H.cov = pd.read_parquet(cov_path(year))
     if DESIGN:
         H.words, H.style = newmen.words(), newmen.facts(pd.read_parquet(PROC / "styles.parquet"))
@@ -270,7 +280,7 @@ def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
             rows.append(dict(match_id=r.match_id, date=r.date, year=year, team1=r.team1, team2=r.team2, venue=r.venue,
                              state=state, result=r.result, team1_won=0.5 if not r.winner else float(r.winner == r.team1),
                              team1_bat_first=float(H.bat_first.get(r.match_id) == r.team1),
-                             t1_actual=float(H.t1.get(r.match_id, np.nan)), sims=n, **fc))
+                             t1_actual=float(H.t1.get(r.match_id, np.nan)), sims=n, made_from=made, **fc))
         if verbose and k % 20 == 0:
             print(f"forecast {year}{suffix}: {k + 1}/{len(ms)}", flush=True)
     out = pd.DataFrame(rows)
@@ -415,7 +425,7 @@ def main(argv=None):
             print(info, "" if info["converged"] else "  *** STOPPED AT THE ITERATION LIMIT ***", flush=True)
     elif cmd == "forecast":                    # counts only: nothing here says how the forecasts did
         for y in years:
-            d = forecast_season(y, suffix=DESIGN)
+            d = forecast_season(y, 4000 if DESIGN else None, suffix=DESIGN)      # as many as `repaired`, which it is set against
             print(y, d["match_id"].nunique(), "matches forecast,", int(d["sims"].iloc[0]), "simulations each", flush=True)
     elif cmd == "balls":
         for y in years:
