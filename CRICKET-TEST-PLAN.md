@@ -212,6 +212,10 @@ Declared in `reports/cricket-test-books-declaration-2026-12-20.md`; results in
   next ODI step; OddsPapi's ODI history (25 to 30 counted requests) is worth buying once it exists.
 * IPL: the OddsPortal closing-odds file (not in the repo; `python -m models.ipl.market.closing_file PATH`) can
   price IPL 2024 and 2025 for the IPL process forecasts once the IPL walk-forward is rebuilt.
+* Test bed (December 21, `reports/cricket-test-bed-2026-12-21.md`): from January 2026 the repository prices 168
+  matches (72 IPL, 63 ODIs, 33 Tests) and no other T20 league; 64 can be scored. The T20 leagues need
+  `cricsheet.org` and the Kalshi and Polymarket hosts allowed, and the T20 model needs `numba` in a dependency file.
+  `python -m models.intl.market.testbed` scores whatever is there.
 * Cricsheet withholds Afghanistan's men's matches, so no model here can price them (28 of the unmatched ODI
   markets).
 * Prediction-market history coarsens: capture Polymarket within two months of a match. Kalshi lists Test innings
