@@ -78,3 +78,34 @@ Still before any row of the file was seen. A second reader went over the importe
   would clear zero. A price that is 15% to 30% too sure gives even a coin a weight above zero 10% to 14% of the time. The
   weights of the coin and of the forecast with projected bowling plans will stand beside the model's; a weight that the coin
   gets too says nothing about the model.
+
+## Amendment, December 28, 15:13 UTC
+
+The owner downloaded the file. It has the size and the SHA-256 that the publisher lists, and is now in `data/markets/betbetter/`.
+
+* **The test is no longer blind.** On December 23 another of the owner's sessions ran it once on a scratch copy of this branch and sent me the
+  numbers with the rows: 250 ODIs keyed; agreement with prices in hand good (median gap 0.011, correlation 0.989); model with the toss known minus
+  closing price −0.0087 [−0.0385, +0.0216]; with projected bowling plans −0.0123 [−0.0414, +0.0168]; weight on the model beside the price 0.64
+  [0.13, 1.19]; Elo's 0.31 [−0.15, 0.79]; pooled, 266 matches, −0.0071 [−0.0354, +0.0220] and 0.62 [0.13, 1.16]. The rules of the test
+  date from before anyone saw the file. This amendment changes how rows are keyed, which turns none away, and adds rows to read.
+* **Keying.** The score columns are blank in all 424 rows, so the check on the totals would turn every row away. The file has columns I did not know
+  of: format, gender and who won the toss. Only rows marked as men's ODIs are read (250). One belongs to a held-out ODI when the two sides, the day
+  (or, among rows left over, a day either side of it), the winner of the toss and the winner of the match agree. Totals count where a row has them.
+  I checked this on names, days and tosses before I read a price: each of the 250 rows has exactly one men's ODI, on the same day, with the same
+  winner of the toss.
+* **A fault in the forecasts.** The walk-forward took the batting orders from the match itself, in the version with projected bowling plans too. An
+  order says something of how the match went. C1 stays as declared, but the row to believe is a new one:
+
+| # | Quantity | Matches |
+|---|---|---|
+| C1a | the same model with orders, bowling plans and new men's roles all from earlier matches, toss known, minus closing price; and its weight beside the price as in C3 | as C1; also pooled as in C4 |
+
+  Its simulations (`odi_base:same`) were made on December 23 for another comparison. Nobody has set them against these prices.
+* **In money, as context.** One unit on every side that a forecast makes worth 5% or more at the closing price: once at the price without
+  a margin, once with 4% added to both sides.
+* **The rebuilt model.** The ODI model being rebuilt (`reports/cricket-fresh-eyes-declaration-2026-12-22.md`, part D) gets the same tests, once, after
+  its sixteen-fold run and whatever that run says: N1, its forecast with the toss known minus the closing price; N3, its weight beside the price; both
+  also pooled. Nothing in it was chosen on these matches: its settings come from 2015 to 2018, its sizes from deliveries before 2019. I will call
+  it better than the closing price only if N1's interval lies below zero, and say that it knows something the price does not only if N3's
+  interval lies above zero and above the coin's weight. It is a second look at the same 250 prices, so an interval that only just clears zero is a
+  reason for a test on new matches, not for a bet.
