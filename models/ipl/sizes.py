@@ -77,12 +77,14 @@ def size(year, rounds=8, probes=6, start=None, hold=False, way=None):
     pri, W0 = begin(year, D, start)
     say = lambda s: print(f"{time.strftime('%H:%M')} {year} {s}", flush=True)
     say(f"{len(f):,} deliveries, {D.p:,} rows")
+    y = f["y"].to_numpy().copy()
+    del f                            # a gigabyte or two that the rounds do not need
 
     def keep(priors, T, r, W):
         at(year).write_text(json.dumps(priors))
         at(year).with_suffix(".pkl").write_bytes(pickle.dumps(dict(W=W, blocks=D.blocks)))
         T.to_csv(at(year).with_suffix(".csv"), index=False)
-    return PR.size(X, f["y"].to_numpy(), w, D, lam, W0, pri, rounds, probes, say=say, keep=keep, way=way or (0.5 if pri else 1.0),
+    return PR.size(X, y, w, D, lam, W0, pri, rounds, probes, say=say, keep=keep, way=way or (0.5 if pri else 1.0),
                    hold=["ridge_" + b for b in RANDOM] if hold else ())
 
 

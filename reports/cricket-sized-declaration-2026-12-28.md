@@ -24,11 +24,46 @@ So the matches are fresh for the size of the gain, not for every idea behind it.
 
 The size of every prior comes from deliveries before 2019. Terms are chosen on held-out 2015 to 2018: a term stays if it lowers the held-out log loss per delivery
 summed over those seasons. The choice is still open: the earlier work found gaps in the ODI model (how a wicket's price moves through an innings, a stretch of a
-batter's own score, bowlers who hardly bowl) and one in the T20 model, and the terms for them were lost. They are worked out again on 2015 to 2018, and the
+batter's own score, bowlers who hardly bowl) and one in the T20 model, and the terms for them were lost. They are worked out again on 2015 to 2018 (the next section says what came of it), and the
 design is frozen, by a commit of its settings and sizes, before the runs below. The runs refuse fits made with other settings or sizes.
+
+**Frozen.** ODIs: December 29, 2026, with the commit that brings this paragraph; `odi_sized` with `static/priors_odi.json` as it stands there. One rehearsal came before it, on
+the ODIs of 2018: 101 decided matches, two-way log loss 0.575 new and 0.601 old before the toss (new minus old -0.026, interval -0.049 to -0.004). The sizes had seen 2018, so this
+flatters the new model a little. Both models are simulated 4,000 times a match. Tests and the IPL are frozen in the same way before their own runs, each on its own date.
 
 Batting orders, bowling plans and new men's roles come from earlier matches, by the same rule for both models in Tests and ODIs. In the IPL each design has its
 own rule for the side and its order, as each would be published.
+
+## Before the freeze: what the first reviewers led to
+
+Two fresh reviewers read the data and the designs on December 28, before anything of 2019 to 2026 was scored. No result of those years was looked at for what follows.
+
+**Wrong inputs, corrected for both models.** The IPL build read ages, countries and playing roles from a file that nothing made, and went on without it: 98.6% of the
+deliveries had no age, and overseas players without an international record in the archive passed for Indians. The overs a Test had room for were set, for a match that was
+won, at ten more than it used; so with less than ten overs left the fourth innings had only draws in it. A side in the IPL lost its home ground in a season when other sides'
+matches were moved there.
+
+**Terms tried and left out.** On top of the finished fits, with everything else held, judged on the held-out deliveries of the next year
+(log loss per 1,000 deliveries, new minus old, z by match; spreads of 0.03 and 0.10 were tried and the better one is shown):
+
+| Term | ODIs 2015 to 2017 | Tests 2015 to 2018 |
+|---|---|---|
+| Bowlers by how much they bowl | +0.065 (2.0) | +0.027 (0.9) |
+| A batter's own score, by innings | -0.057 (-2.2), the other spread +0.124 | -0.011 (-0.6) |
+| His score from 80 to 99 | +0.012 (3.3) | +0.003 (1.4) |
+| The same, first innings only | 0.000 (-0.1) | 0.000 (0.0) |
+| His score from 30 to 39, first innings | +0.010 (2.2) | 0.000 (0.2) |
+| Price of a wicket: innings by five overs by wickets | -0.005 (-0.3) | |
+| First five overs, by year | -0.001 (-0.1) | |
+| The bowler's overs so far | -0.018 (-0.8) | |
+| Second innings, by what the toss winner chose | | +0.006 (0.8) |
+| Third and fourth innings, the same | | +0.011 (0.9) |
+| Day-night Tests, all and spin | | +0.001 (0.6) |
+| Day-night Tests, by innings | | -0.001 (-0.9) |
+| Day-night Tests, by the age of the ball | | 0.000 (0.3) |
+
+One of them reaches z = -2.2, at one of its two spreads, and is worse at the other. Out of some forty tries that is what chance gives, so none is taken. This stands in for the
+terms that were lost: the designs of Tests and ODIs go into the runs without them.
 
 ## The runs, each made once
 

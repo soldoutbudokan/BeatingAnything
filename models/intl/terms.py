@@ -26,7 +26,6 @@ TERMS = {
     "pos12": ("first innings: score x wickets; second: lead x wickets", "sides bat otherwise at 450 for 3 than at 150 for 3"),
     "lead3": ("third innings: lead x wickets", "setting a target"),
     "setup": ("third innings: lead x overs left in the match", "swinging before a declaration, blocking when behind"),
-    "toss2": ("second innings: of the side that chose to field, or that was sent to field x overs bowled", "whether the pitch the captain saw stays as it was"),
     "toss": ("first innings: put in, or chose to bat x overs bowled", "what the captain who won the toss saw in the pitch"),
     "need4": ("fourth innings: runs needed x wickets", "**the chase or the block**"),
     "rr4": ("fourth innings: runs needed an over x overs left", "batting out time"),
