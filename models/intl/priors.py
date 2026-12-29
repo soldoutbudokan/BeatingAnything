@@ -53,7 +53,7 @@ from models.ipl.fit import FREE, REF, _softmax_grad, _xw
 
 # what a ball's rates owe to the state of the match and to the kind of men facing each other, not to who or where they are
 SITUATION = ("level", "io", "ipw", "cell", "bf", "wk", "rbf", "chase", "chase_w", "chase_hi", "ev", "spin_ov", "rules", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "mo",
-             "mo_spin", "lead3", "setup", "toss", "pos12", "need4", "rr4", "spell", "tail", "sub", "sub_lhb", "sub_ph", "bat_role", "bowl_role")
+             "mo_spin", "lead3", "setup", "toss", "toss2", "pos12", "need4", "rr4", "spell", "tail", "sub", "sub_lhb", "sub_ph", "bat_role", "bowl_role")
 KM = len(FREE)
 NAMES = [CLASSES[k] for k in FREE]
 GROUPS = [[k for k in range(KM) if k not in DISMISSED and k not in EXTRAS], DISMISSED, EXTRAS]   # runs, dismissals, extras

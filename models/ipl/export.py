@@ -289,7 +289,7 @@ def history(P, styles):
     if not P.raw.get("captain"):
         return None
     H = process.History()
-    H.words, H.style = newmen.words(), newmen.facts(styles)
+    H.words, H.born, H.style = newmen.words(), newmen.born(), newmen.facts(styles)
     return H
 
 

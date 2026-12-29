@@ -5,7 +5,8 @@ import json
 import numpy as np
 import pandas as pd
 
-from models.ipl.config import DOB, PEOPLE, PROC
+from models.ipl import players
+from models.ipl.config import PEOPLE, PROC
 
 TEAM_ALIASES = {"Royal Challengers Bangalore": "Royal Challengers Bengaluru", "Kings XI Punjab": "Punjab Kings",
                 "Delhi Daredevils": "Delhi Capitals", "Rising Pune Supergiants": "Rising Pune Supergiant"}
@@ -25,10 +26,8 @@ def canon_team(t):
 
 def meta_country():
     """Country per cricsheet id from cricketdata player_meta (rows whose Cricinfo id disagrees with the
-    cricsheet register are dropped, as in the styles builder). Empty if the file is absent."""
-    if not DOB.exists():
-        return pd.Series(dtype=object)
-    m = pd.read_csv(DOB, dtype=str).dropna(subset=["cricsheet_id", "country"]).drop_duplicates("cricsheet_id")
+    cricsheet register are dropped, as in the styles builder)."""
+    m = players.table().dropna(subset=["country"])
     if PEOPLE.exists():
         ppl = pd.read_csv(PEOPLE, dtype=str).set_index("identifier")
         keys = ppl[[c for c in ppl.columns if c.startswith("key_cricinfo")]].reindex(m["cricsheet_id"])

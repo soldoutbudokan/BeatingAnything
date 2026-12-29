@@ -9,10 +9,13 @@ import sys
 import time
 
 from models.fetch import fetch
+from models.intl.config import META_RDA
+from models.intl.run_all import META_URL
 from models.ipl.config import ALL_ZIP, EXPORT, PEOPLE, PROC, ROOT
 
 URLS = {ALL_ZIP: "https://cricsheet.org/downloads/all_male_json.zip",
-        PEOPLE: "https://cricsheet.org/register/people.csv"}
+        PEOPLE: "https://cricsheet.org/register/people.csv",
+        META_RDA: META_URL}
 
 
 def step(name, outputs, fn, force=False, inputs=()):

@@ -17,6 +17,7 @@ from models.intl.config import file_stamp
 from models.ipl import newmen, process
 from models.ipl import walkforward as wf
 from models.ipl.market import walkforward_score as ws
+from models.ipl.prep import AGE_LABELS
 
 try:
     import numba
@@ -297,7 +298,7 @@ class NothingFromTheSeason(unittest.TestCase):
             wf.main(["forecast", "2022", "2023"])
             wf.main(["repaired", "2022"])
             wf.params_path(2022).with_name("sim_params_roll_t20_2022.json").write_text("{}")
-            with mock.patch.object(wf, "DESIGN", ""), mock.patch("models.ipl.newmen.words"), mock.patch("models.ipl.newmen.facts"):
+            with mock.patch.object(wf, "DESIGN", ""), mock.patch("models.ipl.newmen.words"), mock.patch("models.ipl.newmen.born"), mock.patch("models.ipl.newmen.facts"):
                 wf.main(["sized", "forecast", "2022"])
         self.assertEqual(ran, [(2022, wf.SIMS_LONG)] * 2 + [(2023, 4000)] * 2 + [(2022, 4000)] * 4 + [(2022, 4000)] * 2)     # the newer design as often as the repaired
         self.assertEqual(set(kept), {"process_2022.parquet", "process_2023.parquet", "process_2022_plan.parquet", "process_2022_form.parquet", "process_2022_t20.parquet"})
@@ -539,6 +540,21 @@ class NewMen(unittest.TestCase):
         self.assertEqual((out["quick"]["bowl"]["sub"], out["quick"]["bowl"]["b"]), ("pace_U", ["pace", "front"]))
         self.assertEqual(set(out["sub"]), {"bowl"})                                       # the twelfth man bowls and does not bat
         self.assertEqual(bowl["spin_part"]["sub"], "spin_U")                              # the priors themselves stay as they are
+
+    def test_a_newcomer_is_rated_at_his_age(self):
+        born = {"boy": pd.Timestamp("2005-06-01"), "old": pd.Timestamp("1985-01-01")}
+        age = newmen.ages(born, ["boy", "who", "old", "boy"], "2024-04-06")
+        self.assertEqual({p: AGE_LABELS[k] for p, k in age.items()}, {"boy": "<20", "old": "38+"})
+        steps = [[float(k)] for k in range(len(AGE_LABELS))]
+        P = types.SimpleNamespace(raw=dict(batters={}, bowlers={}, sub={}, batter_priors={r: {"b": [100.0]} for r in newmen.BAT_SLOT_ROLE},
+                                           bowler_priors={f"{g}_{l}": {"b": [0.0]} for g in ("pace", "spin") for l in ("part", "reg", "front")},
+                                           new_age={"bat": steps, "bowl_pace": steps, "bowl_spin": [[-x[0]] for x in steps]}))
+        out = newmen.records(P, ["boy", "who", "old"], [{"id": "old"}], {}, {}, {"old": True}, age)
+        self.assertEqual([out[p]["bat"]["b"] for p in ("boy", "who", "old")], [[100.0], [100.0], [110.0]])
+        self.assertEqual(out["old"]["bowl"]["b"], [-10.0])
+        self.assertEqual(P.raw["batter_priors"]["open"]["b"], [100.0])                    # the priors stay as they are
+        del P.raw["new_age"]                                                              # parameters written before 28 December 2026
+        self.assertEqual(newmen.records(P, ["old"], [], {}, {}, {}, age)["old"]["bat"]["b"], [100.0])
 
     def test_a_style_read_off_his_figures_is_not_used(self):
         st = pd.DataFrame(dict(bat_hand=["L", None], bowl_subtype=["SLA", "OB"], bowl_group=["spin", "spin"], style_inferred=[False, True]), index=["a", "b"])

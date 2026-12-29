@@ -154,19 +154,17 @@ def main():
     rows: dict[str, dict] = {}
 
     # --- primary dataset
-    pm_path = GH / "cricketdata_player_meta.csv"
+    from models.ipl.players import table
     pm = {}
-    if pm_path.exists():
-        with open(pm_path, newline="", encoding="utf-8") as fh:
-            for r in csv.DictReader(fh):
-                cid = r["cricsheet_id"]
-                if cid not in people or cid in pm:
-                    continue
-                p = people[cid]
-                keys = {p["key_cricinfo"], p["key_cricinfo_2"], p["key_cricinfo_3"]} - {""}
-                if keys and r["cricinfo_id"] not in keys:
-                    continue  # id bridge disagrees with cricsheet register -> distrust row
-                pm[cid] = r
+    for r in table().drop(columns="dob").fillna("").to_dict("records"):
+        cid = r["cricsheet_id"]
+        if cid not in people or cid in pm:
+            continue
+        p = people[cid]
+        keys = {p["key_cricinfo"], p["key_cricinfo_2"], p["key_cricinfo_3"]} - {""}
+        if keys and r["cricinfo_id"] not in keys:
+            continue  # id bridge disagrees with cricsheet register -> distrust row
+        pm[cid] = r
     sec = secondary(by_cricinfo)
 
     ids = set(pm) | set(sec) | {i for i in balls if i in people}

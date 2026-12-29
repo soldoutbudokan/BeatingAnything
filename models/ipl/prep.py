@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 
 from models.intl.prep import ROLE_INNINGS, bat_role, bat_roles, bowl_roles, crease, free_hits
-from models.ipl.config import CLASSES, DOB, FRAME, FRANCHISE, PEOPLE, PROC, STYLES, TIER_OF, TIERS
+from models.ipl import players
+from models.ipl.config import CLASSES, FRAME, FRANCHISE, PEOPLE, PROC, STYLES, TIER_OF, TIERS
 
 BF_EDGES = [0, 1, 3, 6, 10, 15, 20, 30, 45, 10**6]   # balls-faced buckets: 0,1-2,3-5,6-9,10-14,15-19,20-29,30-44,45+
 BF_LABELS = ["0", "1-2", "3-5", "6-9", "10-14", "15-19", "20-29", "30-44", "45+"]
@@ -18,18 +19,14 @@ AGE_EDGES = [0, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38]   # age buckets; index l
 AGE_LABELS = ["<20", "20-21", "22-23", "24-25", "26-27", "28-29", "30-31", "32-33", "34-35", "36-37", "38+", "unknown"]
 BOWL_CUTS = (1.5, 2.75)        # overs a match that part a part-timer from a regular bowler, and a regular from a front-line one
 HOME_MATCHES, HOME_SHARE = 3, 0.8      # a ground's side in a league season: at least three matches there, the same side in 80% of them
+STAYS = 0.5                  # and of a ground that was its own the season before, half of them: relocated matches of others are played there too
 KNOCK_OUT = "final|qualifier|eliminat|knockout|challenger|play-?off"       # the stages of a season after its league matches
 
 
 def load_dob():
     """Birth dates by cricsheet id; ESPN's where the table has none (models/intl/players_espn.py)."""
     from models.intl.players_espn import known
-    espn = known()["dob"].dropna()
-    if not DOB.exists():
-        return espn
-    m = pd.read_csv(DOB, dtype={"cricsheet_id": str}).dropna(subset=["cricsheet_id", "dob"])
-    m = m.drop_duplicates("cricsheet_id")
-    return pd.Series(pd.to_datetime(m["dob"].astype(float), unit="D").to_numpy(), index=m["cricsheet_id"].to_numpy()).combine_first(espn)
+    return players.table().set_index("cricsheet_id")["dob"].dropna().combine_first(known()["dob"].dropna())
 
 
 def age_bucket(age):
@@ -127,16 +124,23 @@ def load_styles(b):
 
 def home_sides(m):
     """The side at home in each match, by match_id: of a league, the one side that plays in at least 80% of the season's league-stage matches at
-    the ground (three or more); None in internationals and at shared or neutral grounds. The fixture list says it before a ball is bowled. The
+    the ground (three or more), or in half of them if the ground was its own by that count the season before; None in internationals and at shared or neutral grounds. The fixture list says it before a ball is bowled. The
     knock-outs do not count towards it, since others play them at the same ground, but a side that reaches one there is at home."""
     m = m[m["comp"].astype(str) != "T20I"]
-    m = pd.DataFrame({"id": m["match_id"].to_numpy(), "at": m["comp_season"].astype(str).to_numpy() + "|" + m["venue"].astype(str).to_numpy(),
+    m = pd.DataFrame({"id": m["match_id"].to_numpy(), "season": m["comp_season"].astype(str).to_numpy(), "venue": m["venue"].astype(str).to_numpy(),
                       "a": m["team1"].astype(str).to_numpy(), "b": m["team2"].astype(str).to_numpy(),
                       "league": ~m["stage"].astype(str).str.contains(KNOCK_OUT, case=False).to_numpy()})
+    m["at"] = m["season"] + "|" + m["venue"]
     n = m[m["league"]].groupby("at").size()
     t = m[m["league"]].melt(id_vars=["id", "at"], value_vars=["a", "b"], value_name="side").groupby(["at", "side"]).size().rename("k").reset_index()
-    t = t[(t["at"].map(n) >= HOME_MATCHES) & (t["k"] >= HOME_SHARE * t["at"].map(n))].drop_duplicates("at", keep=False)
-    side = m["at"].map(t.set_index("at")["side"])
+    t = t[t["at"].map(n) >= HOME_MATCHES]
+    own = t[t["k"] >= HOME_SHARE * t["at"].map(n)].drop_duplicates("at", keep=False)
+    # the season before, of the same league: names sort by year within one
+    names, one = sorted(m["season"].unique()), own.set_index("at")["side"].to_dict()
+    before = {b: a for a, b in zip(names, names[1:]) if a.split("|")[0] == b.split("|")[0]}
+    was = [one.get(f"{before.get(at.split('|')[0] + '|' + at.split('|')[1])}|{at.split('|')[2]}") for at in t["at"]]
+    stays = t[(was == t["side"]) & (t["k"] >= STAYS * t["at"].map(n)) & ~t["at"].isin(own["at"])]
+    side = m["at"].map(pd.concat([own, stays]).set_index("at")["side"])
     return pd.Series(side.where((side == m["a"]) | (side == m["b"]), None).to_numpy(), index=m["id"].to_numpy())
 
 

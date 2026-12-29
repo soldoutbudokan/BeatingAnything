@@ -994,6 +994,10 @@ def write_sim_params(M, BAT, BOWL, pri_b, pri_w, ex, pool, venues, styles, names
                               "spin": int(r.startswith("spin"))} for r, v in pri_w.items()},
         "extras": ex,
     }
+    if M.sized and "bat_age" in M.blocks:      # what a new man's age adds to his place's prior, which stands at an unknown age (newmen.records)
+        na = len(AGE_LABELS)
+        ages = {"bat": M.blk("bat_age"), "bowl_pace": M.blk("bowl_age")[:na], "bowl_spin": M.blk("bowl_age")[na:2 * na]}
+        params["new_age"] = {k: [r3(v - x[na - 1]) for v in x] for k, x in ages.items()}
     if env_spin:
         params["env_spin"] = env_spin
     if M.sized:

@@ -85,7 +85,7 @@ class History:
         self.t1 = i1.groupby("match_id")["runs_total"].sum()
         self.home = home_sides(m.assign(comp_season="IPL|" + m["year"].astype(str)))      # the fixture list says it before the season
         self.cov = pd.read_parquet(PROC / "covariates.parquet")
-        self.words, self.style = None, None      # what is known of men without a record (models/ipl/newmen.py): set for the newer design
+        self.words, self.style, self.born = None, None, {}      # what is known of men without a record (models/ipl/newmen.py): set for the newer design
         self.nat, _ = nationality(pd.read_parquet(PROC / "matches.parquet"))
         self.avail = (pd.read_csv(AVAIL, dtype=str, parse_dates=["match_date", "known_at"]) if AVAIL.exists()
                       else pd.DataFrame(columns=["match_date", "team", "player_id", "status", "known_at", "source"]))
@@ -253,7 +253,9 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
         over[t] = len(set(s["xii"]) & set(actual.get(t, []))) / max(len(s["xii"]), 1)
     A, B = ({"name": t, **{k: sides[t][k] for k in ("order", "coming", "plan", "attack")}} for t in (r.team1, r.team2))
     if getattr(H, "words", None) is not None:
-        P.new = {p: x for s in sides.values() for p, x in newmen.records(P, s["order"], [*s["plan"], *s["attack"]], *H.style).items()}
+        plans = [(s["order"], [*s["plan"], *s["attack"]]) for s in sides.values()]
+        P.new = {p: x for order, plan in plans for p, x in
+                 newmen.records(P, order, plan, *H.style, newmen.ages(H.born, [*order, *(b["id"] for b in plan)], r.date)).items()}
     first = H.bat_first.get(r.match_id)
     bf = None if state == "pre_news" else ("A" if first == r.team1 else "B")
     home = {r.team1: "A", r.team2: "B"}.get(H.home.get(r.match_id)) if P.raw.get("ha") is not None else None

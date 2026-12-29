@@ -1158,7 +1158,7 @@ def write_sim_params(M, f, BAT, BOWL, pri_b, pri_w, ex, pool, venues, shock, sty
         params["team_prior"]["other"] = {side: r3(M.blk(side + "_tier")[0]) for side in ("bat", "bowl")}
     # after a wicket, who is in with whom, the ball of the over, a man's own score, a bowler's first over, the end and start of a day;
     # the third innings' lead by the time left; what the toss said of the pitch; spin by five overs
-    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "toss", "spin_ov"):
+    for b in ("since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "toss", "toss2", "spin_ov"):
         if b in M.blocks:
             params[b] = r3(M.blk(b).ravel())
     params.update({k: v for b, d in (("since", {"since_edges": SINCE_EDGES, "since_end": SINCE_END}), ("mark", {"mark_edges": MARKS}),

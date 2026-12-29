@@ -103,6 +103,15 @@ class OfTheDelivery(unittest.TestCase):
         # g2 has no such side, g3 too few matches, internationals none; a knock-out between two others leaves the ground's side as it is
         self.assertEqual(home.to_dict(), {"1": "A", "2": "A", "3": "A", "9": "A"})
 
+    def test_a_side_keeps_its_ground_when_others_are_moved_there(self):
+        """Delhi and Jaipur in 2025: half the matches are enough at a ground that was the side's the season before."""
+        rows = [(y, "g1", "A", o) for y, o in ((2024, "B"), (2024, "C"), (2024, "D"), (2025, "B"), (2025, "C"))] + [(2025, "g1", "C", "D"), (2025, "g1", "B", "D")]
+        rows += [(2026, "g1", "A", "B"), (2026, "g1", "C", "D"), (2026, "g1", "A", "D"), (2025, "g2", "B", "A"), (2025, "g2", "B", "C"), (2025, "g2", "C", "D")]
+        m = pd.DataFrame(rows, columns=["year", "venue", "team1", "team2"]).assign(comp="IPL", stage="")
+        m["comp_season"], m["match_id"] = "IPL|" + m["year"].astype(str), [str(k) for k in range(len(m))]
+        # 2026 is a season after one in which it was not the ground's by the count of 80%
+        self.assertEqual(home_sides(m).dropna().to_dict(), {str(k): "A" for k in range(5)})
+
 
     def test_leagues_and_dates_with_twelve_men_a_side(self):
         self.assertEqual([twelve("IPL", d) for d in ("2022-05-29", "2023-04-01", "2027-04-01")], [False, True, True])

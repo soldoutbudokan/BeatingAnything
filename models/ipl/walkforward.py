@@ -265,7 +265,7 @@ def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
     H, made = process.History(), file_stamp(params_path(year))
     H.cov = pd.read_parquet(cov_path(year))
     if DESIGN:
-        H.words, H.style = newmen.words(), newmen.facts(pd.read_parquet(PROC / "styles.parquet"))
+        H.words, H.born, H.style = newmen.words(), newmen.born(), newmen.facts(pd.read_parquet(PROC / "styles.parquet"))
     n = n or (process.N_SIMS if year >= MAIN_FROM else SIMS_LONG)
     P = Params.load(params_path(year))
     F, unit = (form.load(year), form.unit_of(year)) if corrected else (None, None)

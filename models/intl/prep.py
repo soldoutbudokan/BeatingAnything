@@ -304,22 +304,32 @@ def overs_available(matches):
     return {c: quantiles(S) for c, S in out.items()}
 
 
+def room_after(q, gone):
+    """The overs a Test usually has room for once it has lasted so many: the median of the capacities q above that, or the largest of q."""
+    q = np.sort(np.asarray(q, float))
+    still = np.array([np.median(q[k:]) for k in range(len(q))] + [q[-1]])
+    return still[np.searchsorted(q, gone, side="right")]
+
+
 def time_left(b, m, avail_q, ahead=None):
     """For each delivery: the overs its match had room for (avail), the overs left (rem_ov), and in a fourth innings the bucket of
-    runs needed an over by overs left (rr4_b). A draw had room for what it used; any other match for ten more than it used, or for
-    what that country's Tests usually have when that is more. ahead (a mask): deliveries of matches a forecast has yet to see the end of,
-    for which it is what Tests there that have lasted so long usually have room for."""
-    typical = {c: float(np.median(q)) for c, q in avail_q.items()}
-    used = m["m_legal"] / 6.0
-    room = np.where(m["result"].astype(str) == "draw", used, np.maximum(used + 10, m["country"].astype(str).map(typical).fillna(typical["_pooled"])))
+    runs needed an over by overs left (rr4_b). A draw had room for what it used. A match that was won had room for
+    what Tests there that last so long usually have room for, and at least for the days it left unplayed, at a fifth of the usual Test a
+    day. (Until 28 December 2026 a win had room for ten overs more than it used, so that with less than ten left only draws were seen.)
+    ahead (a mask): deliveries of matches a forecast has yet to see the end of, for which it is what Tests there that have lasted so long
+    usually have room for."""
+    used, where_m = (m["m_legal"] / 6.0).to_numpy(), m["country"].astype(str).to_numpy()
+    unplayed = 5 - np.minimum(m["n_days"].to_numpy(), 5) if "n_days" in m else np.zeros(len(m))
+    room = used.copy()
+    for c in np.unique(where_m):
+        q, k = avail_q.get(c, avail_q["_pooled"]), (where_m == c) & (m["result"].astype(str) != "draw").to_numpy()
+        room[k] = np.maximum(room_after(q, used[k]), used[k] + unplayed[k] * np.median(q) / 5)
     avail = b["match_id"].map(pd.Series(np.minimum(room, TEST_OVERS_NOMINAL + 10), index=m["match_id"])).astype("float32")
     if ahead is not None:
         gone, where = b["m_legal_before"].to_numpy() / 6.0, b["country"].astype(str).to_numpy()
         for c in np.unique(where[ahead]):
-            q = np.sort(np.asarray(avail_q.get(c, avail_q["_pooled"]), float))
-            still = np.array([np.median(q[k:]) for k in range(len(q))] + [q[-1]])      # the median of those longer than the first k
             k = ahead & (where == c)
-            avail[k] = still[np.searchsorted(q, gone[k], side="right")]
+            avail[k] = room_after(avail_q.get(c, avail_q["_pooled"]), gone[k])
     rem = (avail - b["m_legal_before"] / 6.0).clip(lower=1.0)
     rr = ((b["target"] - b["score_before"]) / rem).fillna(0)
     return {"avail": avail, "rem_ov": rem.astype("float32"),

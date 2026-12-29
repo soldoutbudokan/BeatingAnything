@@ -306,6 +306,10 @@ def build_design(f, idx, fmt, lam):
             nt, chose = len(TOSS_OVERS), f["chose"].to_numpy().astype(np.int64)
             D.add("toss", [f"{who}_from_{o}" for who in ("put_in", "chose") for o in TOSS_OVERS], "toss")
             put("toss", chose * nt + np.searchsorted(TOSS_OVERS, f["over"].to_numpy(), side="right") - 1, mask=(inn == 0) & (chose >= 0))
+        if "toss2" in lam:   # the reply: of a side that chose to field, and of one that had to
+            nt, chose = len(TOSS_OVERS), f["chose"].to_numpy().astype(np.int64)
+            D.add("toss2", [f"{who}_from_{o}" for who in ("chose_to_field", "sent_to_field") for o in TOSS_OVERS], "toss2")
+            put("toss2", chose * nt + np.searchsorted(TOSS_OVERS, f["over"].to_numpy(), side="right") - 1, mask=(inn == 1) & (chose >= 0))
         p12 = f["pos12_b"].to_numpy().astype(np.int64)
         D.add("pos12", [f"pos{b}_wk{g}" for b in range(10) for g in range(3)], "sit")
         put("pos12", np.where(p12 >= 0, p12 * 3 + wkg, -1))

@@ -128,7 +128,7 @@
     // optional tables: the deliveries after a wicket, who is in with whom in the lower order, the ball of the over, a man's own score,
     // a bowler's first over, the end and the start of a day; Tests: the third innings' lead by the time left, the first innings by what the
     // winner of the toss chose; ODIs: spin by five overs
-    ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps', 'setup', 'toss', 'spin_ov'].forEach(function (k) { P[k] = f64(raw[k]); });
+    ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'stumps', 'setup', 'toss', 'toss2', 'spin_ov'].forEach(function (k) { P[k] = f64(raw[k]); });
     P.captain = captainOf(raw.captain, P.isTest); P.next = nextOf(raw.next, P.isTest);
     if (P.isTest) {
       ['mo', 'mo_spin', 'pos12', 'lead3', 'need4', 'rr4', 'spell', 'tail'].forEach(function (k) { P[k] = f64(raw[k]); });
@@ -660,6 +660,7 @@
         for (c = 0; c < NC; c++) ovAdd[c] += P.mo[mob + c] + (spin ? P.mo_spin[mob + c] : 0) + P.spell[spb + c];
       }
       if (P.toss && x.inn === 1 && x.chose >= 0) { var toOff = (x.chose * P.raw.toss_overs.length + bl(P.raw.toss_overs, o)) * NC; for (c = 0; c < NC; c++) ovAdd[c] += P.toss[toOff + c]; }
+      if (P.toss2 && x.inn === 2 && x.chose >= 0) { var t2Off = (x.chose * P.raw.toss_overs.length + bl(P.raw.toss_overs, o)) * NC; for (c = 0; c < NC; c++) ovAdd[c] += P.toss2[t2Off + c]; }
       if (P.spin_ov && spin) { var soOff = Math.floor(o / 5) * NC; for (c = 0; c < NC; c++) ovAdd[c] += P.spin_ov[soOff + c]; }
       var lio = 0;
       for (var step = 0; step < 30 && !done && lio < 6; step++) {

@@ -97,6 +97,8 @@ class Rows(unittest.TestCase):
         self.assertEqual(got, ["put_in_from_0", "put_in_from_0", "chose_from_20", "put_in_from_40", "chose_from_80", None, None, None])
         m = pd.DataFrame({"match_id": [1, 2, 3], "toss_decision": ["bat", "field", None]})
         self.assertEqual(prep.chose_to_bat(pd.DataFrame({"match_id": ["2", "1", "3", "1", "4"]}), m).tolist(), [0, 1, -1, 1, -1])
+        got = self.read("test", [at(2, 0, 0), at(2, 45, 0), at(2, 79, 1), at(2, 5, -1), at(1, 5, 0), at(3, 5, 1)], "toss2", toss2=1.0)
+        self.assertEqual(got, ["chose_to_field_from_0", "chose_to_field_from_40", "sent_to_field_from_40", None, None, None])
 
     def test_spin_by_five_overs(self):
         got = self.read("odi", [dict(over=o, bowl_spin=s) for o, s in ((0, True), (4, True), (12, True), (49, True), (12, False))], "spin_ov", spin_ov=1.0)
@@ -191,16 +193,19 @@ class State(unittest.TestCase):
         self.assertEqual((f["lead3_b"].tolist()[:2], f["lead3_b"].iloc[3], f["need4_b"].tolist()), ([-1, -1], -1, [-1, -1, -1, at(200, NEED4_EDGES)]))
 
     def test_overs_left(self):
-        """A drawn match had room for the overs it used; one that was won for ten more, or for what the country's Tests usually have if that
-        is more; none for more than a full five days and ten overs. The fourth innings reads the rate against what is left."""
+        """A drawn match had room for the overs it used; one that was won for what the country's Tests that last so long usually have, and for
+        the days it left unplayed; none for more than a full five days and ten overs. The fourth innings reads the rate against what is left."""
         m = pd.DataFrame(dict(match_id=["d", "w", "s"], m_legal=[6 * 400, 6 * 380, 6 * 200], result=["draw", "won", "won"], country=["A", "A", "Nowhere"]))
         b = pd.DataFrame(dict(match_id=["d", "d", "w", "s"], inn=[1, 4, 4, 2], m_legal_before=[0, 6 * 350, 6 * 340, 6 * 150], target=[np.nan, 300.0, 210.0, np.nan],
                               score_before=[0, 150, 10, 5]))
         q = prep.time_left(b, m, {"A": [300, 380, 460], "_pooled": [340, 350, 360]})
-        self.assertEqual([round(float(x)) for x in q["avail"]], [400, 400, 390, 350])
-        self.assertEqual([round(float(x)) for x in q["rem_ov"]], [400, 50, 50, 200])
+        self.assertEqual([round(float(x)) for x in q["avail"]], [400, 400, 460, 350])
+        self.assertEqual([round(float(x)) for x in q["rem_ov"]], [400, 50, 120, 200])
         cell = lambda rr, left: (np.searchsorted(RR4_EDGES, rr, side="right") - 1) * 4 + np.searchsorted(REM4_EDGES, left, side="right") - 1
-        self.assertEqual(q["rr4_b"].tolist(), [-1, cell(150 / 50, 50), cell(200 / 50, 50), -1])
+        self.assertEqual(q["rr4_b"].tolist(), [-1, cell(150 / 50, 50), cell(200 / 120, 120), -1])
+        # won on the fourth day after 380 overs: a day unplayed, a fifth of the usual 350, on top of them
+        days = prep.time_left(b, m.assign(n_days=[5, 4, 5]), {"A": [340, 350, 390], "_pooled": [340, 350, 360]})
+        self.assertEqual([round(float(x)) for x in days["avail"]], [400, 400, 450, 350])
         long = prep.time_left(b.iloc[[0]], m.assign(m_legal=6 * 900), {"_pooled": [340]})
         self.assertEqual(float(long["avail"].iloc[0]), 460.0)
 
@@ -220,6 +225,26 @@ class Toss(unittest.TestCase):
         self.assertAlmostEqual(got["Y"], (0 + 2 * all_) / (1 + 2), delta=1e-3)
         self.assertEqual(set(got), {"_default", "X", "Y"})
         self.assertEqual(toss_shares(m, day), toss_shares(m.iloc[:-1], day))      # nothing from the day itself
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_reply_goes_by_it_too(self):
+        sp = synthetic_params("test")
+        row = lambda wicket: [0.0, 0.0, 0.0, wicket, *[0.0] * 7]
+        no = [v for _ in range(8) for v in row(0.0)]
+        sp.update(toss=no, toss_overs=[0, 20, 40, 80], toss_bat={"_default": 0.5})
+        after = {**sp, "toss2": [v for w in (0.8, 0.8, 0.8, 0.8, -0.8, -0.8, -0.8, -0.8) for v in row(w)]}
+        A, B, opts = synthetic_team("X"), synthetic_team("Y"), {"country": "X", "home": "A", "batFirst": "A", "diag": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            def run(p, toss):
+                files = [Path(tmp) / x for x in ("p.json", "jobs.json", "out.json")]
+                files[0].write_text(json.dumps(p))
+                files[1].write_text(json.dumps({"params": str(files[0]), "jobs": [{"id": "x", "A": A, "B": B, "n": 300, "seed": 3, "opts": {**opts, "toss": toss}}]}))
+                subprocess.run(["node", str(CLI), str(files[1]), str(files[2])], check=True)
+                inn = np.asarray(json.loads(files[2].read_text())["results"][0]["diag"]["inn"], float)
+                return {k: inn[inn[:, 0] == k][:, 2].mean() for k in (1, 2)}
+            none, field, bat = run(sp, "field"), run(after, "field"), run(after, "bat")
+        self.assertAlmostEqual(field[1], none[1], delta=0.1 * none[1])
+        self.assertTrue(field[2] < 0.8 * none[2] < none[2] < bat[2], (none, field, bat))
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_the_simulator_draws_the_choice_before_the_toss_and_takes_it_after(self):
