@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl.backtest import lineups
-from models.intl.team import FRESH_DAYS, USUAL_HALF_LIFE, balanced, expected_lineup, sheets_spun, spin_wanted, spinners, usual_xi
+from models.intl.team import FRESH_DAYS, USUAL_HALF_LIFE, balanced, elsewhere, expected_lineup, sheets_spun, spin_wanted, spinners, usual_xi
 
 A = [f"a{i}" for i in range(11)]
 
@@ -50,6 +50,10 @@ class Balance(unittest.TestCase):
         self.assertEqual(len(got(9.0)), 11)                                 # nobody left to call on
         self.assertEqual(len(self.XI), len(set(self.XI)))                   # and the eleven it was given stays as it was
 
+    def test_the_last_eleven_changes_only_for_another_part_of_the_world(self):
+        got = elsewhere(self.XI, "sena", self.W, self.BOWL, self.spins, {"sena": 3.0, "asia": 2.0, "other": 1.0}, "test")
+        self.assertEqual({r: set(x) for r, x in got.items()}, {"asia": set(self.XI) - {"p4"} | {"s2"}})      # nothing for home, nor where it has the balance already
+
     def test_what_a_side_needs_comes_from_its_own_matches_there_before_the_day(self):
         m = pd.DataFrame(dict(match_id=list("1234"), date=pd.to_datetime(["2020-01-01", "2021-01-01", "2021-06-01", "2022-01-01"]), country=["India", "India", "England", "India"],
                               team1=["India"] * 4, team2=["England"] * 4))
@@ -71,6 +75,9 @@ class Expected(unittest.TestCase):
         t = dict(last_match="2026-01-01", default="last", usual="usual", usual_in={"asia": "spin"})
         self.assertEqual([expected_lineup(t, "2026-10-01", "test", r) for r in ("asia", "sena", None)], ["spin", "usual", "usual"])
         self.assertEqual(expected_lineup(t, "2026-01-20", "test", "asia"), "last")
+        t["default_in"] = {"asia": "last, more spin"}                                   # it has just played, and flies to Asia
+        self.assertEqual([expected_lineup(t, "2026-01-20", "test", r) for r in ("asia", "sena", None)], ["last, more spin", "last", "last"])
+        self.assertEqual(expected_lineup(t, "2026-10-01", "test", "asia"), "spin")
 
     def test_last_xi_only_when_fresh(self):
         t = dict(last_match="2026-10-01", default="last", usual="usual")

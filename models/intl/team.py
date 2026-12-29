@@ -108,9 +108,18 @@ def regulars(usage, key):
 
 def expected_lineup(team, date, key, region=None):
     """The line-up a side is expected to field on `date` (YYYY-MM-DD) before anything is announced: its last XI when it
-    played within FRESH_DAYS of it, else its usual XI, for `region` if it differs there."""
+    played within FRESH_DAYS of it, else its usual XI, either of them for `region` if it differs there."""
     gap = (pd.Timestamp(date) - pd.Timestamp(team["last_match"])).days
-    return team["default"] if gap <= FRESH_DAYS[key] else (team.get("usual_in") or {}).get(region) or team.get("usual") or team["default"]
+    if gap <= FRESH_DAYS[key]:
+        return (team.get("default_in") or {}).get(region) or team["default"]
+    return (team.get("usual_in") or {}).get(region) or team.get("usual") or team["default"]
+
+
+def elsewhere(xi, here, w, bowlers, spins, wanted, key):
+    """{region: XI}: the last XI of a side with the balance of spin and pace of another part of the world than the one it was picked for (`here`), where
+    that changes it. In the same part of the world a side is expected to keep its XI: balancing it names fewer of the men who play."""
+    there = {reg: balanced(xi, w, bowlers, spins, v, key) for reg, v in wanted.items() if reg != here}
+    return {reg: x for reg, x in there.items() if set(x) != set(xi)}
 
 
 # %% plans
@@ -253,6 +262,7 @@ def build(key):
         wanted = {reg: round(v, 3) for reg, v in wanted.items() if v is not None}
         there = {reg: balanced(most, w, bowls[0], spin_of, v, key) for reg, v in wanted.items()}
         usual_in = {reg: dict(lineup(last, xi), **plain) for reg, xi in there.items() if set(xi) != set(most)}
+        default_in = {reg: dict(lineup(last, xi), balanced=True) for reg, xi in elsewhere(last.xi[:11], last.region, w, bowls[0], spin_of, wanted, key).items()}
         by_region = {}
         for reg in ("asia", "sena", "other"):
             rr = tm[(tm["region"] == reg) & (tm["date"] >= ref - pd.DateOffset(months=REGION_MONTHS))]
@@ -263,7 +273,7 @@ def build(key):
                  for pid, a in sorted(app.items(), key=lambda kv: (-kv[1][0], kv[0]))]
         teams[team] = dict(name=team, short=TEAM_SHORT.get(team, team[:3].upper()), region=REGION.get(team, "other"),
                            matches=int(len(recent)), last_match=str(last.date.date()), default=lineup(last),
-                           usual=usual, usual_in=usual_in, spinners=wanted, picked={p: round(x, 4) for p, x in w.items() if x >= .001}, by_region=by_region, squad=squad)
+                           usual=usual, usual_in=usual_in, default_in=default_in, spinners=wanted, picked={p: round(x, 4) for p, x in w.items() if x >= .001}, by_region=by_region, squad=squad)
     return teams
 
 

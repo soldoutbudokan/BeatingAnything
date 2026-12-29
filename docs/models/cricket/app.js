@@ -49,7 +49,7 @@ CK.load = () => CK._l || (CK._l = Promise.all([S.load('data/players.json'), S.lo
   const known = lu => { if (!lu) return; for (const id in lu.names || {}) if (!D.names.has(id)) D.names.set(id, lu.names[id]); for (const id in lu.roles || {}) D.roles.set(id, lu.roles[id]); };
   // a side that has played since the ball-by-ball data ended: what the schedule build expects of it now (models/intl/recent.py)
   const sides = D.SCH.sides || {};
-  for (const t in sides) { const T0 = D.tByName.get(t); if (T0 && sides[t].last_match > T0.last_match) { Object.assign(T0, sides[t]); known(T0.default); known(T0.usual); Object.values(T0.usual_in || {}).forEach(known); } }
+  for (const t in sides) { const T0 = D.tByName.get(t); if (T0 && sides[t].last_match > T0.last_match) { Object.assign(T0, sides[t]); known(T0.default); known(T0.usual); [T0.usual_in, T0.default_in].forEach(x => Object.values(x || {}).forEach(known)); } }
   D.fixtures.forEach(f => ['A', 'B'].forEach(k => known(f.lineups && f.lineups[k])));
   return D;
 }));
@@ -60,8 +60,11 @@ CK.pname = id => D.names.get(id) || String(id);
 CK.player = id => D.pById.get(id) || null;
 CK.venueName = id => { const v = D.vById.get(id); return v ? v.name : String(id || ''); };
 /** the lineup a side would be expected to pick today: its last XI when it has just played, else its usual XI (models/intl/team.py) */
-CK.lineupFor = (t, country) => t.usual && (Date.now() - Date.parse(t.last_match + 'T00:00:00Z')) / 864e5 > (D.T.fresh_days || 0) ? (country && (t.usual_in || {})[D.regionOf[country] || 'other']) || t.usual : t.default;
-CK.basis = lu => lu.from_match ? `most recent XI (${lu.date}, ${lu.country})` : `usual XI (most picked over the side's last matches, to ${lu.date})`;
+CK.lineupFor = (t, country) => {
+  const usual = t.usual && (Date.now() - Date.parse(t.last_match + 'T00:00:00Z')) / 864e5 > (D.T.fresh_days || 0), there = usual ? t.usual_in : t.default_in;
+  return (country && (there || {})[D.regionOf[country] || 'other']) || (usual ? t.usual : t.default);
+};
+CK.basis = lu => lu.from_match ? `most recent XI (${lu.date}, ${lu.country})${lu.balanced ? ', with the spinners sides pick in this part of the world' : ''}` : `usual XI (most picked over the side's last matches, to ${lu.date})`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateStr = s => { if (!s) return ''; const d = new Date(s + 'T00:00:00Z'); return isNaN(d) ? s : `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 CK.dateStr = dateStr;

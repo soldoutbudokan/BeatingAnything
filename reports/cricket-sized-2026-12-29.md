@@ -144,3 +144,37 @@ been docked as if it had lost to a newcomer (no such match was waiting, so no pr
 | Tests: what a known eleven is worth | The step from the guessed price to the known one gets a weight of 1.23 ± 0.69 on 156 ([report](cricket-two-ways-2026-12-29.md)) | Nothing to change |
 
 Looked at and left alone, with the reviewers' evidence: home advantage in ODIs (home sides won 51% of 77 in 2018 and 62% since), New Zealand's expected ODI eleven, rain-shortened ODIs, ties, the toss.
+
+## The fifth round of reviewers, December 29, 2026
+
+One read the Tests and ODIs, one the IPL and the data under all three formats. The [rules came first](cricket-sized-declaration-2026-12-28.md).
+
+**Tests, put right: a side that flies to another part of the world within thirty days of a match.** It was expected to keep its last eleven, so Australia went to India on 21 January with one spinner. Its last eleven now takes on the balance of spin and pace of
+the region it flies to. A side that stays in its region keeps its eleven: balancing that one names fewer of the men who play.
+
+| Sides that had just played | Sides | Men named right of 11 | Spinners wrong |
+|---|---|---|---|
+| Changed region, 2008 to 2018 | 29 | 8.52 to 8.86 (+0.35 ± 0.15) | 1.10 to 0.28 |
+| Changed region, 2019 to 2026, second look | 25 | 7.48 to 7.92 (+0.44 ± 0.14) | 1.48 to 0.64 |
+| Same region, 2008 to 2018 (left alone) | 628 | 9.58 to 9.51 (-0.07 ± 0.01) | 0.41 to 0.34 |
+
+Prices were not tested: 29 sides are too few. The guessed line-ups of [the two-way test](cricket-two-ways-2026-12-29.md) were made before this change.
+
+**The IPL, left as it is: is the edge between two sides quoted too large?** The winners of 2015 to 2018 give that part of the price a weight of 0.38 ± 0.40, those of 2019 to 2026 0.24 ± 0.32. To learn more from matches nobody had scored, the same fits priced four other leagues, elevens
+known and toss not, each match by the last IPL fit before it (April 2015 to December 2026, 2,000 simulations a match):
+
+| League | Matches | Weight the winners give the edge | Loss (a coin: 0.6931) | Half the edge instead |
+|---|---|---|---|---|
+| Big Bash | 503 | 0.30 ± 0.33 | 0.6966 | -0.0039 [-0.0100, +0.0023] |
+| Bangladesh | 411 | 1.32 ± 0.27 | 0.6637 | +0.0100 [+0.0011, +0.0187] |
+| Caribbean | 358 | 0.95 ± 0.30 | 0.6789 | +0.0031 [-0.0062, +0.0121] |
+| Pakistan | 343 | 0.12 ± 0.40 | 0.7001 | -0.0058 [-0.0128, +0.0014] |
+| **All four** | **1,615** | **0.81 ± 0.16** | **0.6851** | **+0.0008 [-0.0031, +0.0046]** |
+
+Forecasts: `data/backtest/ipl/other_leagues.csv`, made by `tools/cricket_other_leagues.py`.
+
+* The rule asked for a weight two standard errors below one and a clear gain from halving. There is neither, so nothing changes.
+* Over the four leagues the T20 model beats a coin at picking winners: 0.6851 against 0.6931, a gain of 0.0081 [0.0004, 0.0158]. That is the first sign of it in any T20 league, and it rests on Bangladesh and the Caribbean. In the IPL it has still not been shown.
+* The weights differ by league more than one would like. Low ones in the IPL, the Big Bash and Pakistan may mean that sides there are closer than the men's ratings say. It was seen after the fact and is not a finding.
+
+**Clean:** every innings total of the raw files against the processed ones (30,583 innings), winners and super overs, grounds, home sides, ages, hands and bowling types, how Tests flow from innings to innings, and home advantage in Tests and ODIs.

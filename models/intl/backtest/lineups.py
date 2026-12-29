@@ -1,7 +1,7 @@
 """How good are the line-ups a forecast uses before a squad or an XI is announced?
 
-balance  the usual XI against the one with the balance of spin and pace of the part of the world (models/intl/team.py `balanced`), for sides that have not
-         just played: names right, and how far the number of regular spinners is from the number who bowled
+balance  the usual XI against the one with the balance of spin and pace of the part of the world (models/intl/team.py `balanced`), and the last
+         eleven of a side that has just played, by whether it changed the part of the world: names right, and how far the number of regular spinners is from the number who bowled
 names    every side's matches since 2010: how many of the eleven who played each rule names, given only team sheets up to
          the day before, by days since the side's last match
 priced   a fold's held-out matches simulated with the line-ups each rule would have given `ahead` days before the start
@@ -80,7 +80,7 @@ def names_table(d):
 
 # %% the balance of spin and pace
 def balance(key, since="2008-01-01"):
-    """One row per side and match it came to after a break."""
+    """One row per side and match. fresh: it had just played, and the last eleven is the one the balance starts from; else its usual one."""
     P = FORMATS[key].proc
     m = pd.read_parquet(P / "matches.parquet").sort_values(["date", "match_id"]).reset_index(drop=True)
     f = pd.read_parquet(P / "frame.parquet", columns=["match_id", "bowler", "bowl_team", "legal"])
@@ -93,18 +93,19 @@ def balance(key, since="2008-01-01"):
         x = sheets(m, t)
         for i in range(10, len(x)):
             r, past = x.iloc[i], x.iloc[max(0, i - team.USUAL_MATCHES):i]
-            if r["date"] < pd.Timestamp(since) or (r["date"] - past["date"].iloc[-1]).days <= FRESH_DAYS[key]:
+            if r["date"] < pd.Timestamp(since):
                 continue
+            fresh = (r["date"] - past["date"].iloc[-1]).days <= FRESH_DAYS[key]
             did = {}
             for q in past.itertuples():
                 for p in q.xi:
                     did.setdefault(p, []).append(share.get((q.match_id, t, p), 0.0))
             bowl, w = {p for p, v in did.items() if np.mean(v) >= floor}, team.picked(list(past["xi"]))
-            usual = team.most_picked(w, bowl, need)
+            usual = list(past["xi"].iloc[-1]) if fresh else team.most_picked(w, bowl, need)      # what it is expected to pick without the balance
             new = team.balanced(usual, w, bowl, spins, team.spin_wanted(spun, t, r["region"], r["date"]), key)
             real = sum(spins(p) and share.get((r["match_id"], t, p), 0) >= floor for p in r["xi"])
             off = lambda xi: abs(sum(spins(p) and p in bowl for p in xi) - real)
-            rows.append(dict(side=t, match_id=r["match_id"], date=r["date"], moved=past["region"].iloc[-1] != r["region"], names_usual=len(set(usual) & set(r["xi"])),
+            rows.append(dict(side=t, match_id=r["match_id"], date=r["date"], fresh=fresh, moved=past["region"].iloc[-1] != r["region"], names_usual=len(set(usual) & set(r["xi"])),
                              names_balanced=len(set(new) & set(r["xi"])), spin_usual=off(usual), spin_balanced=off(new)))
     return pd.DataFrame(rows)
 
@@ -113,7 +114,8 @@ def balance_table(d):
     """Means by era, all and where the side had come from another part of the world, and the change with its standard error."""
     d, out = d.assign(era=np.where(d["date"] < "2019-01-01", "2008-18", "2019-26")), []
     for era, g in d.groupby("era"):
-        for which, q in (("all", g), ("moved", g[g["moved"]])):
+        rest, just = g[~g["fresh"]], g[g["fresh"]]
+        for which, q in (("all", rest), ("moved", rest[rest["moved"]]), ("just played, moved", just[just["moved"]]), ("just played, stayed", just[~just["moved"]])):
             row = dict(era=era, which=which, n=len(q))
             for k in ("names", "spin"):
                 c = q[f"{k}_balanced"] - q[f"{k}_usual"]

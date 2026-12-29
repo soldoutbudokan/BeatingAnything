@@ -161,3 +161,13 @@ The rebuilt designs had been simulated before 2019 on the matches of 2018 only (
   Asked again on 2015 to 2018. Something is looked for only if the weight is below zero by two standard errors there.
 * **Tests: what a known eleven is worth.** On 2019 to 2026 the known elevens forecast winners no better than the guessed ones ([report](cricket-two-ways-2026-12-29.md)); the results gave the step from one price to the other a weight of -0.17 ± 0.47.
   Both ways again on 2015 to 2018. If the weight is below one by two standard errors there, the differences between the men of a side are looked at; otherwise nothing is changed.
+
+### Declared 29 December, after the fifth round of reviewers and before the runs
+
+* **Tests: a side that has just played, but in another part of the world.** It is expected to keep its last eleven, whatever the pitches it flies to. The reviewer found the balance of spin and pace of the new region to name 0.35 ± 0.15 more of
+  the eleven on 29 such sides of 2008 to 2018, and the number of spinners off by 0.28 in place of 1.10; for sides that stay in the region it names fewer. The rule is taken up for sides that change region if my own count agrees: more names and fewer
+  spinners wrong on matches up to 2018. No size is chosen.
+* **IPL: is the edge between two sides quoted too large?** The part of the log-odds that is the sides (not the toss) gets a weight of 0.38 ± 0.40 from the winners of 2015 to 2018 and 0.24 ± 0.32 from those of 2019 to 2026, which have been seen too often to adopt anything on. The
+  same ball model rates the men of the other leagues, and nobody has scored it on their winners. So the Big Bash, the Pakistan, Caribbean and Bangladesh leagues of April 2015 to 2026 are priced with the elevens known and the toss not, each match by the last IPL
+  fit made before it. Half the edge is taken up for the IPL if the weight of the sides there is below one by two standard errors, and half the edge beats the whole with a 95% interval wholly below zero. If the weight there is near one,
+  the IPL's is taken for chance or for the way its sides are made, and nothing is changed.

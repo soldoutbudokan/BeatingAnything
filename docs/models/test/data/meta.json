@@ -1,5 +1,5 @@
 {
- "build_utc": "2026-12-29T15:39:44Z",
+ "build_utc": "2026-12-29T19:55:33Z",
  "format": "Test cricket",
  "data_source": "cricsheet.org tests_male_json.zip (men's Test matches, ball by ball) + register/people.csv; fixtures from ESPN",
  "data_cutoff": "2026-12-17",
@@ -69,21 +69,21 @@
  },
  "sim": {
   "engine": "docs/models/cricket/sim.js (one engine: browser and build)",
-  "node_sec_per_1000_matches": 3.23
+  "node_sec_per_1000_matches": 3.32
  },
- "schedule_generated_utc": "2026-12-29T15:34:10Z",
+ "schedule_generated_utc": "2026-12-29T19:53:31Z",
  "files_bytes": {
   "diagnostics.json": 7953,
   "elo.json": 785,
   "ids.json": 16856,
-  "method.md": 22115,
+  "method.md": 22219,
   "newcomers.json": 1100020,
   "players.json": 1372995,
-  "schedule.json": 121551,
+  "schedule.json": 155388,
   "schema.md": 5092,
   "sim_params.json": 522615,
-  "teams.json": 95387,
+  "teams.json": 107254,
   "venues.json": 79822
  },
- "total_bytes": 3345191
+ "total_bytes": 3390999
 }

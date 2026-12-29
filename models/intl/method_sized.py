@@ -13,7 +13,8 @@ BACKTEST = ROOT / "data" / "backtest"
 WORDS = {"odi": dict(over="over", late="second innings", signed="", early="powerplay", late_phase="death overs"),
          "test": dict(over="age of the innings in overs", late="third and fourth innings", signed=" (one edge, for bat and ball alike)", early="new ball", late_phase="old ball")}
 BALANCE = """ That eleven then takes on the balance of the part of the world it plays in: where the side
-  has lately needed more spinners there, or fewer, the least picked regular bowler of one kind makes way for the most picked of the other."""
+  has lately needed more spinners there, or fewer, the least picked regular bowler of one kind makes way for the most picked of the other.
+  So does the last eleven of a side that has just played, if it now plays in another part of the world."""
 REPORT = "reports/cricket-sized-2026-12-29.md"
 
 

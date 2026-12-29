@@ -67,12 +67,12 @@ class Guess:
         past = x[x["date"] <= known]
         if not len(past):
             return None
-        if (date - past["date"].iloc[-1]).days <= team.FRESH_DAYS[self.key]:
+        region, fresh = REGION.get(country, "other"), (date - past["date"].iloc[-1]).days <= team.FRESH_DAYS[self.key]
+        if fresh and (self.key not in team.BALANCED or past["region"].iloc[-1] == region):
             return list(past["xi"].iloc[-1])
         w, (bowl, need) = team.picked(list(past["xi"])), self.regulars(t, past, known + pd.Timedelta(days=1))
-        xi = team.most_picked(w, bowl, need)
+        xi = list(past["xi"].iloc[-1]) if fresh else team.most_picked(w, bowl, need)
         if self.key in team.BALANCED:
-            region = REGION.get(country, "other")
             xi = team.balanced(xi, w, bowl, self.spins, team.spin_wanted(self.spun, t, region, known + pd.Timedelta(days=1)), self.key)
         return xi if len(xi) == 11 else None
 
