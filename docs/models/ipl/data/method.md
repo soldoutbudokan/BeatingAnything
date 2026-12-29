@@ -1,331 +1,208 @@
-# IPL ball-by-ball projection model — method
+# IPL ball-by-ball model: method
 
-This page explains, in plain language, every step that produces the numbers on the site, what each column
-means, and where the model is weak. Exact field names are in `schema.md`; build-specific numbers (data cut-off,
-tuned hyper-parameters, sim speed) are in `meta.json` and `diagnostics.json`.
+This page is written by the build, so its figures are this build's. It says how the numbers on the site are made, how the model did on matches it
+had not seen, and where it is weak. Field names are in `schema.md`.
+
+* **The price.** One model gives the chance of each outcome of a single delivery. A simulator plays those deliveries out as whole matches, thousands of times
+  a fixture. The share of simulated matches a side wins is its price.
+* **How it stands.** On 534 decided matches of 2019 to 2026 that it had not seen, with the toss known, its log loss is 0.695. The model it replaced has 0.691, a
+  results-only Elo 0.705 and a coin 0.693 (section 9).
+* **It has not been shown to beat the market.**
 
 ## 1. Data
 
-* Source: every men's 20-over T20 match on cricsheet.org with ball-by-ball data (IPL, T20 internationals,
-  BBL, PSL, CPL, SA20, ILT20, MLC, T20 Blast, Syed Mushtaq Ali Trophy, BPL, LPL, Super Smash, CSA T20,
-  Nepal PL, Irish inter-provincial and smaller leagues). Afghanistan matches are withheld by cricsheet.
-  Players are keyed by cricsheet register identifiers.
-* One row per delivery: match, competition, season, date, canonical venue, innings, over, legal-ball count,
-  striker, non-striker, bowler, outcome, extras, dismissal kind and player, wickets down, score, target,
-  balls the striker has faced so far, batting position, toss, result and Impact Player substitutions.
-* Venue names are canonicalised (spelling variants and renamed grounds merged, e.g. Feroz Shah Kotla =
-  Arun Jaitley Stadium, Motera = Narendra Modi Stadium; generic names such as "County Ground" keep their city).
-* Matches with reduced overs or a DLS result are kept for counting but excluded from the model fit, because
-  the over/wicket context means something different in a shortened game. Super overs are excluded from the fit.
-  Cricsheet does not always record the reduced overs, so a decided match whose first innings stopped at least an
-  over short of 20 with fewer than nine wickets down is also treated as shortened (12 matches, 10 of them Syed
-  Mushtaq Ali).
-* Coverage gaps that matter: cricsheet's Syed Mushtaq Ali Trophy coverage has thinned out (130 matches in 2018/19,
-  44 in 2022/23, 39 in 2023/24, 8 in 2024/25, none in 2025/26), so uncapped Indian players have almost no recent
-  data outside the IPL; Indian state leagues are absent; Afghanistan's internationals are withheld.
+* Every men's 20-over match on cricsheet.org with ball-by-ball data, all leagues and internationals: 11,060 matches, 2,532,100 deliveries, 2,420,862 of them in the fit. Matches cut short are left out:
+  an over means something else in them. Cricsheet withholds Afghanistan's matches.
+* One row a delivery, with the state before it: innings, over, wickets, score, target, who is on strike, with whom, against whom, and what each has done so far that day.
+* Coverage has gaps. The Syed Mushtaq Ali Trophy thins out after 2019 and has nothing for 2025/26, and Indian state leagues are absent, so uncapped Indian players have few deliveries.
+* Birth dates, hands and bowling styles come from public player tables. A bowler without a style is classed as pace or spin by how his deliveries behave.
 
-## 2. Outcome classes
+## 2. Outcomes
 
-Each delivery is one of 11 classes: wide, no-ball, bye/leg-bye, bowler wicket (bowled, caught, lbw,
-stumped, hit wicket), run out, and bat runs 0, 1, 2, 3, 4, 6 (5s are treated as 4s). Extras' run amounts
-(e.g. 1 vs 5 wides, runs off a no-ball, runs completed before a run out, and whether the striker or the
-non-striker is run out) come from small empirical tables from recent IPL seasons.
+A delivery is one of 11 things: a wide, a no-ball, a bye or leg-bye, a wicket to the bowler, a run-out, or 0, 1, 2, 3, 4 or 6 off the bat (fives count as fours). How many
+runs a wide, no-ball, bye or run-out brings comes from small tables of recent IPL seasons, and so do wickets off wides and no-balls.
 
-## 3. The probability model (one model, fitted jointly)
+## 3. The ball model
 
-The probability of each class on a delivery is a softmax over 11 logits (dot ball is the reference class).
-Each logit is a **sum of additive terms**, all estimated together in one penalised multinomial logistic
-regression on ~2.3 million deliveries:
+Each outcome has a log-odds against the dot ball, and each log-odds is a **sum of terms**, all fitted together (penalised multinomial logistic regression). A batter's rating is
+therefore net of the bowlers he faced, the grounds, the leagues and the match situation; men who play in several leagues tie those leagues to one scale. The last three columns say how far a
+term moves a delivery: the standard deviation of its rows, in log-odds, for a wicket, a four and a six. At 0.10 a typical row makes the outcome about a tenth likelier or less
+likely. "Not limited" marks terms of a few rows, which are fitted all but freely.
 
-| term | what it captures |
-|---|---|
-| innings x over, innings x phase x wickets, innings x over x wickets | match situation: the intent/risk profile at every point of an innings (cell terms are shrunk toward the additive ones) |
-| phase x balls-faced bucket | the global **settling curve**: new batters score slower and get out more |
-| phase x required-rate bucket (2nd innings), with extra resolution at 20-24 and 24+ an over | **chase pressure** |
-| bowler subtype; subtype x phase; subtype x left-handed batter | pace vs spin overall and by phase (spin is hit harder at the death), and the hand matchup (e.g. off-spin to left-handers) |
-| competition; competition x season; both x phase | **league environment** and season run environment, overall and separately for the powerplay and the death (the post-2023 IPL Impact Player surge is concentrated in the powerplay). Season terms follow a **random walk**: each season is shrunk toward the same league's previous season, not toward the league's long-run mean |
-| venue; venue x 2nd innings; venue x spin | ground effects, chasing/dew, and spin-friendliness |
-| batter: overall, powerplay, death, vs spin, first 10 balls; vs each bowling type (right/left-arm pace, off-spin, leg-spin, slow left-arm, left-arm wrist spin) | batter skill and its splits; the type split is nested: it shrinks toward his vs-spin (spin types) or overall (pace types) rating |
-| bowler: overall, powerplay, death, vs left-handers | bowler skill and its splits |
-| batter role, league mix, role x experience; bowler role, league mix, role x experience | the **informed prior** that small samples shrink toward |
-| batter age; bowler age x pace/spin (age at the delivery, 2-year buckets) | **ageing curves** (see below) |
-
-Because batter, bowler, venue, league and season terms are fitted at the same time, each is measured net of
-the others: a batter's rating is adjusted for the bowlers he faced, the grounds, the league and the era; a
-bowler's for the batters he bowled to; and so on. This is how a run in the Syed Mushtaq Ali Trophy and a run
-in the IPL end up on one scale: players who appear in both connect the leagues.
-
-**Shrinkage.** Every term has a Gaussian (ridge) penalty: a player with few balls is pulled toward the
-average of players like him: same batting role (career batting position) or bowling role (pace/spin x
-workload), same mix of leagues, and same experience bucket within that role. Experience is measured **at the
-time of each delivery** (T20 deliveries faced/bowled before it: <60, 60-199, 200-599, 600-1499, 1500-3999,
-4000+), so the term learns how debutants and young players actually perform, without the survivorship bias of
-career totals (players who failed early would otherwise define "inexperienced"). A player's current rating
-uses his current experience bucket. Splits (phase,
-pace/spin, hand, settling) are shrunk much harder toward zero, i.e. toward the player's own overall rating.
-
-**Age and inactivity.** Age at each delivery (from cricketdata dates of birth; unknown = own bucket) enters the
-fit as 2-year buckets, separately for batting and for pace and spin bowling. Because each player has his own
-term, the curve is identified from changes *within* players over time, which is what the delta method on
-consecutive seasons estimates, here done jointly with everything else. Caveat: with player, season and age terms
-together, the overall linear trend of the curve is pinned down only by the shrinkage (the classic age-period-
-cohort problem); the shape (rise, peak, decline) is what the data identify. Projections put every player at
-his age on 15 April 2027. A player whose last T20 of any kind in the data was more than a year ago has his
-individual deviation decayed by exp(-(gap - 1)/2) (gap in years) toward his prior. The gap used to run from his
-last IPL, T20I or franchise match, which erased the rating of anyone playing only domestic or associate cricket;
-on the forward holdout that rule cost 0.0041 nats per ball for those batters (162,661 balls, standard error
-0.0003) and 0.0011 for bowlers, so it was dropped. For players with no T20 at all for over a year the decay is
-neutral on IPL deliveries (-0.0009 +/- 0.0011 batters, -0.0007 +/- 0.0005 bowlers) and is kept.
-
-**Match conditions.** Both innings of a real match share conditions the model cannot see (pitch, dew, weather).
-The covariance between the two innings' residual scoring rates (actual minus expected runs per delivery, IPL
-2022-26) sizes a match-level normal shock that the simulator adds to every delivery's logits in both innings,
-along the 2021-to-2026 IPL scoring direction (more boundaries, fewer dots). It widens total-score tails and
-tempers win probabilities. On top of the shared shock each innings draws its own innings-level shock, sized from
-the residual variance of a single innings that is neither shared with the other innings nor sampling noise.
-
-**Recency.** Each delivery is weighted by 0.5^(age / half-life). The half-life and the penalty strengths were
-chosen by fitting on data before 1 June 2025 and scoring the log loss on everything after (IPL 2026 included),
-with an unseen season given its league's latest training-season environment (exactly what a projection does).
-This is a fit-quality check, not a betting backtest. See `diagnostics.json.tuning`. The adopted settings are
-stored in `models/ipl/static/hyper.json`.
-
-**How much a holdout difference means.** Paired by delivery and clustered by match, the standard error of a
-log-loss difference between two nested configurations is about 0.00002-0.00006 on all T20s (1,720 matches) and
-0.0001-0.0003 on the IPL (74 matches). The search fits stop at a loose tolerance; the same settings run to full
-convergence moved the IPL score by 0.0002. Differences below those sizes, which covers most of the block tests
-below, are not evidence either way.
-
-**Season environment as a random walk (round 7).** With a plain ridge penalty each season term is pulled toward
-its league's long-run mean. Scoring has trended up, so recent seasons were under-fitted even in-sample: the
-holdout model under-predicted the latest training season of every league (pooled runs +1.8%, sixes +4.3%; IPL
-2023 / 2024 / 2025 runs +1.3% / +2.4% / +2.0%), and then under-predicted the holdout (all T20s 150.6 actual vs
-147.5 expected runs per innings, IPL 187.4 vs 180.8). Penalising the difference between consecutive seasons of
-a league instead (penalty 200; a league's first season keeps the ridge) scores 1.64567 / 1.67352 against
-1.64613 / 1.67460: -0.00047 +/- 0.00006 on all T20s and -0.00100 +/- 0.00027 on the IPL. Penalty 50 gives
-1.64616 / 1.67363 and 800 gives 1.64564 / 1.67410. A season with no data inherits the previous season's
-level, so the 2027 projection assumes 2026 scoring; each IPL season since 2022 has out-scored the one before it,
-and the holdout still shows IPL 2026 about 2% above the 2025 level, so totals lean low if that continues.
-Stronger bowler shrinkage (penalty 200 instead of 100) was also tried: 1.64632 / 1.67463, worse.
-
-**Uncertainty.** A Laplace (diagonal-Hessian) approximation gives a posterior SD for every coefficient. Player
-uncertainty columns (`sd`) are the SD of the headline metric when the player's own coefficients are redrawn
-from that posterior. They ignore correlations with other terms, so they are somewhat too small.
-
-**Bowling styles.** Batting hand and bowling type come from `models/ipl/static/player_styles.csv`. Bowlers
-without a label are classed pace/spin by a gradient-boosted classifier trained on labelled bowlers
-(features: phase usage, wide/no-ball/bye rates, boundary and dot rates, share of wickets stumped / lbw /
-bowled); those rows are flagged `style_inferred`.
-
-**Blocks tested and rejected (forward holdout, log loss on all T20s / IPL only, round-3 base 1.64635 / 1.67501):**
-per-batter bowling-type splits 1.64632 / 1.67493 (kept); batter x bowler head-to-head terms (24+ balls,
-penalty 300: 1.64637 / 1.67498; penalty 1000: 1.64637 / 1.67499) — no gain at any tested strength, so the
-head-to-head variance is set to **zero** and no pair terms are exported; per-bowler split vs middle/lower-order
-batters 1.64638 / 1.67503 (rejected); day game (earlier match of a double-header) 1.64639 / 1.67498 (rejected);
-pitch wear (matches already played at the venue that season, overall and for spin) 1.64637 / 1.67492 (mixed:
-worse on all T20s, better on IPL; rejected to keep the simulator inputs simple); toss winner chose to bat
-1.64637 / 1.67500 (rejected). League-season x innings x phase environment (to let the batting-first side's
-powerplay differ from the chaser's): converged holdout 1.64655 / 1.67490 vs 1.64631 / 1.67483 without — rejected,
-so the first-innings powerplay remains about 2 runs under-predicted in recent IPL seasons (see diagnostics).
-Round 4-5 (base 1.64632 / 1.67493): league-season x 2nd-innings 1.64643 / 1.67485 (penalty 200) and 1.64662 /
-1.67477 (50) — rejected; chase pressure x wickets in hand 1.64633 / 1.67504 (30) and 1.64637 / 1.67511 (5) —
-rejected; finer required-rate buckets above 17 an over (20-24, 24+) 1.64613 / 1.67460 — **kept**. The old
-open-ended 17+ bucket under-predicted scoring in hopeless chases (sides keep swinging), but in the replay it barely
-changed the simulated margins: bat-first wins are still somewhat too wide in-sample (IPL 2022-26 replay: median
-29 vs 24 runs, mean 37.7 vs 32.8; real n = 170), driven by 220+ targets where simulated losing chases fall short by
-56 runs on average vs 43 real (n = 46). Removing the innings-level shock narrows this only slightly (mean 36.5).
-In the 2026 holdout the real margins were wider than simulated (n = 26), so no further correction was made. Fast vs medium pace is not split (labels unreliable). A separate venue x pace term
-is not needed: venue.base applies to every ball and venue.spin is the spin-vs-pace difference, so pace balls
-already carry their own venue effect.
-
-**User conditions.** The simulator optionally accepts a pitch (`flat`, `normal`, `slow_low`, `seaming`) and a
-dew setting (`none`, `normal`, `heavy`). Mapping (estimated from the data, see `sim_params.conditions`):
-`flat` = +1 SD of the match-conditions shock on every ball; `slow_low` = -1 SD plus, on spin balls, the gap
-between the spin terms of the most spin-friendly fifth of grounds (by spin wickets) and the average ground;
-`seaming` = -0.5 SD plus, on pace balls, the venue-term gap of the fifth of grounds where pace takes most
-wickets; `heavy` / `none` dew = on 2nd-innings balls, a shift along the scoring direction equal to the 90th / 10th
-percentile of the match-level chase residual (2nd-innings minus 1st-innings residual scoring rate per IPL
-2022-26 match, with the sampling noise of each innings removed from its variance). `normal` adds nothing. These are scenario
-dials, not fitted parameters of a specific match.
-
-## 4. Player ratings ("true" stats)
-
-Ratings are expressed in **IPL 2024-26 conditions**: we take every real IPL delivery from 2024-26, swap in the
-player (as batter or bowler), keep the real opposition player, venue, season and match situation, and
-average the model's probabilities. This gives context-neutral, opposition-adjusted rates on the scale an
-IPL fan knows.
-
-* `sr` true strike rate (runs per 100 balls faced), `avg` true average (runs per dismissal), `out_pct`
-  dismissals per 100 balls, `bnd_pct` / `four_pct` / `six_pct` boundary rates, `dot_pct`, `nbsr` non-boundary
-  strike rate.
-* Bowlers: `econ` true economy (runs per 6 legal balls including wides and no-balls), `wkt_pct` wickets per
-  100 legal balls, `sr` balls per wicket, `avg` runs per wicket, `dot_pct`, `bnd_pct`, `wides_per_over`.
-* `rv100` (batters) and `rv_over` (bowlers): **run value**. Each dismissal costs the batting side the value
-  of a wicket in that situation, from an expected-runs-remaining (resources) table: losing a wicket in over
-  3 with 1 down costs far more than losing one in over 19. `rv100` = (runs - wickets x wicket value) per 100
-  balls; `rv_over` = (runs conceded - wickets x wicket value) per over (lower is better).
-* Splits: `all` uses the player's own (recency-weighted) mix of phases; `pp`, `mid`, `death` use every IPL
-  delivery of that phase; `pace` / `spin` (batters) and `rhb` / `lhb` (bowlers) restrict to deliveries of
-  that type.
-* `vs_avg`: the same metric minus what the average IPL player produced on exactly the same deliveries.
-* `settling`: the batter's strike rate and dismissal rate by balls faced (0, 1-2, 3-5, ... 45+) in middle-over
-  contexts; global curve plus his own first-10-balls deviation.
-* `obs_*` blocks are **observed vs expected** (no shrinkage): his actual runs/wickets since 2024 compared
-  with what an average IPL batter/bowler would have produced on the same deliveries (same opposition player,
-  venue, league environment and situation). `rae100` = runs above expected per 100 balls.
-* `wpa`: win probability added since 2024, from a separate gradient-boosted win-probability model of match
-  state; batters get the change in their side's win probability on deliveries they faced (excluding wides and
-  byes), bowlers the negative of it on every delivery they bowled.
-
-## 5. Venues, leagues, seasons
-
-* Venue multipliers are the model's venue terms evaluated on IPL 2024-26 deliveries, relative to an average
-  ground: runs, wickets, fours, sixes per over, separately for pace and spin balls and for 1st vs 2nd innings.
-  They are shrunk and recency-weighted like everything else.
-* League strength (`leagues.json`): the average batter and bowler who played in each league since 2023,
-  evaluated in IPL conditions, versus the IPL's own. `strength_vs_ipl` is runs per 20 overs (batting gap +
-  bowling gap). `env_runs_per_over` is the league's own run environment (pitches, boundaries, ball) on its
-  latest season. Associate T20Is and small leagues are in the fit but carry little weight on IPL players.
-* The season environment term absorbs the 2023+ IPL scoring surge (Impact Player rule, flatter pitches), so it
-  does not inflate player ratings. Projections use the **IPL 2026** environment by default.
-
-## 6. Teams
-
-* Squads are the players who appeared for each franchise in the latest IPL season in the data. The default
-  12 (XI + Impact Player) is the 12 most-used players, weighting later matches more (half-life 5 matches),
-  with at most 4 overseas players. Country comes from cricketdata's player table, falling back to the side a
-  player has represented in T20Is; a player in neither is taken to be Indian.
-* Batting order: recency-weighted mean batting position. The 12th man — the Impact Player — is taken to be the
-  lowest-ordered frontline bowler, who bowls but does not bat.
-* Bowling plan: each bowler's overs per phase (powerplay 1-6, middle 7-15, death 16-20) are his historical
-  per-match workload this season (overs per match he played, recency-weighted), turned into whole overs that fill 6/9/5 with at most 4 overs each.
-  The simulator's "captain" then assigns overs one by one: each over goes to the bowler with the most planned
-  overs left in that phase, never the previous over's bowler, never more than 4, and only if the remaining
-  overs can still be bowled without anyone bowling consecutive overs.
-
-## 7. Simulator
-
-Ball by ball for both innings (10,000+ matches per matchup, half with each side batting first): the per-ball
-class probabilities are the sum of the tables above for the current striker, bowler, over, wickets, balls
-faced, required rate and venue. Strikers rotate on odd runs and at the end of each over; wickets bring in the
-next batter; no-balls give a free hit (no bowler wicket possible); the chase stops when the target is reached;
-a tie goes to a simplified super over (top three in the order vs each side's main death bowler; tie again =
-coin flip). Outputs: win probability, totals, powerplay, score at the first wicket, fours, sixes, and per
-player runs/balls/boundaries distributions, wickets, runs conceded, and the chance of being his side's top
-run-scorer or top wicket-taker (most wickets, then fewest runs; ties split).
-
-**Every simulated ball** (identical in `sim.py` and `sim.js`) gets the sum of: the situation base (innings,
-over, wickets down); the settling term for the striker's balls faced; chase pressure (2nd innings, required-rate
-bucket x phase); the season environment and its powerplay/death component; the venue term, the venue's
-2nd-innings term (2nd innings) and spin term (spin balls); the bowler-subtype term, its phase component and its
-extra vs a left-hander; the bowler's overall, powerplay/death and vs-left-hander terms; the striker's overall,
-powerplay/death, vs-spin, first-10-balls and vs-this-bowling-type terms; the batter x bowler head-to-head term
-(zero in this build); the match's shared conditions shock; and any user-selected pitch/dew conditions. The 11
-class probabilities are the softmax of that sum; on a free hit the bowler-wicket class is removed.
-
-`sim.js` is the same engine in JavaScript, fed by `sim_params.json`, so any lineup, order, bowling plan,
-venue or toss can be re-simulated in the browser. Python and JS agree within Monte Carlo error (see
-`meta.json.sim.parity`).
-
-## 8. Player value (VARP)
-
-* Batting: (his run value per 100 balls - replacement-level run value) x the balls a batter in his batting
-  slot faces per IPL innings, using that slot's phase mix for both him and the replacement.
-* Bowling: (replacement run value per over - his) x his projected overs per match in his current role (the
-  default team plan for squad players, otherwise overs per match played since 2024), in his own phase mix.
-  Players who do not bowl in their current role (`is_bowler` false: keepers, specialist batters) get 0.
-  `varp_4ov` gives the value per 4 overs, for comparing specialists.
-* Replacement level: the average rating of fringe IPL players of the same role (bottom third of playing time
-  among 2024-26 IPL batters in that batting-slot group; among specialist pace or spin bowlers).
-* `varp_wp`: the run value times the win-probability-per-run slope, measured in the simulator by shifting one
-  side's batting up and down in near-even neutral matchups and dividing the change in win probability by the
-  change in that side's expected total (meta.json `sim.runs_to_win_prob_detail`).
-* Team strength is not a sum of VARP: it comes from simulating the actual XI, so swapping a player changes it.
-
-## 9. Diagnostics (`diagnostics.json`)
-
-* Held-out per-ball calibration (train before June 2025, score after): log loss vs a no-skill marginal
-  model, per-class reliability bins, and expected vs actual runs and wickets per innings.
-* Match win probability is scored against a coin flip and against a constant chance that the side batting first
-  wins (the prior seasons' rate out of sample), with the standard error of the difference. One season is 71
-  matches: it cannot show skill at picking winners, and the model should not be read as having shown it.
-* Simulator replay of IPL 2025-26: each real match re-simulated 400 times with the real XIs, batting order of
-  appearance, each bowler's real overs per phase, venue and season; compares the distribution of
-  1st-innings totals, wickets, powerplay runs, chase win rate, wides/sixes/fours per innings and the
-  individual-score distribution (ducks, 30+, 50+). The ratings used were fitted on those same matches, so this
-  tests whether the simulator turns per-ball probabilities into realistic innings, not predictive skill.
-
-## 10. Known weaknesses
-
-* Fielding, captaincy and keeping are not modelled separately; run outs are shared at the situation level.
-* No ball-tracking: "expected" means expected given situation, opposition, venue, league and era — not given
-  line and length.
-* Batter-vs-bowler-type matchups: per-batter splits by six bowling types (shrunk hard); bowlers have only a
-  vs-left-hander split; no per-pair head-to-head (the holdout did not support one).
-* The batting-second edge in the matchups comes from the chase-pressure terms and each ground's 2nd-innings
-  (dew) term; a ground with a strong historical chasing record (e.g. Wankhede) gives a large edge.
-* Bowling plans are deterministic in the simulator (same over-by-over allocation in every sim) and do not react
-  to wickets or match state; batting orders do not flex (no pinch-hitters, no promoting a finisher).
-* Intent beyond the required-rate and wickets-in-hand context is not modelled (e.g. a side knowing its deep
-  batting lets it attack) except via the season environment.
-* Squads are the 2026 squads; trades, retentions and the auction for 2027 are not in the model.
-  Overseas status needs the player to be in cricketdata's table or to have played a T20I in the data.
-* Stumpings and run outs off wides and run outs off no-balls (68 of 14,674 IPL dismissals) are counted as the
-  wide or no-ball, so the simulator produces about 0.5% too few wickets.
-* Uncertainty bands come from a diagonal Laplace approximation and understate true uncertainty.
-* Venue identity: some grounds changed surfaces or boundary sizes; the recency weighting only partly handles it.
-* League connectivity: leagues with few shared players (some domestic and associate competitions) have less
-  reliable strength estimates.
-* The super over is simplified.
-* Unknown batting hand defaults to right-handed and unknown bowling type to the generic pace/spin subtype; such
-  players are flagged in players.json (`style_defaulted`).
-* Prior covariates other than experience (career batting position, workload, league mix) are computed from
-  each player's whole record. In the forward-holdout tuning this is a mild look-ahead for players who debuted
-  shortly before the cut-off; it does not affect the final ratings.
-* Hyper-parameters were tuned on an earlier version of the prior (career-total experience); the final model
-  uses time-of-delivery experience with the same settings. Its holdout score is in `diagnostics.json.holdout`.
-* Indian domestic cricket other than the Syed Mushtaq Ali Trophy (and SMAT seasons cricsheet lacks) is not in
-  the data, so uncapped Indian players often have very small samples and lean heavily on the prior.
-
-## 11. Process backtest (`models/ipl/walkforward.py`)
-
-A bet is placed by a process, not a model: with what was known at the time we would have projected lineups,
-which give a forecast, which is right or wrong. So forecasts are made at **information states**, and everything
-fed to the simulator is projected from what that state knows.
-
-* `pre_news`: team sheets and toss unknown. Each side is its most-used players in earlier matches (this season, plus
-  last season at 0.3 weight; half-life 5 matches; at most 4 overseas), minus anyone who has since appeared for another
-  side or is listed as out in `models/ipl/static/availability.csv` by then. Twelve a side from 2023, eleven before.
-* `post_toss`: the toss and the elevens are known; batting order, bowling plan and Impact Player are still projected.
-
-**Walk-forward, IPL 2015 to 2026.** For every season the model is refitted on the T20 deliveries dated before that
-season's first match, covariates, extras and match shock included. Before each match the ratings are corrected for what
-they have missed so far (`models/ipl/form.py`). The rules were written before the 2015 to 2022 matches were scored;
-2023 to 2026 is where the faults in the first build were found. 742 matches, win-probability log loss (a coin 0.6931):
-
-| | 2015-22, before the news | 2015-22, toss known | 2023-26, before the news | 2023-26, toss known |
+| term | what it is for | wicket | four | six |
 |---|---|---|---|---|
-| Model | 0.7057 | 0.6932 | 0.6893 | 0.6946 |
-| Elo on IPL results | 0.7074 | | 0.6958 | |
-| Closing odds (377 and 197 matches) | | 0.6954 | | 0.6896 |
+| innings x over | how sides bat at each point of an innings | 0.32 | 0.25 | 0.44 |
+| innings x phase x wickets down | the same with wickets gone | 0.35 | 0.28 | 0.53 |
+| innings x over x wickets down | departures from the two above | 0.08 | 0.06 | 0.08 |
+| phase x balls the batter has faced | **settling in**: a new batter scores slower and gets out more | 0.30 | 0.32 | 0.67 |
+| deliveries since a wicket x new or settled batter | the balls after a wicket | 0.25 | 0.27 | 0.39 |
+| the batter's own score (from 0, 10, 30, 45, 50 ... 95, 98, 100 ...) | playing for fifty and a hundred, and otherwise past them | 0.13 | 0.08 | 0.20 |
+| striker x partner, lower order | who is in with whom when the tail bats | 0.14 | 0.07 | 0.13 |
+| who wants the strike x ball of the over | refusing or stealing the single | 0.06 | 0.10 | 0.05 |
+| ball of the over |  | 0.05 | 0.03 | 0.05 |
+| a bowler's first ball; the rest of his first over |  |  |  | not limited |
+| phase x required run rate, second innings | **chase pressure** | 0.41 | 0.22 | 0.52 |
+| a free hit; the last ball of a full first innings |  |  |  | not limited |
+| bowling type (eight) | pace against spin, and kinds of each | 0.09 | 0.18 | 0.20 |
+| bowling type x left-handed batter | the match-up of hands | 0.10 | 0.16 | 0.28 |
+| bowling type x phase |  | 0.06 | 0.10 | 0.06 |
+| spin x block of two overs |  | 0.04 | 0.05 | 0.06 |
+| calendar year | **the era**; a walk: each year is tied to the one before | 0.45, a year 0.04 | 0.45, a year 0.03 | 0.45, a year 0.09 |
+| calendar year x phase | a walk | 0.45, a year 0.02 | 0.45, a year 0.02 | 0.45, a year 0.04 |
+| league | **the league**: its standard of play, its grounds | 0.07 | 0.06 | 0.05 |
+| league x phase |  | 0.05 | 0.02 | 0.08 |
+| league x season | how a league's scoring drifts; a walk | 0.01, a year 0.01 | 0.01, a year 0.01 | 0.01, a year 0.01 |
+| league x season x spin | a walk | 0.03, a year 0.01 | 0.05, a year 0.01 | 0.03, a year 0.01 |
+| ground | on top of its league | 0.06 | 0.13 | 0.28 |
+| ground x spin |  | 0.04 | 0.08 | 0.05 |
+| side batting at home; side bowling at home | **home advantage** |  |  | not limited |
+| batter's place in the order over his last ten innings (seven roles) | **what a man starts from** before his own record counts | 0.03 | 0.30 | 0.48 |
+| experience in T20s x role |  | 0.08 | 0.07 | 0.08 |
+| his age |  | 0.04 | 0.17 | 0.06 |
+| the leagues a batter has played in | men of a league start from each other's average | 0.10 | 0.20 | 0.38 |
+| **the batter** | his own level on every outcome | 0.16 | 0.12 | 0.33 |
+| batter x powerplay |  | 0.14 | 0.11 | 0.31 |
+| batter x death overs |  | 0.08 | 0.10 | 0.16 |
+| batter x spin |  | 0.21 | 0.20 | 0.33 |
+| batter x his first 10 balls |  | 0.15 | 0.14 | 0.23 |
+| batter x six bowling types |  | 0.07 | 0.06 | 0.11 |
+| bowler: pace or spin x part-time, regular, front-line |  | 0.03 | 0.04 | 0.06 |
+| experience x role |  | 0.02 | 0.06 | 0.05 |
+| his age x pace or spin |  | 0.01 | 0.01 | 0.01 |
+| the leagues a bowler has played in |  | 0.03 | 0.13 | 0.22 |
+| **the bowler** | his own level on every outcome | 0.07 | 0.09 | 0.20 |
+| bowler x powerplay |  | 0.10 | 0.07 | 0.12 |
+| bowler x death overs |  | 0.13 | 0.12 | 0.12 |
+| bowler x left-handed batter |  | 0.12 | 0.05 | 0.09 |
+| league x season x phase | a walk | 0.01, a year 0.01 | 0.01, a year 0.00 | 0.01, a year 0.00 |
+| ground x second innings | chasing and dew | 0.04 | 0.01 | 0.03 |
+| the same from 20 and from 24 an over | hopeless chases | 0.22 | 0.26 | 0.48 |
+| matches with an Impact Player, by phase | what twelve men a side change |  |  | not limited |
 
-* With the toss known the model cannot be told from the closing odds (-0.002, 95% interval -0.017 to +0.014, 574
-  matches). Neither beats a coin.
-* **The chances are too far from a half.** Sides given 60% or more before the news were said to win 64% of the time and
-  won 50% (158 matches). Halving the log odds scored better by 0.006 with the toss known, 97.5% interval -0.018 to
-  +0.006, so by the rule set beforehand it is not applied. Read a 65% on this page as nearer 57%.
-* The corrections improve the forecast of a delivery (they are 0.65 [0.51, 0.78] of the right size, and anything above
-  0.5 helps). They are used in the walk-forward and not yet in the ratings on this page, which stand still.
+**How far to believe a small sample.** Each row of the table is taken as a draw from a normal distribution, with a full covariance over the ten log-odds, so a man's fours say something of
+his sixes. The size of each distribution is the one that makes the deliveries before the IPL of 2019 most likely (`models/ipl/sizes.py`). No penalty was searched for on held-out matches.
 
-In full: `reports/cricket-ipl-walkforward-2026-12-21.md`.
+**Drawn in for matches to come.** On held-out deliveries of 2015 to 2018 men lay closer together than the fit had them. So their distance from the average IPL man or ground of their kind is cut: batters to 0.85, bowlers to 0.77, grounds to 0.81 of what the
+fit says (`models/intl/narrow.py`).
 
-**Prices.** `models/ipl/market/collect.py` saves Kalshi, Polymarket and OddsPapi (Pinnacle, Betfair) responses verbatim
-with fetch times; `prices.py` reads the last price at or before each state's cut-off (pre_news = 3 hours before the
-start, post_toss = 10 minutes before; a quote over 6 hours old counts as missing); `data/markets/ipl/prices.csv.gz`
-holds the result. The closing odds come from a third-party file that is not in the repository.
+**Old deliveries fade**: a delivery's weight halves every 4 years. Men change as well: each has a lasting level and one that drifts, and what is known of the second is worth 1/e as much 5 years on.
 
-**What this replaces.** Until December 22, 2026 this section quoted 0.6929 with the toss known over IPL 2024-26, and
-0.678 against Betfair's 0.692 in 2026. Those runs used parameter files no script here wrote (2024 and 2025) and, for
-2026, a model whose player table was built on data to November 2026, that season included. On the 69
-matches of 2026 that Betfair priced, the walk-forward's first build scored 0.710 and the corrected one 0.686, against
-Betfair's 0.690; the faults corrected were found on these matches, among others.
+**Nothing of the match looks ahead.** Role, experience and age are those of the day of each delivery. The leagues a man has played in are counted to the day of the fit.
+
+**Men without a T20 on record** start from the average man of their age new to the place. The player table's word for them (opener, all-rounder, bowler) says where they go in and how much they bowl. That table is today's, so in
+the test of section 9 the word may rest on what a man did later. Such men hold 3% of the places.
+
+## 4. What the model cannot see
+
+Pitch, weather, dew, and a man's form on the day are unknown before a match. The simulator draws a swing for each, on every outcome at once. Their sizes come from the likelihood of whole
+matches before 2019 (`models/intl/swings.py`). Standard deviations in log-odds:
+
+| who swings | for how long | wicket | four | six |
+|---|---|---|---|---|
+| the match | both sides: pitch, ball, weather | 0.05 | 0.04 | 0.08 |
+| a match of a franchise league | both sides | 0.05 | 0.04 | 0.07 |
+| an innings of a franchise league | all of it | 0.08 | 0.06 | 0.10 |
+| the innings | all of it | 0.15 | 0.17 | 0.26 |
+| a short stage | every 5 overs | 0.19 | 0.10 | 0.19 |
+| the batter's day | his innings | 0.20 | 0.11 | 0.25 |
+| the bowler's day | his bowling in an innings | 0.10 | 0.08 | 0.13 |
+| a spell | until he has rested more than three overs | 0.14 | 0.13 | 0.24 |
+
+What the fit does not know of a match's setting, a side and a man is drawn on top.
+
+**Dials.** Pitch (`flat`, `normal`, `slow_low`, `seaming`) and dew (`none`, `normal`, `heavy`) are scenarios, not forecasts: a standard deviation of a match either way, with the gap between the grounds
+that help pace or spin most and the average ground, and for dew the spread between the two innings of a match.
+
+## 5. Player ratings
+
+Every IPL delivery of 2024 to 2026 is worked out again with the player put in as batter or bowler, against the real opponent and in the real situation, and the chances are averaged. That gives rates free of context.
+
+* `sr` runs per 100 balls, `avg` runs a dismissal, `econ` runs an over, `out_pct` and `wkt_pct` dismissals and wickets per 100 balls.
+* **Run value** (`rv100`, `rv_over`): runs, with a dismissal priced by what a wicket costs in that situation. Losing one in the third over costs far more than in the nineteenth. `vs_avg` is the same against the average IPL player on the same deliveries.
+* `obs_*` is what he actually did since 2024, beside what an average player would have done on those deliveries. No shrinkage.
+* `wpa` is win probability added, from a separate model of the match state.
+* The ± comes from the curvature of the fit at that man's own rows and is somewhat too small. Ratings of men who have not played for over a year fade toward what they started from.
+
+**Value above replacement (VARP).** His run value less that of a fringe IPL player of his role, times the balls he faces or the overs he bowls a match. `varp_wp` turns runs into win probability by
+the slope the simulator gives between even sides. A side's strength is not a sum of these: it comes from simulating the twelve.
+
+## 6. Grounds, leagues, seasons
+
+* Ground multipliers are the model's ground terms on IPL deliveries, against an average ground.
+* League strength is the average batter and bowler of each league since 2023, worked out in IPL conditions.
+* The season to come is played at the level of IPL 2026, the last one in the data.
+
+## 7. Sides
+
+* The squads are those of IPL 2026. Trades, retentions and the next auction are not in the model.
+* The default twelve are the most used, later matches counting more, with at most four from overseas.
+* **Who bats next.** At the fall of a wicket the next man is drawn, by his usual place and time and by the state of the innings (`models/ipl/nextin.py`).
+* **Who bowls.** Over by over a captain chooses: a rule fitted on every over of past franchise matches weighs a man's usual overs by phase, how he has gone so far, who has rested and who is batting
+  (`models/ipl/captain.py`). Nobody bowls more than four.
+
+## 8. Simulator
+
+`docs/models/ipl/sim.js` runs in the browser and `models/ipl/sim.py` in the build. They are the same engine and agree within the error of simulation (`meta.json`). A no-ball gives a free hit, a chase stops when it is won,
+and a tie goes to a simplified super over.
+
+## 9. How it did on seasons it had not seen
+
+The model was fitted before each season from 2019 to 2026, on what had been bowled by then, and forecast that season's matches. The rules were written down and the model frozen before the
+run. **The numbers below are a second look, not that run.** The first run said to put the model in, but it was too sure of itself, so men and grounds were drawn
+together by amounts read off 2015 to 2018 and the same seasons were scored again. They describe this model and do not confirm it (`reports/cricket-sized-declaration-2026-12-28.md`, `reports/cricket-sized-2026-12-29.md`). "Old" is the model published until then, fitted on the same deliveries. Below, the winner
+is priced with the toss and the elevens known.
+
+| measure (lower is better) | on | old model | this model | difference, 95% interval |  |
+|---|---|---|---|---|---|
+| Log loss a delivery | 129,413 deliveries | 1.6337 | 1.6276 | -0.0061 [-0.0068, -0.0054] | better |
+| Winner, decided matches | 534 matches | 0.691 | 0.695 | +0.004 [-0.007, +0.014] | no clear difference |
+| Range quoted for the first innings, runs | 534 matches | 16.60 | 16.43 | -0.17 [-0.45, +0.11] | no clear difference |
+
+Winners, log loss (lower is better):
+
+| what is known | matches | this model | old model | old, corrected in season | Elo | coin |
+|---|---|---|---|---|---|---|
+| before the team news | 533 | 0.6977 | 0.6981 | 0.6911 | 0.7045 | 0.6931 |
+| toss and elevens | 534 | 0.6951 | 0.6914 | 0.6868 | 0.7045 | 0.6931 |
+
+* **Before the team news** this model minus the old one is -0.0004 [-0.0112, +0.0105]: no clear difference.
+* **Against a coin**, with the toss known, it is +0.0020 [-0.0107, +0.0152]: no clear difference. IPL sides are close to one another, and one match says little.
+* **First innings.** The mean forecast was 6.8 runs below the mean total; its typical error is 33 runs.
+
+Favourites, with the toss known:
+
+| quoted | matches | said | won |
+|---|---|---|---|
+| 50-60% | 438 | 54.3% | 54.6% |
+| 60-70% | 92 | 63.2% | 54.3% |
+| 70-80% | 4 | 71.8% | 50.0% |
+
+The older walk-forward, with bookmakers' closing odds, is in `reports/cricket-ipl-walkforward-2026-12-21.md`: that model could not be told from the closing odds.
+
+## 10. The simulator against the matches it was fitted on
+
+In sample: a check that simulated cricket looks like cricket, not evidence of skill. 141 matches of 2025 to 2026, 400 simulations each.
+
+| quantity | real | simulated |
+|---|---|---|
+| 1st-innings total | 194.11 | 194.77 |
+| 1st-innings wickets | 6.33 | 6.22 |
+| 1st-innings powerplay runs | 58.74 | 56.98 |
+| 2nd-innings total | 178.18 | 177.52 |
+| 2nd-innings wickets | 5.64 | 5.75 |
+| 2nd-innings powerplay runs | 59.78 | 60.50 |
+| Chasing side win rate | 0.57 | 0.55 |
+| Wides per innings | 5.17 | 5.06 |
+| Sixes per innings | 9.40 | 9.51 |
+| Fours per innings | 15.79 | 15.68 |
+
+## 11. Known weaknesses
+
+* **Not shown to beat the market.** The rebuilt model has not met closing odds.
+* **Not shown to beat a coin at picking winners** (+0.0020 [-0.0107, +0.0152] on 534 matches). What it does better than the old one is price a delivery.
+* **First innings were forecast 6.8 runs too low** over the eight seasons. A season's level is only known once it is played, and scoring has risen.
+* The page's squads are last season's until the next one starts, and injuries are not known.
+* No ball tracking, fielding or captaincy beyond who bowls and who bats next.
+* A ground that changed its surface or its boundaries is only partly followed: old deliveries fade, and that is all.
+* Leagues that share few players with others have less certain strengths. Uncapped Indian players lean on what they start from.
+* The super over is simplified.

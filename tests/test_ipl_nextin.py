@@ -193,7 +193,8 @@ class Simulated(unittest.TestCase):
 
     @unittest.skipUnless(HAS_NODE, "node not installed")
     def test_every_arrival_on_the_page_is_too(self):
-        """A copy of the page's engine writes down what it asks and whom it sends in. The man still in must be one of the last two, and a wicket takes a ball."""
+        """A copy of the page's engine writes down what it asks and whom it sends in. The man still in must be one of the last two, and a wicket takes a ball unless it
+        falls to a wide or a no-ball, which few do."""
         js, old = (ROOT / "docs" / "models" / "ipl" / "sim.js").read_text(), "  function nextMan(P, rng, D, been, legal, wk, mate) {\n"
         self.assertEqual(js.count(old), 1)
         js = js.replace(old, "  function nextMan(P, rng, D, been, legal, wk, mate) { var k = sentIn(P, rng, D, been, legal, wk, mate); globalThis.LOG.push([legal, wk, mate, k, Array.from(been)]); return k; }\n"
@@ -205,15 +206,17 @@ class Simulated(unittest.TestCase):
             engine.write_text(js), data.write_text(json.dumps({r: self.forced(r) for r in FORCED}))
             logs = json.loads(subprocess.run(["node", "-e", run, str(engine), str(data)], capture_output=True, text=True, check=True).stdout)
         for rule, log in logs.items():
-            pair, before, other = set(), 0, 0
+            pair, before, other, free = set(), 0, 0, 0
             log = [x for x in log if len(x[4]) == 11]                                 # super overs are for three men
             for legal, wk, mate, who, been in log:
                 been = {k for k in range(11) if been[k]}
                 pair, before = ({0, 1}, 0) if len(been) == 2 else (pair, before)
-                self.assertTrue(wk == len(been) - 1 and mate in pair and max(before + 1, wk) <= legal <= 120, (rule, legal, wk, mate, been, pair))
+                self.assertTrue(wk == len(been) - 1 and mate in pair and before <= legal <= 120, (rule, legal, wk, mate, been, pair))
                 self.assertEqual(who, sent(rule, been, wk, mate, legal >= 60), (rule, legal, wk, mate, been))
+                free += legal == before
                 pair, before, other = {mate, who}, legal, other + (who != min({*range(11)} - been))
             self.assertTrue(len(log) > 1000 and other > 50, rule)
+            self.assertLess(free / len(log), 0.02, rule)
 
     def test_the_choice_is_the_one_the_weights_ask_for(self):
         """In one state for many simulations: how often each man is picked against the chances his score gives him."""

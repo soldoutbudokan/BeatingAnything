@@ -32,9 +32,9 @@ except ImportError:
 
 # %% format records
 class FormatSettings(unittest.TestCase):
-    def test_both_adopt_newcomers_and_only_tests_a_shock_file(self):
+    def test_both_adopt_newcomers_and_neither_a_shock_file(self):
         t, o = FORMATS["test"], FORMATS["odi"]
-        self.assertEqual((t.debut_prior, t.sub_unrated, t.shock_file), ("both", True, "shocks_test.json"))
+        self.assertEqual((t.debut_prior, t.sub_unrated, t.shock_file), ("both", True, ""))
         self.assertEqual((o.debut_prior, o.sub_unrated, o.shock_file), ("both", True, ""))
 
     def test_the_live_odi_model_is_the_one_that_was_confirmed(self):
@@ -45,6 +45,15 @@ class FormatSettings(unittest.TestCase):
         self.assertEqual(h["half_life"], spec["half_life"])
         self.assertEqual(sized(h["terms"], h["priors"], **h["more"]), spec["lam"])
         self.assertEqual({k: getattr(FORMATS["odi"], k) for k in spec["fmt"]}, spec["fmt"])
+
+    def test_the_live_test_model_is_the_one_that_was_confirmed(self):
+        """static/hyper_test.json and the live record against the variant that met 2019 to 2026, the drawing in included."""
+        from models.intl.backtest import variants
+        from models.intl.config import STATIC, sized
+        h, spec = json.loads((STATIC / "hyper_test.json").read_text()), variants.get("sized")
+        self.assertEqual((h["half_life"], sized(h["terms"], h["priors"], **h["more"])), variants.hyper_of(spec))
+        self.assertEqual(h["narrow"], spec["narrow"])
+        self.assertEqual({k: getattr(FORMATS["test"], k) for k in spec["fmt"]}, spec["fmt"])
 
     def test_folds_pin_the_adopted_inputs_off(self):
         fm = folds.fold_formats("x", "h2023a", base=tempfile.gettempdir())["test"]
@@ -66,7 +75,7 @@ class FormatSettings(unittest.TestCase):
 # %% the tracked shock file
 class ShockFile(unittest.TestCase):
     def test_static_file(self):
-        p = STATIC / FORMATS["test"].shock_file
+        p = STATIC / "shocks_test.json"
         self.assertTrue(p.exists(), "models/intl/static/shocks_test.json is tracked")
         sf = json.loads(p.read_text())
         self.assertEqual(len(sf["folds"]), 8)
@@ -109,7 +118,7 @@ class RatingsInputs(unittest.TestCase):
         sf = {"L_match": [[0.1, 0], [0.1, 0.05]], "L_side": [[0.09, 0], [0.2, 0.1]], "L_inn": [[0.17, 0], [-0.02, 0]],
               "variant": "baseline", "folds": ["a"], "matches": 153, "innings": 567, "first": "2023-01-02", "last": "2026-11-27",
               "written": "2026-12-12"}
-        out = ratings.held_out_shock(FORMATS["test"], self.shock(), sf)
+        out = ratings.held_out_shock(dataclasses.replace(FORMATS["test"], shock_file="shocks_test.json"), self.shock(), sf)
         self.assertTrue(np.allclose(out["S_side"], np.asarray(sf["L_side"]) @ np.asarray(sf["L_side"]).T))
         self.assertEqual(out["insample"]["source"], "in-sample since 2019")
         self.assertIn("held-out", out["source"])
@@ -218,12 +227,12 @@ class Snapshot(unittest.TestCase):
 
 @unittest.skipUnless((FORMATS["test"].export / "sim_params.json").exists(), "published Test exports not present")
 class PublishedTest(unittest.TestCase):
-    def test_published_params_carry_the_fix_and_held_out_shocks(self):
+    def test_published_params_have_swings_and_no_shocks_beside_them(self):
         sp = json.loads((FORMATS["test"].export / "sim_params.json").read_text())
-        self.assertEqual(sp.get("sub_unrated"), {"pace": "pace_X", "spin": "spin_X"})
-        self.assertIn("L_side", sp["shock"])
-        sf = json.loads((STATIC / "shocks_test.json").read_text())
-        self.assertTrue(np.allclose(sp["shock"]["L_side"], sf["L_side"], atol=1e-4))
+        self.assertEqual(set(sp["sub_unrated"]), {"pace", "spin"})
+        self.assertTrue(sp["swings"])
+        self.assertNotIn("L_side", sp["shock"])
+        self.assertFalse(np.any(sp["shock"]["L_match"]) or np.any(sp["shock"]["L_inn"]))
         self.assertNotIn("calib", sp)
 
     @unittest.skipUnless((FORMATS["odi"].export / "sim_params.json").exists(), "published ODI exports not present")

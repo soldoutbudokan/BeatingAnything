@@ -145,7 +145,7 @@ def edit_early(sp, fold):
     return sp
 
 
-# %% the published build's sizes (static/shocks_test.json)
+# %% the sizes of the Test build published until December 29, 2026 (static/shocks_test.json); the sized design has swings of its own
 def static_sizes(variant="baseline", base=None, fold_list=None, written=None):
     """Shock sizes pooled over every fold's held-out residuals, for the live build: every fold lies before the live
     fit's last match, so nothing here looks ahead of a published forecast. Returns the dict the file holds."""
@@ -166,8 +166,8 @@ def static_sizes(variant="baseline", base=None, fold_list=None, written=None):
 
 def write_static(variant="baseline", path=None, base=None):
     """Refresh the tracked shock file from the backtest cache (needs each fold's resid.parquet or unc_innings.parquet)."""
-    from models.intl.config import STATIC, TEST
-    path = path or STATIC / TEST.shock_file
+    from models.intl.config import STATIC
+    path = path or STATIC / "shocks_test.json"
     out = static_sizes(variant, base)
     path.write_text(json.dumps(out, indent=1) + "\n")
     print(f"wrote {path}: {out['matches']} Tests, {out['innings']} innings, {out['first']} to {out['last']}; sd {out['sd']}")

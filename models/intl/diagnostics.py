@@ -74,6 +74,21 @@ def walkforward(fmt):
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def confirmed(key):
+    """The one run of a model with sized priors on the matches of 2019 to 2026 (data/backtest/<format>/sized.json), as the page shows it."""
+    S = json.loads((BACKTEST / key / "sized.json").read_text())
+    M, C = S["matches"], S["context"]
+    rows = [{"name": "Winner of decided matches", "n": M["two_way"]["matches"], **{k: M["two_way"][k] for k in ("new", "old")}, "elo": M["elo"], **M["two_way"]["new_minus_old"]}]
+    if "published" in M:
+        rows.append({"name": "The same, with Elo mixed in as in the fixtures", "n": M["published"]["matches"], **{k: M["published"][k] for k in ("new", "old")}, **M["published"]["new_minus_old"]})
+    if "three_way" in M:
+        rows.append({"name": "Win, draw or loss", "n": M["three_way"]["matches"], **{k: M["three_way"][k] for k in ("new", "old")}, **M["three_way"]["new_minus_old"]})
+    rows.append({"name": "Winner, toss known", "n": C["after_the_toss"]["matches"], **{k: C["after_the_toss"][k] for k in ("new", "old")}, **C["after_the_toss"]["new_minus_old"]})
+    N = C["new"]
+    return {"matches": C["matches"], "decided": M["two_way"]["matches"], "rows": rows, "favourites": [r for r in N["favourites"] if r["n"]], "slope": N["slope"],
+            "home": N["home"], **({"draws": N["draws"]} if "draws" in N else {}), "first_innings": {k: N["first_innings"][k] for k in ("n", "bias", "in_90", "in_50")}}
+
+
 # %% replay of real matches
 
 
@@ -315,10 +330,13 @@ def main(key):
                  ["Total batting first at home / neutral / away", " / ".join(f"{he['bat_first_total'][k]:.0f}" for k in ("home", "neutral", "away"))]]
                 + ([["Draw at home or away / neutral", f"{100 * he['draw']['home']:.1f}% / {100 * he['draw']['neutral']:.1f}%"]] if key == "test" else []),
         "values": he}
-    wf = walkforward(fmt)
-    if wf:   # Tests: the match-level evidence is the walk-forward backtest; the replay above is labelled in sample
+    if sized:
+        out["confirmed"] = confirmed(key)
+    wf = None if sized else walkforward(fmt)      # the snapshot is of the design published until December 29, 2026
+    if sized or wf:
         out["replay"]["label"] = "in sample"
         out["replay"]["note"] = "In sample. " + out["replay"]["note"]
+    if wf:   # Tests: the match-level evidence is the walk-forward backtest; the replay above is labelled in sample
         out["walkforward"] = dict(wf["outcomes"], note=wf["note"], written=wf["written"], entries=wf["entries"])
         if wf.get("market"):
             out["market"] = wf["market"]

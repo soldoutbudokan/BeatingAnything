@@ -1,21 +1,42 @@
 {
- "as_of": "2026-12-09",
+ "as_of": "2026-12-17",
  "K": 28.0,
  "H": 120.0,
  "decay": 0.0,
  "note": "Results-only Elo after every Test to as_of; the home side gets H points. Read by models/intl/elo_blend.py when INTL_TEST_ELO_BLEND is set.",
  "ratings": {
-  "Australia": 1647.76,
+  "Australia": 1626.78,
   "Bangladesh": 1281.15,
-  "England": 1546.66,
+  "England": 1568.36,
   "ICC World XI": 1492.17,
   "India": 1594.18,
   "Ireland": 1214.99,
-  "New Zealand": 1577.41,
+  "New Zealand": 1598.4,
   "Pakistan": 1391.1,
-  "South Africa": 1641.33,
+  "South Africa": 1619.64,
   "Sri Lanka": 1399.48,
   "West Indies": 1356.15,
   "Zimbabwe": 1107.61
- }
+ },
+ "counted": [
+  "1496582",
+  "1496583",
+  "1496584",
+  "1525659",
+  "1525660",
+  "1525661",
+  "1525662",
+  "1525663",
+  "1525671",
+  "1527274",
+  "1528711",
+  "1528712",
+  "1539442",
+  "1539443",
+  "1544002",
+  "1550711",
+  "1550712",
+  "1553295",
+  "1553296"
+ ]
 }

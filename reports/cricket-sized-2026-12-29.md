@@ -33,7 +33,7 @@ These matches are no longer fresh. A later change to the ODI model can be looked
 Files: `data/backtest/odi/sized.json` (every number here, with the commit that made it), `sized_balls.csv`, `sized_matches.csv`, `sized_misses.csv`, `sized_calibration.json`. The scoring of
 deliveries and the context ran at the same moment and one overwrote the other's entry in `sized.json`; the lost entry was put back from the run's own log, not run again.
 
-## IPL, December 29, 2026: better on deliveries, not on winners; the published model stays for now
+## IPL, December 29, 2026: better on deliveries, not on winners; first held back, then put in with its men drawn in
 
 Frozen at `604128c`. Eight fits, each on what was bowled before a season began; every full-length IPL match of 2019 to 2026, simulated 4,000 times by both models in each state.
 
@@ -52,3 +52,51 @@ for what the context showed:
 * The rebuilt one's best stretch of the log-odds is 0.36 ± 0.24 (published 0.54 ± 0.22). At 60 to 70% it said 63.6% and won 56.0% of 125.
 
 Holding back costs nothing before the 2027 season, and what the site is for is the price of a match.
+
+### The second look, the same day, and the decision
+
+The model was too sure of itself because its men and grounds lay too far apart for the IPL. How far to draw them in (batters 0.85, bowlers 0.77, grounds 0.81) was read off the held-out deliveries of
+2015 to 2018, as the declaration's amendment sets out. The same seasons of 2019 to 2026 then gave the table below. They had been scored once already, so **this describes the change and does not confirm it.**
+
+| Measure (lower is better) | Published | Rebuilt, drawn in | Difference, 95% interval |
+|---|---|---|---|
+| Log loss a delivery | 1.6337 | 1.6276 | −0.0061 [−0.0068, −0.0054] |
+| Winner, before the team news | 0.6981 | 0.6977 | −0.0004 [−0.0112, +0.0105] |
+| Winner, toss known | 0.6914 | 0.6951 | +0.0037 [−0.0065, +0.0138] |
+| Range quoted for the first innings, runs | 16.60 | 16.43 | −0.17 [−0.45, +0.11] |
+
+Against the first run, drawing in moved winners by −0.0033 [−0.0062, −0.0003] before the news and −0.0023 [−0.0056, +0.0008] with the toss known.
+
+**It goes in, which is what the declared rule said the first time.** It prices deliveries better in every season and picks winners about as well as the model it replaces. What speaks against it:
+
+* The published design with its season corrections, which the site never carried, still has the best numbers on winners: 0.6868 with the toss known, 0.0084 better [−0.0016, +0.0184].
+* **It has not been shown to beat a coin at picking winners:** +0.0020 [−0.0107, +0.0152] with the toss known, +0.0046 [−0.0065, +0.0155] before the news.
+* Favourites at 60 to 70% with the toss known were given 63.2% and won 54.3% of 92.
+* Its mean first innings was 6.8 runs too low (4.3 for the published one): scoring rose faster than either model followed.
+
+The decision was taken after seeing these numbers, so it rests on the first run and on 2015 to 2018, not on this table.
+
+## Tests, December 29, 2026: the rebuilt model replaces the published one
+
+Frozen at commit `69c78ef`, batters drawn in included. Sixteen fits, each on what was bowled before a half-year began; every men's Test of 2019 to 2026 that followed. Run once.
+
+| Measure (lower is better) | On | Published | Rebuilt | Difference, 95% interval |
+|---|---|---|---|---|
+| First rule: log loss a delivery | 535,578 deliveries | 1.0351 | 1.0286 | −0.0065 [−0.0071, −0.0059] |
+| Second rule: winner, decided matches | 260 matches | 0.6103 | 0.6003 | −0.0100 [−0.0258, +0.0056] |
+| Second rule: win, draw or loss | 299 matches | 0.9115 | 0.8994 | −0.0121 [−0.0286, +0.0047] |
+| Second rule: range quoted for the first innings, runs | 299 matches | 63.48 | 63.17 | −0.31 [−1.12, +0.54] |
+
+The first is below zero, in all sixteen half-years, and nothing in the second lies wholly above it, so the rebuilt model goes in. On results it is *not shown to be better*: every interval of the second rule holds zero.
+
+**Context, which decided nothing.**
+
+* **Elo is as good.** Elo has 0.5885 on the winners. With half of Elo mixed in, as published: 0.5882 against 0.5918, −0.0036 [−0.0113, +0.0040]. Beside Elo the rebuilt model takes a weight of 0.26 ± 0.27 and Elo 0.57 ± 0.29.
+* **Too sure.** The best stretch of the log-odds is 0.73 ± 0.12 (published 0.69 ± 0.11). Favourites at 90% or more were given 94.3% and won 82.8%, on 29 matches. This is the plainest fault left.
+* **Toss known:** 0.6054 against 0.6174, −0.0120 [−0.0301, +0.0059]. The side batting first was given 53.7% and won 50.0%.
+* **Draws** were given 14.9% and came 13.0% of the time (published 14.1%). Home sides were given 54.1% and won 52.4% of 296.
+* **Spread.** The 5-95% range held 88.5% of first innings (91.0%).
+
+These matches are no longer fresh either: **all three formats have now met 2019 to 2026.**
+
+Files: `data/backtest/test/sized.json`, `sized_balls.csv`, `sized_matches.csv`, `sized_misses.csv`, `sized_calibration.json`.

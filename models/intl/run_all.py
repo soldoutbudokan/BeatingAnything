@@ -79,7 +79,7 @@ def build(k, force=False, retune=False):
             tune.adopt(k)   # a tracked hyper file is never overwritten: delete it to adopt a new search
     sizes = [p for p in (final_fit.STATIC / f"priors_{k}.json",) if p.exists()]
     step(f"{k}: final fit", [pr / "model.pkl"], lambda: final_fit.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"] + sizes)
-    static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # Tests: held-out shock sizes (tracked)
+    static_in = [final_fit.STATIC / x for x in (fmt.shock_file,) if x]   # held-out shock sizes, for a design without swings
     if "priors" not in final_fit.hyper(fmt)[1]:      # a model with sized priors has its swings from the fit, and its evidence from the confirmation
         step(f"{k}: walk-forward holdout", [pr / "holdout_eta.npz"], lambda: holdout.main(k), force, [pr / "frame.parquet", final_fit.STATIC / f"hyper_{k}.json"])
         static_in.append(pr / "holdout_eta.npz")

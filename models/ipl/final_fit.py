@@ -10,7 +10,7 @@ from models.ipl.config import PROC, STATIC
 from models.ipl.fit import DEFAULT_LAM, fit_model, load
 
 
-HYPER = STATIC / "hyper.json"  # the adopted configuration (tracked, so a fresh clone reproduces the model)
+HYPER = STATIC / "hyper_t20.json"  # the adopted configuration (tracked, so a fresh clone reproduces the model); until December 29, 2026: hyper.json
 
 
 def best_hyper(path=None):
@@ -64,12 +64,19 @@ def drawn_in(m, f, cov, sizes):
     return {**m, "shift": shift, "narrowed": dict(sizes)}
 
 
+def last_fold():
+    """(coefficients, blocks) of the last walk-forward fold of the design, to start from, or None. The fit has one answer: this saves steps."""
+    from models.ipl import walkforward as wf
+    with wf.design("_t20"):
+        p = max(PROC.glob("model_wf_t20_20??.pkl"), default=None)
+        return wf.warm_of(p) if p else None
+
+
 def main(maxiter=1000):
     f, cov = load()
     H, lam, r = best_hyper()
     ref = f["date"].max()
-    fitr, D, idx = fit_model(f, cov, lam, H, ref, maxiter=maxiter, tol=1e-10,
-                             checkpoint=PROC / "final_fit_ckpt.npy")
+    fitr, D, idx = fit_model(f, cov, lam, H, ref, maxiter=maxiter, **(dict(start=last_fold(), tol=1e-8) if "priors" in lam else dict(tol=1e-10, checkpoint=PROC / "final_fit_ckpt.npy")))
     out = drawn_in(saved(fitr, D, idx, H, lam, ref), f, cov, (r or {}).get("narrow"))
     with open(PROC / "model.pkl.tmp", "wb") as fh:
         pickle.dump(out, fh)

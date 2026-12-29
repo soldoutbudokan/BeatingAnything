@@ -41,5 +41,28 @@ class Words(unittest.TestCase):
             self.assertIn("of the eleven", method.lineup_text(key))
 
 
+class Page(unittest.TestCase):
+    def test_the_diagnostics_page_shows_the_run_on_unseen_matches_and_not_the_older_design(self):
+        import json
+        from models.intl import config
+        try:
+            from models.intl.diagnostics import confirmed
+        except ImportError:                      # numba
+            confirmed = None
+        for key, names in (("odi", 3), ("test", 4)):
+            d = json.loads((config.FORMATS[key].export / "diagnostics.json").read_text())
+            self.assertNotIn("walkforward", d)
+            self.assertNotIn("market", d)
+            self.assertEqual(d["replay"]["label"], "in sample")
+            C = d["confirmed"]
+            self.assertEqual(len(C["rows"]), names)
+            for r in C["rows"]:
+                self.assertAlmostEqual(r["new"] - r["old"], r["diff"], places=4)
+                self.assertTrue(r["lo"] < r["diff"] < r["hi"])
+            self.assertEqual(sum(r["n"] for r in C["favourites"]), {"odi": C["decided"] - 10, "test": C["decided"]}[key])      # ten ODIs were tied
+            if confirmed:
+                self.assertEqual([r["name"] for r in confirmed(key)["rows"]], [r["name"] for r in C["rows"]])
+
+
 if __name__ == "__main__":
     unittest.main()

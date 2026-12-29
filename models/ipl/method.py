@@ -29,6 +29,14 @@ def shaped(S):
     return {"balls": S["balls"], "matches": {"two_way": M["post_toss"], "first_innings": M["first_innings"]}}
 
 
+def again(S):
+    """What has to be said if the numbers are not those of the first run."""
+    if not S.get("earlier"):
+        return ", and it was run once"
+    return """. **The numbers below are a second look, not that run.** The first run said to put the model in, but it was too sure of itself, so men and grounds were drawn
+together by amounts read off 2015 to 2018 and the same seasons were scored again. They describe this model and do not confirm it"""
+
+
 def evidence(S, no):
     M, C = S["matches"], S["context"]
     t, p, n = C["post_toss"], C["pre_news"], M["pre_news"]
@@ -38,7 +46,7 @@ def evidence(S, no):
     return f"""## {no}. How it did on seasons it had not seen
 
 The model was fitted before each season from 2019 to 2026, on what had been bowled by then, and forecast that season's matches. The rules were written down and the model frozen before the
-run, and it was run once (`reports/cricket-sized-declaration-2026-12-28.md`, `{REPORT}`). "Old" is the model published until then, fitted on the same deliveries. Below, the winner
+run{again(S)} (`reports/cricket-sized-declaration-2026-12-28.md`, `{REPORT}`). "Old" is the model published until then, fitted on the same deliveries. Below, the winner
 is priced with the toss and the elevens known.
 
 {verdicts(shaped(S))}

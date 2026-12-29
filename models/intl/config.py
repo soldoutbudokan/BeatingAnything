@@ -153,7 +153,7 @@ TEST = Fmt(
     pool_since="2022-11-01", ref_since="2022-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
     default_lam=dict(LAM_COMMON), default_half_life=6.0,
-    debut_prior="both", sub_unrated=True, captain=True, shock_file="shocks_test.json",
+    debut_prior="both", sub_unrated=True, captain=True,
 )
 FORMATS = {"odi": ODI, "test": TEST}
 

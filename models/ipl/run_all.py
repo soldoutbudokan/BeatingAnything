@@ -50,7 +50,7 @@ def main():
         for k, mod in ((2, tune_r2), (3, tune_r3), (4, tune_r4), (5, tune_r5), (6, tune_r6), (7, tune_r7)):
             tune.OUT = PROC / f"tuning_r{k}.json"
             tune.run(mod.GRID)
-        # --retune only refreshes the evidence; the adopted configuration is models/ipl/static/hyper.json
+        # --retune only refreshes the evidence; the adopted configuration is models/ipl/static/hyper_t20.json
     step("final fit", [PROC / "model.pkl"], final_fit.main, force, [PROC / "frame.parquet", final_fit.HYPER])
     step("holdout model", [holdout.fold().model, PROC / "holdout_pred.parquet"], holdout.main, force,
          [PROC / "frame.parquet"])
@@ -60,7 +60,8 @@ def main():
          [PROC / "ratings.pkl", PROC / "wpa.pkl"])
     step("diagnostics", [EXPORT / "diagnostics.json"], diagnostics.main, force, [EXPORT / "sim_params.json"])
     step("parity", [PROC / "parity.json"], parity.main, force, [EXPORT / "sim_params.json", ROOT / "docs/models/ipl/sim.js"])
-    from models.ipl import meta
+    from models.ipl import meta, method
+    method.main()
     meta.main()
 
 

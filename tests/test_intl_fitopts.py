@@ -164,8 +164,6 @@ class Variants(unittest.TestCase):
     def test_every_variant_resolves_and_baseline_is_pinned(self):
         fp = variants.fingerprint(variants.get("baseline"))
         self.assertEqual(json.loads(fp), {"fmt": {}, "half_life": 14.0, "lam": variants.BASE_LAM})
-        adopted = json.loads((ROOT / "models/intl/static/hyper_test.json").read_text())
-        self.assertEqual((adopted["half_life"], adopted["lam"]), (14.0, variants.BASE_LAM))   # adopted file untouched
         for name in variants.VARIANTS:
             H, lam = variants.hyper_of(variants.get(name))
             self.assertGreater(H, 0)

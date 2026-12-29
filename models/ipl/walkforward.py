@@ -1,8 +1,8 @@
 """IPL walk-forward: a pre-match win chance for every match of a season from a model fitted before the season.
 
 For season Y the ball model is fitted on every T20 delivery dated before the season's first IPL match, with the
-adopted settings (static/hyper.json). Player covariates, extras tables and the match shock are rebuilt from those
-deliveries too, so the simulator parameters hold nothing from season Y. The lineups come from models/ipl/process.py
+settings of the adopted design (static/hyper_t20.json; the commands with `sized`) or of the one published before it
+(static/hyper.json). Player covariates, extras tables and the match shock are rebuilt from those deliveries too, so the simulator parameters hold nothing from season Y. The lineups come from models/ipl/process.py
 at its two information states (pre_news, post_toss). A results-only Elo is carried beside it as the benchmark.
 
     python -m models.ipl.walkforward fit 2023 2024 2025 2026      (heavy: one fit at a time, each warm-started
@@ -16,7 +16,7 @@ repaired on December 22, 2026, without and with the season's corrections (models
     python -m models.ipl.walkforward repaired 2015 ... 2026       (simulations; one process per season is fine)
     python -m models.ipl.walkforward repaired                     (all twelve seasons into forecasts_repaired.csv)
 
-The design with sized priors (models/ipl/design.py), beside the published one in files of its own; `balls` is the held-out loss a delivery:
+The design with sized priors (models/ipl/design.py), adopted on December 29, 2026, in files of its own; `balls` is the held-out loss a delivery:
 
     python -m models.ipl.walkforward sized fit|balls|forecast 2019 ... 2026
 
@@ -90,13 +90,13 @@ def stamp():
 def settings():
     """(half-life, penalties or terms) of the design."""
     from models.ipl.final_fit import STATIC, best_hyper
-    return best_hyper(STATIC / "hyper_t20.json" if DESIGN else None)[:2]
+    return best_hyper(STATIC / ("hyper_t20.json" if DESIGN else "hyper.json"))[:2]
 
 
 def narrowing():
     """How far the design draws men and grounds in (models/intl/narrow.py), or nothing."""
     from models.ipl.final_fit import STATIC, best_hyper
-    return (best_hyper(STATIC / "hyper_t20.json" if DESIGN else None)[2] or {}).get("narrow")
+    return (best_hyper(STATIC / ("hyper_t20.json" if DESIGN else "hyper.json"))[2] or {}).get("narrow")
 
 
 # %% cut-offs

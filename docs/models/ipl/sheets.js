@@ -979,13 +979,13 @@ async function diagnostics(panel, sheet) {
   const Dg = await I.loadDiag();
   const sec = (title, note) => { panel.append(h('div', { class: 'ip-sec' }, h('div', { class: 'sh-h ip-sech', text: title }), note ? h('div', { class: 'sh-note', text: note }) : null)); const c = h('div', { class: 'sh-cols' }); panel.append(c); return c; };
   const ho = Dg.holdout || {};
-  const c1 = sec('Out of sample: ball-by-ball predictions', `Fitted only on deliveries before ${ho.cutoff || 'the cutoff'}, then scored on everything after (IPL 2025 and 2026 included). This checks fit quality, not betting performance; nothing here uses market prices.`);
+  const c1 = sec('Out of sample: ball-by-ball predictions', `Fitted only on deliveries before ${ho.cutoff || 'the cutoff'}, then scored on everything after (IPL ${ho.cutoff && ho.cutoff > '2026' ? '2026' : '2025 and 2026'} included). Seasons 2019 to 2026, each priced by a fit made before it, are on the Method sheet. This checks fit quality, not betting performance; nothing here uses market prices.`);
   ['ipl', 'all'].forEach(sc => {
     const o = ho[sc]; if (!o) return;
     const gain = (o.logloss_marginal - o.logloss) / o.logloss_marginal;
     const dR = o.innings_runs_actual - o.innings_runs_expected;
     const cm = Object.entries(o.classes || {}).filter(([k]) => ['wicket', 'r0', 'r1', 'r4', 'r6', 'wide'].includes(k)).map(([k, v]) => [k, v.obs_rate / v.mean_pred]).sort((x, y) => Math.abs(y[1] - 1) - Math.abs(x[1] - 1)).filter(x => Math.abs(x[1] - 1) > 0.04);
-    const cmTxt = cm.length ? ' By outcome: ' + cm.slice(0, 2).map(([k, r]) => `${(CLS_LABEL[k] || k).toLowerCase()}s came ${F.pct(Math.abs(r - 1), 0)} ${r > 1 ? 'more' : 'less'} often than predicted`).join(', ') + '.' : '';
+    const cmTxt = cm.length ? ' By outcome: ' + cm.slice(0, 2).map(([k, r]) => `${(CLS_LABEL[k] || k).toLowerCase()}${k === 'r6' ? 'es' : 's'} came ${F.pct(Math.abs(r - 1), 0)} ${r > 1 ? 'more' : 'less'} often than predicted`).join(', ') + '.' : '';
     const c = I.card(c1, sc === 'ipl' ? 'IPL deliveries after the cutoff' : 'All T20 deliveries after the cutoff', `${F.int(o.n_balls)} balls. Log-loss ${F.num(o.logloss, 4)} vs ${F.num(o.logloss_marginal, 4)} for plain outcome frequencies (${F.pct(gain, 1)} better). ${Math.abs(dR) > 2 ? `Where it misses: real innings scored ${F.signed(dR, 1)} runs vs the model's expectation (${F.num(o.innings_runs_actual, 1)} vs ${F.num(o.innings_runs_expected, 1)}), because a season the model has not seen is played at its league's previous run environment.` : `Innings runs: ${F.num(o.innings_runs_actual, 1)} real vs ${F.num(o.innings_runs_expected, 1)} expected.`}${cmTxt}`);
     c.append(S.tiles([{ label: 'Log-loss', value: F.num(o.logloss, 4), sub: 'no skill ' + F.num(o.logloss_marginal, 4) }, { label: 'Runs / innings', value: F.num(o.innings_runs_actual, 1), sub: 'expected ' + F.num(o.innings_runs_expected, 1) }, { label: 'Wkts / innings', value: F.num(o.innings_wkts_actual, 2), sub: 'expected ' + F.num(o.innings_wkts_expected, 2) }]));
     const cl = o.classes || {};

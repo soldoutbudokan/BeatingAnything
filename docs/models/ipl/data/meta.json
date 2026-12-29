@@ -1,20 +1,20 @@
 {
- "build_utc": "2026-11-20T00:35:02Z",
+ "build_utc": "2026-12-29T15:06:10Z",
  "data_source": "cricsheet.org all_male_json.zip (men's T20 / IT20, 20-over matches) + register/people.csv",
- "data_cutoff": "2026-11-03",
+ "data_cutoff": "2026-12-21",
  "ipl_latest_season": 2026,
  "ipl_last_match": "2026-05-31",
  "counts": {
-  "matches": 10819,
-  "deliveries": 2475959,
-  "deliveries_modelled": 2366408,
-  "matches_reduced_or_dls_excluded": 634,
+  "matches": 11060,
+  "deliveries": 2532100,
+  "deliveries_modelled": 2420862,
+  "matches_reduced_or_dls_excluded": 643,
   "by_comp": {
    "BBL": {
-    "matches": 662,
-    "deliveries": 153250,
+    "matches": 670,
+    "deliveries": 155124,
     "first": "2011-12-16",
-    "last": "2026-01-25"
+    "last": "2026-12-21"
    },
    "BPL": {
     "matches": 469,
@@ -41,10 +41,10 @@
     "last": "2026-09-20"
    },
    "ILT": {
-    "matches": 134,
-    "deliveries": 31407,
+    "matches": 168,
+    "deliveries": 39602,
     "first": "2023-01-13",
-    "last": "2026-01-04"
+    "last": "2026-12-20"
    },
    "IPL": {
     "matches": 1243,
@@ -83,10 +83,10 @@
     "last": "2019-12-16"
    },
    "NPL": {
-    "matches": 76,
-    "deliveries": 17553,
+    "matches": 94,
+    "deliveries": 21827,
     "first": "2024-11-30",
-    "last": "2026-11-03"
+    "last": "2026-11-21"
    },
    "NTB": {
     "matches": 1570,
@@ -113,10 +113,10 @@
     "last": "2026-01-25"
    },
    "SMA": {
-    "matches": 695,
-    "deliveries": 158839,
+    "matches": 828,
+    "deliveries": 189889,
     "first": "2016-01-02",
-    "last": "2024-12-15"
+    "last": "2026-12-06"
    },
    "SSM": {
     "matches": 270,
@@ -125,137 +125,161 @@
     "last": "2026-01-31"
    },
    "T20I": {
-    "matches": 1139,
-    "deliveries": 260636,
+    "matches": 1147,
+    "deliveries": 262134,
     "first": "2005-02-17",
-    "last": "2026-11-01"
+    "last": "2026-12-13"
    },
    "T20I-A": {
-    "matches": 2738,
-    "deliveries": 609962,
+    "matches": 2778,
+    "deliveries": 619212,
     "first": "2007-09-01",
-    "last": "2026-10-25"
+    "last": "2026-12-21"
    }
   }
  },
  "model": {
   "half_life_years": 4.0,
-  "penalties": {
-   "l0": 1.0,
-   "cov": 2.0,
-   "cell": 30.0,
-   "comp": 2.0,
-   "cs": 200.0,
-   "venue": 300.0,
-   "venue2": 600.0,
-   "bat": 40,
-   "bat_split": 100,
-   "bowl": 100,
-   "bowl_split": 100,
-   "bat_type": 150.0,
-   "chase_hi": 1.0,
-   "cs_rw": 200.0
-  },
-  "lbfgs_iterations": 1000,
-  "n_coefficients": 1166950,
-  "ref_date": "2026-11-03"
+  "priors": "static/priors_t20.json",
+  "terms": [
+   "bat",
+   "bat_split",
+   "bat_type",
+   "bowl",
+   "bowl_split",
+   "cell",
+   "chase_hi",
+   "comp",
+   "cov",
+   "cs",
+   "cs_spin",
+   "ev",
+   "fade",
+   "farm",
+   "fresh",
+   "gs",
+   "ha",
+   "had",
+   "l0",
+   "lv",
+   "mark",
+   "pair",
+   "rbat",
+   "rbowl",
+   "rfi",
+   "rfm",
+   "ri",
+   "rm",
+   "rsh",
+   "rsp",
+   "rw",
+   "short_overs",
+   "since",
+   "spin_ov",
+   "twelve",
+   "venue",
+   "venue2"
+  ],
+  "lbfgs_iterations": 72,
+  "n_coefficients": 8005480,
+  "ref_date": "2026-12-21"
  },
  "styles": {
-  "players_with_style": 8800,
-  "bowling_group_inferred": 1174
+  "players_with_style": 9121,
+  "bowling_group_inferred": 1334
  },
  "sim": {
-  "python_sec_per_10k": 1.350623071193695,
-  "js_node_sec_per_10k": 0.927,
+  "python_sec_per_10k": 6.14527044693629,
+  "js_node_sec_per_10k": 4.272,
   "parity": {
    "comparisons": 138,
-   "max_abs_z": 2.552500000000002,
-   "share_abs_z_gt_2": 0.057971014492753624,
-   "mean_abs_z": 0.7817704411906021,
+   "max_abs_z": 3.383333333333318,
+   "share_abs_z_gt_2": 0.050724637681159424,
+   "mean_abs_z": 0.7866726881097502,
    "pass": true
   },
-  "runs_to_win_prob": 0.012962984156776578,
+  "runs_to_win_prob": 0.009886397183437385,
   "runs_to_win_prob_detail": {
-   "slope": 0.012962984156776578,
+   "slope": 0.009886397183437385,
    "pairs": [
     {
-     "A": "Chennai Super Kings",
-     "B": "Delhi Capitals",
-     "d_win": 0.04099999999999998,
-     "d_runs": 3.274199999999979
-    },
-    {
-     "A": "Lucknow Super Giants",
-     "B": "Sunrisers Hyderabad",
-     "d_win": 0.032799999999999996,
-     "d_runs": 3.5309000000000026
-    },
-    {
-     "A": "Delhi Capitals",
-     "B": "Gujarat Titans",
-     "d_win": 0.042899999999999994,
-     "d_runs": 2.842199999999991
-    },
-    {
-     "A": "Chennai Super Kings",
-     "B": "Gujarat Titans",
-     "d_win": 0.04560000000000003,
-     "d_runs": 3.4279999999999973
-    },
-    {
-     "A": "Delhi Capitals",
-     "B": "Punjab Kings",
-     "d_win": 0.048800000000000066,
-     "d_runs": 3.390000000000015
-    },
-    {
-     "A": "Chennai Super Kings",
-     "B": "Punjab Kings",
-     "d_win": 0.03849999999999998,
-     "d_runs": 3.1573999999999955
-    },
-    {
-     "A": "Lucknow Super Giants",
-     "B": "Royal Challengers Bengaluru",
-     "d_win": 0.050400000000000056,
-     "d_runs": 3.2635999999999967
-    },
-    {
      "A": "Kolkata Knight Riders",
+     "B": "Rajasthan Royals",
+     "d_win": 0.05419999999999997,
+     "d_runs": 6.32820000000001
+    },
+    {
+     "A": "Gujarat Titans",
+     "B": "Punjab Kings",
+     "d_win": 0.043899999999999995,
+     "d_runs": 4.163900000000012
+    },
+    {
+     "A": "Gujarat Titans",
+     "B": "Mumbai Indians",
+     "d_win": 0.05159999999999998,
+     "d_runs": 5.219999999999999
+    },
+    {
+     "A": "Lucknow Super Giants",
+     "B": "Punjab Kings",
+     "d_win": 0.0615,
+     "d_runs": 5.251000000000005
+    },
+    {
+     "A": "Mumbai Indians",
      "B": "Sunrisers Hyderabad",
-     "d_win": 0.0398,
-     "d_runs": 3.32680000000002
+     "d_win": 0.05680000000000002,
+     "d_runs": 6.0471
+    },
+    {
+     "A": "Delhi Capitals",
+     "B": "Lucknow Super Giants",
+     "d_win": 0.05889999999999995,
+     "d_runs": 5.722499999999997
+    },
+    {
+     "A": "Chennai Super Kings",
+     "B": "Mumbai Indians",
+     "d_win": 0.06679999999999997,
+     "d_runs": 6.819999999999993
+    },
+    {
+     "A": "Chennai Super Kings",
+     "B": "Punjab Kings",
+     "d_win": 0.05840000000000001,
+     "d_runs": 6.176799999999986
     }
    ],
    "delta": 0.06
   },
-  "match_shock": 0.2117
+  "match_shock": 0.0
  },
  "files_bytes": {
-  "diagnostics.json": 46532,
+  "diagnostics.json": 35092,
   "head_to_head.json": 95,
-  "leagues.json": 7545,
-  "matchups/CSK.json": 1093160,
-  "matchups/DC.json": 1120355,
-  "matchups/GT.json": 1105960,
-  "matchups/KKR.json": 1127411,
-  "matchups/LSG.json": 1090390,
-  "matchups/MI.json": 1138924,
-  "matchups/PBKS.json": 1125660,
-  "matchups/RCB.json": 1132468,
-  "matchups/RR.json": 1116514,
-  "matchups/SRH.json": 1133239,
+  "leagues.json": 7594,
+  "matchups/CSK.json": 1192738,
+  "matchups/DC.json": 1225504,
+  "matchups/GT.json": 1215897,
+  "matchups/KKR.json": 1234470,
+  "matchups/LSG.json": 1159353,
+  "matchups/MI.json": 1278177,
+  "matchups/PBKS.json": 1249996,
+  "matchups/RCB.json": 1256080,
+  "matchups/RR.json": 1223056,
+  "matchups/SRH.json": 1249617,
   "matchups/index.json": 4878,
-  "matchups.json": 1241571,
+  "matchups.json": 1260826,
   "meta.json": 5887,
-  "method.md": 31760,
-  "players.json": 5453399,
+  "method.md": 15159,
+  "players.json": 5753626,
   "schema.md": 30016,
-  "sim_params.json": 1031430,
-  "teams.json": 47928,
-  "venues.json": 272180
+  "sim_params.json": 1188812,
+  "teams.json": 57065,
+  "venues.json": 273134
  },
- "total_bytes": 19357302,
+ "total_bytes": 20917072,
  "matchups": {
   "files": [
    "matchups/CSK.json",

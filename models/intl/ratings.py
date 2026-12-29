@@ -782,7 +782,10 @@ def main(key, debut_prior=None):
                 for s, m in strata_bowl.items()}
     venues = venue_table(M, R, exs)
     shock = estimate_shock(M, f, exs)
-    shock, sw = held_out_shock(fmt, shock), swing_vectors(M)
+    sw = swing_vectors(M)
+    if sw and load_shock_file(fmt):
+        raise ValueError(f"{key}: the fit has swings of its own, so the shocks of {fmt.shock_file} would count the same spread twice")
+    shock = held_out_shock(fmt, shock)
     if sw:
         shock["easy"] = easy_day(sw["match"], P_act.mean(0), exs)
     out = dict(bat=bat_df, bowl=bowl_df, avg_bat=avg_bat, avg_bowl=avg_bowl, venues=venues, shock=shock, ex=ex, exs=exs,
@@ -1010,7 +1013,7 @@ def estimate_shock(M, f, exs):
 
 
 def load_shock_file(fmt):
-    """Held-out shock sizes for the live build (static/<Fmt.shock_file>), or None. Never read in a backtest fold:
+    """Held-out shock sizes for a live build without swings of its own (static/<Fmt.shock_file>), or None. Never read in a backtest fold:
     the file pools every fold's held-out matches."""
     if not fmt.shock_file or fmt.proc_dir:
         return None

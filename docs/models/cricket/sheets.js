@@ -430,12 +430,27 @@ async function venues(panel, sheet) {
 async function diagnostics(panel) {
   const Dg = await S.load.optional('data/diagnostics.json');
   if (!Dg) { panel.append(h('div', { class: 'sh-note', text: 'Diagnostics have not been published for this build.' })); return; }
-  const W = Dg.walkforward, Mk = Dg.market;
-  panel.append(h('p', { class: 'ck-intro', html: W
+  const W = Dg.walkforward, Mk = Dg.market, Cf = Dg.confirmed;
+  panel.append(h('p', { class: 'ck-intro', html: Cf
+    ? 'The first card is the evidence on match results: every match of 2019 to 2026, priced by a model that had not seen it. The rest check per-ball fit and, <b>in sample</b>, whether the simulator turns per-ball probabilities into realistic matches. The model has <b>not</b> been shown to beat the market.' : W
     ? 'The first card is the evidence on match results: a <b>walk-forward backtest</b> against a results-only Elo and a coin, on Tests the model had not seen. ' + (Mk ? 'The second compares the model with market prices where they exist. It has <b>not</b> been shown to beat the market. ' : '') + 'The rest check per-ball fit and, <b>in sample</b>, whether the simulator turns per-ball probabilities into realistic matches.'
     : 'These check fit quality and whether the simulator turns per-ball probabilities into realistic matches. They are <b>not a betting backtest</b>: nothing here compares the model with market prices.' }));
   const card = t => { const c = h('div', { class: 'sh-card' }); c.append(h('div', { class: 'sh-h', text: t })); panel.append(c); return c; };
   const ci = r => `${F.signed(r.diff, 3)} [${F.signed(r.lo, 3)}, ${F.signed(r.hi, 3)}]`;
+  if (Cf) {
+    const c = card(`On matches it had not seen: ${F.int(Cf.matches)} ${NAME}s of 2019 to 2026 (${F.int(Cf.decided)} decided)`);
+    c.append(h('div', { class: 'sh-note', text: 'The model was fitted before each half-year on what had been bowled by then, and priced the matches that followed, with the elevens that played. The rules were written down first and the run was made once. "Old" is the model on this page until December 29, 2026. Log loss: lower is better; a coin scores 0.693 on a winner.' }));
+    S.table(c.appendChild(h('div')), [{ key: 'name', label: 'Forecast of' }, { key: 'n', label: 'Matches', fmt: 'int' }, { key: 'new', label: 'This model', fmt: 'num:3' }, { key: 'old', label: 'Old', fmt: 'num:3' }, { key: 'elo', label: 'Elo', fmt: 'num:3', desc: 'Ratings from results only.' },
+      { key: 'ci', label: 'This minus old [95%]', desc: 'Negative: this model is better. An interval that holds zero shows no clear difference.' }], Cf.rows.map(r => Object.assign({ ci: ci(r) }, r)));
+    c.append(h('div', { class: 'ck-sub', text: 'Favourites by quoted chance (decided matches)' }));
+    S.table(c.appendChild(h('div')), [{ key: 'bin', label: 'Quoted' }, { key: 'n', label: 'Matches', fmt: 'int' }, { key: 'said', label: 'Said', fmt: 'pct:1' }, { key: 'won', label: 'Won', fmt: 'pct:1' }], Cf.favourites);
+    const T1 = Cf.first_innings;
+    c.append(S.kv([['Best scale of the log-odds (1 = calibrated, below 1 = too sure)', `${F.num(Cf.slope[0], 2)} ± ${F.num(Cf.slope[1], 2)}`],
+      ['Home sides: said to win / won', `${F.pct(Cf.home.said, 1)} / ${F.pct(Cf.home.won, 1)} (${Cf.home.matches} matches)`],
+      ...(Cf.draws ? [['Draws: said / were', `${F.pct(Cf.draws.said, 1)} / ${F.pct(Cf.draws.were, 1)}`]] : []),
+      ['First-innings totals inside the 5-95% range / the 25-75% range', `${F.pct(T1.in_90, 1)} / ${F.pct(T1.in_50, 1)} (${T1.n} innings; 90% / 50% if calibrated)`],
+      ['First-innings totals: mean forecast minus actual', `${F.signed(T1.bias, 1)} runs`]], { cols: 2 }));
+  }
   if (W) {
     const c = card(`Walk-forward backtest: ${W.matches} held-out ${NAME}s (${W.decided} decided), ${W.first} to ${W.last}`);
     c.append(h('div', { class: 'sh-note', text: W.note }));
