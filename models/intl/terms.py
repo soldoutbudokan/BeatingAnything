@@ -90,10 +90,10 @@ def spread(pri, part):
     return None if c is None else tuple(float(np.sqrt(np.asarray(c, float)[NAMES.index(k), NAMES.index(k)])) for k in ("wicket", "r4", "r6"))
 
 
-def term_rows(blocks, pri, words):
-    """(rows of the table of terms, names of the parts the data gave nothing to), in the order of TERMS."""
+def term_rows(blocks, pri, words, other=None):
+    """(rows of the table of terms, names of the parts the data gave nothing to), in the order of TERMS. other: a format's own words for some terms."""
     rows, nothing = [], []
-    for b, (what, why) in TERMS.items():
+    for b, (what, why) in {**TERMS, **(other or {})}.items():
         if b not in blocks:
             continue
         what = what.format(**words)

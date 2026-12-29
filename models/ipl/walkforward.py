@@ -93,6 +93,12 @@ def settings():
     return best_hyper(STATIC / "hyper_t20.json" if DESIGN else None)[:2]
 
 
+def narrowing():
+    """How far the design draws men and grounds in (models/intl/narrow.py), or nothing."""
+    from models.ipl.final_fit import STATIC, best_hyper
+    return (best_hyper(STATIC / "hyper_t20.json" if DESIGN else None)[2] or {}).get("narrow")
+
+
 # %% cut-offs
 def ipl_matches(m=None):
     """IPL rows of matches.parquet with the calendar year and current franchise names, in playing order."""
@@ -130,7 +136,7 @@ def fit_fold(year, f=None, cov_all=None, styles=None, warm=None, maxiter=MAXITER
     frame's, as in holdout.py, so every fold has the same shape; a column with no training delivery stays at its
     prior. The design with sized priors has the training deliveries' index, and (coefficients, blocks) for `warm`.
     Returns what the next fold can start from."""
-    from models.ipl.final_fit import saved
+    from models.ipl.final_fit import drawn_in, saved
     from models.ipl.fit import fit_model, indices, load
     if f is None:
         f, cov_all = load()
@@ -146,9 +152,9 @@ def fit_fold(year, f=None, cov_all=None, styles=None, warm=None, maxiter=MAXITER
     t = time.time()
     how = dict(start=warm, tol=1e-8) if DESIGN else dict(idx=indices(f), checkpoint=ck, tol=tol)
     fitr, D, idx = fit_model(train, cov, lam, H, train["date"].max(), maxiter=maxiter, **how)
+    m = saved(fitr, D, idx, H, lam, train["date"].max(), cutoff=str(cut.date()), secs=round(time.time() - t), stamp=stamp(), fg_calls=int(getattr(fitr, "nit", 0)))
     with open(model_path(year), "wb") as fh:
-        pickle.dump(saved(fitr, D, idx, H, lam, train["date"].max(), cutoff=str(cut.date()), secs=round(time.time() - t), stamp=stamp(),
-                          fg_calls=int(getattr(fitr, "nit", 0))), fh)
+        pickle.dump(drawn_in(m, train, cov, narrowing()), fh)
     cov.to_parquet(cov_path(year))
     ck.unlink(missing_ok=True)
     if verbose:

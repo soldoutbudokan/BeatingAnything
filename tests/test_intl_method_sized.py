@@ -24,6 +24,18 @@ class Words(unittest.TestCase):
         self.assertIn("has not been shown to beat the closing price", method_sized.closing())
         self.assertEqual(method_sized.closing(method_sized.BACKTEST / "none.json"), "")
 
+    def test_the_ipl_page_can_be_written_from_its_confirmation(self):
+        from models.ipl import method as ipl
+        S = json.loads(ipl.SIZED.read_text())
+        text = ipl.evidence(S, 9) + ipl.weaknesses(S)
+        self.assertIn(f"{S['context']['post_toss']['new']:.4f}", text)
+        self.assertIn("Not shown to beat a coin", text)
+        self.assertNotIn("nan", text)
+
+    def test_the_drawing_in_is_told_only_where_it_was_done(self):
+        self.assertEqual(method_sized.drawn_in({}, "the average man"), "")
+        self.assertIn("batters to 0.85", method_sized.drawn_in({"narrowed": {"bat": 0.85}}, "the average man"))
+
     def test_lineup_text_reads_the_file_on_record(self):
         for key in ("odi", "test"):             # its rows for "all" gaps have no number to read: the page stopped on them in December 2026
             self.assertIn("of the eleven", method.lineup_text(key))

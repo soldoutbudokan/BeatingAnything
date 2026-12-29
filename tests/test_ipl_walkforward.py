@@ -144,12 +144,15 @@ class NothingFromTheSeason(unittest.TestCase):
         got, m = {}, season([("1", "2023-03-31", "A", "B", "A", "win")])
         fitted = types.SimpleNamespace(W=np.ones((2, 2)), n=3, nit=4, res=types.SimpleNamespace(nit=3, fun=1.0, message="done"))
         fit_model = lambda *a, **k: got.update(k) or (fitted, types.SimpleNamespace(blocks={"level": (0, ["all"], "lv")}, p=2), "index")
-        final = dict(best_hyper=lambda path: got.update(path=path) or (4.0, {"priors": "t20"}, None), STATIC=self.tmp, saved=self.saved)
+        final = dict(best_hyper=lambda path: got.update(path=path) or (4.0, {"priors": "t20"}, {"narrow": {"bat": 0.9}}), STATIC=self.tmp, saved=self.saved,
+                     drawn_in=lambda m, f, cov, sizes: got.update(seen=f, sizes=sizes) or m)
         with mock.patch.object(wf, "DESIGN", "_t20"), mock.patch.object(wf, "ipl_matches", return_value=m), \
                 mock.patch.object(wf, "fold_covariates", return_value=pd.DataFrame(index=["a"])), \
                 stubs(models__ipl__fit=dict(fit_model=fit_model, indices=None, load=None), models__ipl__final_fit=final):
             W, blocks = wf.fit_fold(2023, self.f, "full data", pd.DataFrame(), warm=("W", "blocks"), verbose=False)
         self.assertEqual((got["start"], got["path"].name), (("W", "blocks"), "hyper_t20.json"))
+        self.assertEqual(got["sizes"], {"bat": 0.9})
+        self.before(got["seen"])                                             # men are drawn to the average of those bowled at by then
         self.assertNotIn("checkpoint", got)                                  # the published design's checkpoint is not touched
         self.assertEqual((W.tolist(), list(blocks)), (np.ones((2, 2)).tolist(), ["level"]))
         self.assertEqual([p.name for p in self.tmp.glob("model*")], ["model_wf_t20_2023.pkl"])
@@ -173,7 +176,7 @@ class NothingFromTheSeason(unittest.TestCase):
         m = season([("1", "2023-03-31", "A", "B", "A", "win"), ("2", "2023-04-01", "A", "B", "A", "win")])
         with mock.patch.object(wf, "ipl_matches", return_value=m), mock.patch.object(wf, "fold_covariates", side_effect=covariates), \
                 stubs(models__ipl__fit=dict(fit_model=fit_model, indices=lambda f: {}, load=None),
-                      models__ipl__final_fit=dict(best_hyper=lambda path: (10.0, {}, None), STATIC=self.tmp, saved=self.saved)):
+                      models__ipl__final_fit=dict(best_hyper=lambda path: (10.0, {}, None), STATIC=self.tmp, saved=self.saved, drawn_in=lambda m, *a: m)):
             wf.fit_fold(2023, self.f, "full data", pd.DataFrame(), verbose=False)
         self.before(got["train"])
         self.before(got["cov"])

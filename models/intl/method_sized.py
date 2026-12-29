@@ -34,6 +34,18 @@ def table(head, rows):
     return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head), *("| " + " | ".join(str(c) for c in r) + " |" for r in rows)])
 
 
+def drawn_in(MD, average):
+    """How far a fit's men and grounds were drawn in (models/intl/narrow.py), in words, or an empty string. average: whose average they are drawn to."""
+    sizes = MD.get("narrowed")
+    if not sizes:
+        return ""
+    said = ", ".join(f"{name} to {sizes[k]:.2f}" for k, name in (("bat", "batters"), ("bowl", "bowlers"), ("venue", "grounds")) if k in sizes)
+    return f"""
+**Drawn in for matches to come.** On held-out deliveries of 2015 to 2018 men lay closer together than the fit had them. So their distance from {average} is cut: {said} of what the
+fit says (`models/intl/narrow.py`).
+"""
+
+
 # %% what the confirmation said
 def verdicts(S):
     """The declared measures, new against old."""
@@ -142,7 +154,7 @@ are fitted all but freely.
 {nothing_}
 **How far to believe a small sample.** Each row of the table is taken as a draw from a normal distribution, with a full covariance over the ten log-odds, so a man's fours say something of
 his sixes. The size of each distribution is the one that makes the deliveries before 2019 most likely (`models/intl/priors.py`). No penalty was searched for on held-out matches.
-
+{drawn_in(MD, "the average man of their kind in Tests between full members" if test else "the average man of their kind")}
 **Old deliveries fade**: a delivery's weight halves every {MD['half_life']:g} years.{f" Men change as well: each has a lasting level and one that drifts, and what is known of the second is worth 1/e as much {fade:g} years on." if fade else ''}
 
 **Nothing looks ahead.** Role, experience, age and side are those of the day of each delivery. Outside records stop at the day of the fit, which in every test comes before the matches it is scored on.
@@ -229,7 +241,7 @@ def weaknesses(key, S, weather=""):
     out = ["* **Not shown to beat the market**, " + ("where few Tests have a price on file." if test else "on 250 closing prices or against the exchanges.")]
     h = N["home"]
     if abs(h["said"] - h["won"]) > 0.03:
-        out.append(f"* **The home edge is too {'small' if h['said'] < h['won'] else 'large'}** on the held-out matches: {pct(h['said'])} said, {pct(h['won'])} won. The old model had the same gap.")
+        out.append(f"* **The home edge is too {'small' if h['said'] < h['won'] else 'large'}** on the held-out matches: {pct(h['said'])} said, {pct(h['won'])} won.{' The old model had the same gap.' if abs(h['said'] - C['old']['home']['said']) < 0.01 else ''}")
     top = [r for r in N["favourites"] if r["bin"].startswith("90") and r["n"]]
     if top and top[0]["said"] - top[0]["won"] > 0.03:
         out.append(f"* **The surest favourites win less often than it says:** at 90% or more, {pct(top[0]['said'])} said and {pct(top[0]['won'])} won, on {top[0]['n']} matches.")

@@ -91,7 +91,7 @@ def hyper_of(spec):
 def fingerprint(spec):
     """The parts of a spec that change a fit (cache key check)."""
     H, lam = hyper_of(spec)
-    return json.dumps({"half_life": H, "lam": lam, "fmt": spec.get("fmt") or {}, **sizes_stamp(lam)}, sort_keys=True)
+    return json.dumps({"half_life": H, "lam": lam, "fmt": spec.get("fmt") or {}, **sizes_stamp(lam), **({"narrow": spec["narrow"]} if spec.get("narrow") else {})}, sort_keys=True)
 
 
 def sizes_stamp(lam):
@@ -148,6 +148,6 @@ VARIANTS.update({
               "terms": ("l0", "lv", "cov", "cell", "comp", "cs", "rw", "gs", "venue", "venue2", "bat", "bat_split", "bat_type", "bowl", "bowl_split",
                         "team", "sit", "xf", "exp_x", "dom", "own", "wk", "since", "pair", "farm", "had", "mark", "fresh", "stumps", "setup", "toss", "rm",
                         "rs", "ri", "rl", "rst", "rls", "rsh", "rbat", "rbowl", "rsp"),
-              "more": {"stage_overs": 20, "short_overs": 5, "fade": 5.0},
+              "more": {"stage_overs": 20, "short_overs": 5, "fade": 5.0}, "narrow": {"bat": 0.85},
               "fmt": {"debut_prior": "both", "sub_unrated": True, "captain": True}},
 })

@@ -127,3 +127,22 @@ None of it changes a design; both go into their runs as frozen on 29 December.
   Without that part altogether the range holds 91.1%, the loss of the range moves by -0.021 [-0.091, +0.059] a match on 2015 to 2018, and the winner's log loss
   by +0.003 [-0.001, +0.007]. No gain, so it stays.
 * **IPL, a small look ahead, left in and stated.** A newcomer's listed role (batter, bowler, all-rounder) comes from today's player table. It enters the new design only, for men without T20 deliveries on record.
+
+### Amendment of 29 December, after the IPL's run and before that of Tests: men and grounds drawn in
+
+The rebuilt IPL model prices deliveries better than the published one and winners no better, and it is too sure of itself. Asked on the held-out IPL deliveries of 2015 to 2018, four fits,
+by how much to multiply what it says of a man or a ground beyond the average of his kind, the answer is 0.85 ± 0.04 for batters, 0.77 ± 0.05 for bowlers and 0.81 ± 0.09 for grounds (standard errors between
+matches), and below one for batters and bowlers in each of the four years. Its sizes come from all T20s, and the IPL's men are closer to one another than that. The same question of the frozen Test
+design, on Tests of 2015 to 2018 between full members, gives 0.85 ± 0.03 for batters (0.89, 0.82, 0.85, 0.83 by year), 0.94 ± 0.03 for bowlers, 0.87 ± 0.10 for grounds. The ODI design is right as it is:
+0.97 ± 0.03, 0.91 ± 0.05 and 0.97 ± 0.11 on 2015 to 2017.
+
+So, by the rule for terms (judged on 2015 to 2018), `models/intl/narrow.py` draws in, on the saved fit:
+
+* **IPL:** batters 0.85, bowlers 0.77, grounds 0.81, toward the average of the IPL's last two years. On 2015 to 2018 the held-out loss falls by 0.5 per 1,000 deliveries, that of winners by 0.0035
+  [-0.0087, +0.0014] with the toss known and 0.0022 [-0.0076, +0.0029] before the news, and that of the first innings' range from 14.16 to 14.04. The sizes were read off the same four years, which flatters
+  the deliveries. The IPL of 2019 to 2026 has been met once already, so what this does there is a second look.
+* **Tests:** batters 0.85, toward the average of the full members' last two years. Bowlers and grounds stay: they are within two standard errors or so of one. The held-out loss falls by 0.17 per 1,000 deliveries.
+  The fits themselves are the same as before. The rules of parts C-a and C-b stand and Tests of 2019 to 2026 have not been scored.
+
+In-season corrections (`models/ipl/form.py`) were tried on the rebuilt IPL design first: a batter's own misses since the season began help on the deliveries of 2015 to 2018 (z = 2.2) and not on winners (+0.004 [-0.016, +0.025]),
+so they are not used.

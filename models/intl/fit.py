@@ -15,7 +15,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from models.intl import records
-from models.intl.config import (AGE_LABELS, AHEAD, CLASSES, FORMATS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, PAST, REF, REGION, REM4_EDGES,
+from models.intl.config import (AGE_LABELS, AHEAD, CLASSES, FORMATS, FULL_MEMBERS, K, LEAD3_EDGES, MO_EDGES, NEED4_EDGES, PAST, REF, REGION, REM4_EDGES,
                                 ROLES_BAT, ROLES_BOWL, RR4_EDGES, RRR_EDGES, SENIOR, SETUP_LEAD, SETUP_LEFT, SPELL_EDGES, STATIC, SUBTYPES, TOSS_OVERS,
                                 TYPES6)
 from models.intl.records import PREFIX, SOURCES
@@ -528,6 +528,17 @@ def forecast_part(m):
             "start": {"W": m["W"], "blocks": m["blocks"]},      # the whole fit, for the next one to start from
             "swings": [b for b in gone if b in RANDOM],
             **({"sd": m["sd"][top:p]} if "sd" in m else {}), **({"given": cut(m["given"])} if m.get("given") is not None else {})}
+
+
+def drawn_in(m, f, fmt, sizes):
+    """A saved fit (forecast_part) with its men drawn in to where the next deliveries have them (narrow.py); the average man is that of the full members'
+    last two years. f: the deliveries it was fitted on; sizes: the design's "narrow", or nothing."""
+    from models.intl.narrow import SINCE, narrow
+    if not sizes:
+        return m
+    full = f["bat_team"].astype(str).isin(FULL_MEMBERS) & f["bowl_team"].astype(str).isin(FULL_MEMBERS)
+    f = f.assign(counted=full & (f["date"] > f["date"].max() - pd.Timedelta(days=SINCE)))
+    return narrow(m, f, lambda rows: build_design(rows, m["idx"], fmt, m["lam"]), sizes, f["counted"].to_numpy())
 
 
 def men_change(m):

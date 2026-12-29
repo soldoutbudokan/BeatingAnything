@@ -32,3 +32,23 @@ These matches are no longer fresh. A later change to the ODI model can be looked
 
 Files: `data/backtest/odi/sized.json` (every number here, with the commit that made it), `sized_balls.csv`, `sized_matches.csv`, `sized_misses.csv`, `sized_calibration.json`. The scoring of
 deliveries and the context ran at the same moment and one overwrote the other's entry in `sized.json`; the lost entry was put back from the run's own log, not run again.
+
+## IPL, December 29, 2026: better on deliveries, not on winners; the published model stays for now
+
+Frozen at `604128c`. Eight fits, each on what was bowled before a season began; every full-length IPL match of 2019 to 2026, simulated 4,000 times by both models in each state.
+
+| Measure (lower is better) | On | Published | Rebuilt | Difference, 95% interval |
+|---|---|---|---|---|
+| First rule: log loss a delivery | 129,413 deliveries | 1.6337 | 1.6277 | −0.0060 [−0.0068, −0.0052] |
+| Second rule: winner, before the team news | 533 matches | 0.6981 | 0.7010 | +0.0029 [−0.0084, +0.0143] |
+| Second rule: winner, toss known | 534 matches | 0.6914 | 0.6975 | +0.0061 [−0.0046, +0.0166] |
+| Second rule: range quoted for the first innings, runs | 534 innings | 16.60 | 16.43 | −0.18 [−0.48, +0.12] |
+
+The first is below zero, in every one of the eight seasons, and nothing in the second lies wholly above it. **By the declared rule the rebuilt model would go in. It was held back, which departs from the rule,**
+for what the context showed:
+
+* The published design with its season corrections has 0.6868 with the toss known. The rebuilt one is worse than that by 0.0107 [+0.0005, +0.0211].
+* Neither has been shown to beat a coin (0.6931) at picking winners: +0.0043 [−0.0103, +0.0195] for the rebuilt one, −0.0017 for the published one. Elo has 0.7045.
+* The rebuilt one's best stretch of the log-odds is 0.36 ± 0.24 (published 0.54 ± 0.22). At 60 to 70% it said 63.6% and won 56.0% of 125.
+
+Holding back costs nothing before the 2027 season, and what the site is for is the price of a match.

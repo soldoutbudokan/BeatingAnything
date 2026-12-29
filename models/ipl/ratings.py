@@ -38,6 +38,9 @@ class Model:
         if self.sized:                       # without the swings' own rows
             m = forecast_part({**m, "idx": {}})
             m["opts"] = {**opts, "lam": m["lam"]}
+            for k, (rows, more) in (m.get("shift") or {}).items():       # men and grounds drawn in (final_fit.drawn_in)
+                m[k] = m[k].copy()
+                m[k][rows] += more
         self.m = m
         self.W = np.insert(m["given"] if given and self.sized else m["W"], REF, 0.0, axis=1)        # p x 11
         self.SD = np.insert(m["sd"], REF, 0.0, axis=1)

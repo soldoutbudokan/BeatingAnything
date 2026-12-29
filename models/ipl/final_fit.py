@@ -44,13 +44,33 @@ def saved(fitr, D, idx, H, lam, ref, **more):
     return out
 
 
+def drawn_in(m, f, cov, sizes):
+    """A saved fit of the newer design with "shift", what draws its men and grounds in to where the next season's deliveries have them
+    (models/intl/narrow.py): {"W", "given": (rows of the forecast's coefficients, what is added)}, put on by ratings.Model. The average man and ground are
+    those of the IPL's last two years. f: the deliveries it was fitted on; sizes: hyper_t20.json "narrow", or nothing."""
+    from models.intl.fit import forecast_part
+    from models.intl.narrow import SINCE, narrow
+    from models.ipl.fit import build_design
+    if not sizes:
+        return m
+    counted = (f["comp"].astype(str) == "IPL") & (f["date"] > f["date"].max() - pd.Timedelta(days=SINCE))
+    q = forecast_part({**m, "idx": {}})
+    d = narrow(q, f, lambda rows: build_design(rows, cov, *m["idx"], opts={**m["opts"], "lam": q["lam"]}), sizes, counted.to_numpy())
+    shift = {}
+    for k in ("W", "given"):
+        x = d[k] - q[k]
+        rows = np.flatnonzero(np.abs(x).max(1) > 0)
+        shift[k] = (rows, x[rows].astype(np.float32))
+    return {**m, "shift": shift, "narrowed": dict(sizes)}
+
+
 def main(maxiter=1000):
     f, cov = load()
     H, lam, r = best_hyper()
     ref = f["date"].max()
     fitr, D, idx = fit_model(f, cov, lam, H, ref, maxiter=maxiter, tol=1e-10,
                              checkpoint=PROC / "final_fit_ckpt.npy")
-    out = saved(fitr, D, idx, H, lam, ref)
+    out = drawn_in(saved(fitr, D, idx, H, lam, ref), f, cov, (r or {}).get("narrow"))
     with open(PROC / "model.pkl.tmp", "wb") as fh:
         pickle.dump(out, fh)
     import os

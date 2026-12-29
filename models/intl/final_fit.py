@@ -12,7 +12,7 @@ import numpy as np
 
 from models.intl import records
 from models.intl.config import FORMATS, STATIC, sized
-from models.intl.fit import fit_model, forecast_part, known_at, load, saved
+from models.intl.fit import drawn_in, fit_model, forecast_part, known_at, load, saved
 
 
 def hyper(fmt):
@@ -23,6 +23,12 @@ def hyper(fmt):
         h = json.loads(p.read_text())
         return float(h["half_life"]), sized(h["terms"], h["priors"], **h.get("more", {})) if "priors" in h else {k: v for k, v in h["lam"].items() if v is not None}
     return fmt.default_half_life, dict(fmt.default_lam)
+
+
+def narrowing(fmt):
+    """How far the adopted design draws men in (narrow.py), or nothing."""
+    p = STATIC / f"hyper_{fmt.key}.json"
+    return json.loads(p.read_text()).get("narrow") if p.exists() else None
 
 
 def main(key, maxiter=800, tol=1e-9, out_name="model.pkl", before=None):
@@ -43,7 +49,7 @@ def main(key, maxiter=800, tol=1e-9, out_name="model.pkl", before=None):
                iters=int(fitr.res.nit), loss=float(fitr.res.fun), n=int(fitr.n), idx=idx, fmt=key, known=known, **saved(fitr, fitr.frame))
     tmp = fmt.proc / (out_name + ".tmp")
     with open(tmp, "wb") as fh:
-        pickle.dump(forecast_part(out), fh)
+        pickle.dump(drawn_in(forecast_part(out), fitr.frame, fmt, narrowing(fmt)), fh)
     os.replace(tmp, fmt.proc / out_name)
     print(f"{key}: final fit H={H} iters={out['iters']} n={out['n']:,} p={D.p:,} -> {out_name}")
 
