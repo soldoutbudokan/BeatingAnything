@@ -8,6 +8,7 @@ printed and the run fails. --check only says which formats are due. --force goes
 """
 # %% imports
 import json
+import os
 import sys
 import urllib.error
 
@@ -124,6 +125,7 @@ def put_back(files, folder):
             p.unlink()
     for p, b in files.items():
         p.write_bytes(b)
+        os.utime(p, (0, 0))          # older than any fit, so that the next build makes them again and does not take them for its own
 
 
 def main(argv):

@@ -65,7 +65,8 @@ class FoldRecords(unittest.TestCase):
         self.assertTrue(fm["test"].proc_dir.endswith("_data/f2025/test"))
         self.assertEqual(fm["odi"].shock_file, "")               # a fold never reads a pooled shock file
         self.assertTrue(odi.formats("odi_x", "f2025", base="/tmp/none", fmt_over={"sub_unrated": True})["odi"].sub_unrated)
-        self.assertFalse(config.ODI.sub_unrated)                 # the live record is untouched
+        self.assertFalse(fm["odi"].sub_unrated)                  # a variant has the settings it names, whatever the live record holds
+        self.assertTrue(config.ODI.sub_unrated)                  # and leaves the live record alone
 
     def test_previous_fold_and_pinned_settings(self):
         self.assertEqual(odi.previous("f2025"), "h2025a")

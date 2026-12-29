@@ -3,6 +3,7 @@ are not touched by it. Needs no gitignored data; tests that need numba, pyarrow,
 without them."""
 # %% imports
 import copy
+import dataclasses
 import json
 import shutil
 import tempfile
@@ -31,10 +32,19 @@ except ImportError:
 
 # %% format records
 class FormatSettings(unittest.TestCase):
-    def test_test_adopts_and_odi_does_not(self):
+    def test_both_adopt_newcomers_and_only_tests_a_shock_file(self):
         t, o = FORMATS["test"], FORMATS["odi"]
         self.assertEqual((t.debut_prior, t.sub_unrated, t.shock_file), ("both", True, "shocks_test.json"))
-        self.assertEqual((o.debut_prior, o.sub_unrated, o.shock_file), ("", False, ""))
+        self.assertEqual((o.debut_prior, o.sub_unrated, o.shock_file), ("both", True, ""))
+
+    def test_the_live_odi_model_is_the_one_that_was_confirmed(self):
+        """static/hyper_odi.json and the live record against the variant that met 2019 to 2026 (reports/cricket-sized-2026-12-29.md)."""
+        from models.intl.backtest import odi
+        from models.intl.config import STATIC, sized
+        h, spec = json.loads((STATIC / "hyper_odi.json").read_text()), odi.SPECS["odi_sized"]
+        self.assertEqual(h["half_life"], spec["half_life"])
+        self.assertEqual(sized(h["terms"], h["priors"], **h["more"]), spec["lam"])
+        self.assertEqual({k: getattr(FORMATS["odi"], k) for k in spec["fmt"]}, spec["fmt"])
 
     def test_folds_pin_the_adopted_inputs_off(self):
         fm = folds.fold_formats("x", "h2023a", base=tempfile.gettempdir())["test"]
@@ -135,10 +145,11 @@ def players():
 
 
 class ScheduleSubtype(unittest.TestCase):
-    def test_known_sub_only_for_tests(self):
+    def test_known_sub(self):
         self.assertEqual(known_sub(FORMATS["test"], players(), "bt"), "LB")
         self.assertIsNone(known_sub(FORMATS["test"], players(), "un"))        # unknown type: fall back to the blend
-        self.assertIsNone(known_sub(FORMATS["odi"], players(), "bt"))         # ODI lineups unchanged
+        self.assertEqual(known_sub(FORMATS["odi"], players(), "bt"), "LB")
+        self.assertIsNone(known_sub(dataclasses.replace(FORMATS["odi"], sub_unrated=False), players(), "bt"))
 
     def test_announced_xi_roles(self):
         base = {"order": [f"p{k}" for k in range(10)] + ["bt"], "plan": [{"id": "p9", "nb": 50, "mid": 50, "old": 50},
@@ -216,9 +227,10 @@ class PublishedTest(unittest.TestCase):
         self.assertNotIn("calib", sp)
 
     @unittest.skipUnless((FORMATS["odi"].export / "sim_params.json").exists(), "published ODI exports not present")
-    def test_odi_params_untouched(self):
+    def test_odi_params_have_swings_and_blended_bowlers(self):
         sp = json.loads((FORMATS["odi"].export / "sim_params.json").read_text())
-        self.assertNotIn("sub_unrated", sp)
+        self.assertEqual(set(sp["sub_unrated"]), {"pace", "spin"})
+        self.assertTrue(sp["swings"])
         self.assertNotIn("L_side", sp["shock"])
 
 

@@ -141,7 +141,8 @@ ODI = Fmt(
     early_bf=15, exp_edges=(0, 120, 500, 1500, 4000, 8000), role_overs=(3.0, 7.0),
     pool_since="2022-11-01", ref_since="2023-01-01",
     cutoffs=(("2024-07-01", "2025-07-01"), ("2025-07-01", "2099-01-01")),
-    default_lam=dict(LAM_COMMON, rules=1.0), default_half_life=5.0, captain=True,
+    default_lam=dict(LAM_COMMON, rules=1.0), default_half_life=5.0,
+    debut_prior="both", sub_unrated=True, captain=True,
 )
 TEST = Fmt(
     key="test", name="Test cricket", zip_name="tests_male_json.zip", match_type="Test", n_inn=4, max_overs=0,

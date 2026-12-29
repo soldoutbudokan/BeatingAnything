@@ -1,13 +1,13 @@
 {
- "build_utc": "2026-12-22T01:24:32Z",
+ "build_utc": "2026-12-29T10:08:27Z",
  "format": "One-day internationals",
  "data_source": "cricsheet.org odis_male_json.zip (men's ODI matches, ball by ball) + register/people.csv; fixtures from ESPN",
- "data_cutoff": "2026-12-19",
- "n_players": 824,
+ "data_cutoff": "2026-12-21",
+ "n_players": 828,
  "counts": {
-  "matches": 2656,
-  "matches_excluded_shortened": 399,
-  "deliveries_modelled": 1249095,
+  "matches": 2660,
+  "innings_left_out_cut_short": 551,
+  "deliveries_modelled": 1300852,
   "first_match": "2002-06-27",
   "teams": [
    "Africa XI",
@@ -41,49 +41,66 @@
    "West Indies",
    "Zimbabwe"
   ],
-  "fixtures": 45,
-  "fixtures_modelled": 31
+  "fixtures": 56,
+  "fixtures_modelled": 38
  },
  "model": {
   "half_life_years": 9.0,
-  "penalties": {
-   "l0": 1.0,
-   "cov": 2.0,
-   "cell": 30.0,
-   "comp": 5.0,
-   "cs": 200.0,
-   "rw": 3000,
-   "gs": 20.0,
-   "venue": 1000,
-   "venue2": 2000,
-   "bat": 40.0,
-   "bat_split": 100.0,
-   "bat_type": 150.0,
-   "bowl": 100.0,
-   "bowl_split": 100.0,
-   "team": 30,
-   "sit": 3.0
-  },
-  "lbfgs_iterations": 738,
-  "n_coefficients": 339320,
-  "ref_date": "2026-12-19"
+  "priors": "static/priors_odi.json",
+  "terms": [
+   "bat",
+   "bat_split",
+   "bat_type",
+   "bowl",
+   "bowl_split",
+   "cell",
+   "comp",
+   "cov",
+   "cs",
+   "dom",
+   "ev",
+   "exp_x",
+   "farm",
+   "fresh",
+   "gs",
+   "gs_ov",
+   "had",
+   "l0",
+   "mark",
+   "new",
+   "pair",
+   "rules",
+   "rw",
+   "short_overs",
+   "since",
+   "sit",
+   "spin_ov",
+   "team",
+   "tier",
+   "venue",
+   "venue2"
+  ],
+  "lbfgs_iterations": 165,
+  "n_coefficients": 345360,
+  "ref_date": "2026-12-21"
  },
  "sim": {
   "engine": "docs/models/cricket/sim.js (one engine: browser and build)",
-  "node_sec_per_1000_matches": 0.19
+  "node_sec_per_1000_matches": 1.21
  },
- "schedule_generated_utc": "2026-12-22T01:23:57Z",
+ "schedule_generated_utc": "2026-12-29T10:01:59Z",
  "files_bytes": {
-  "diagnostics.json": 7892,
-  "elo.json": 946,
-  "ids.json": 37446,
-  "method.md": 18404,
-  "players.json": 3097224,
-  "schedule.json": 111857,
-  "schema.md": 4098,
-  "sim_params.json": 902172,
-  "teams.json": 150224,
-  "venues.json": 141735
+  "diagnostics.json": 5938,
+  "elo.json": 2132,
+  "ids.json": 37531,
+  "method.md": 16831,
+  "newcomers.json": 1032711,
+  "players.json": 3119903,
+  "schedule.json": 152455,
+  "schema.md": 4712,
+  "sim_params.json": 1009474,
+  "teams.json": 184846,
+  "venues.json": 140640
  },
- "total_bytes": 4471998
+ "total_bytes": 5707173
 }

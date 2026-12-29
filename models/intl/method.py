@@ -326,7 +326,8 @@ def lineup_text(key, path=ROOT / "data" / "backtest" / "lineups"):
     if not p.exists():
         return ""
     t = pd.read_csv(p)
-    t = t[(t["era"] == "2019-26") & (t["days"] != "all") & (t["days"].map(lambda d: float(d.strip("([]").split(",")[0])) >= FRESH_DAYS[key] - 3)]
+    t = t[(t["era"] == "2019-26") & (t["days"] != "all")]
+    t = t[t["days"].map(lambda d: float(d.strip("([]").split(",")[0])) >= FRESH_DAYS[key] - 3]
     n = t["n"].sum()
     new, old = ((t[k] * t["n"]).sum() / n for k in ("expected", "region"))
     return (f"\n  For sides idle longer than that it named {new:.1f} of the eleven who played since 2019 ({n} cases); the last XI in the same\n"
@@ -453,6 +454,14 @@ def main(key):
     with open(fmt.proc / "model.pkl", "rb") as fh:
         MD = pickle.load(fh)
     dg = json.loads((ex / "diagnostics.json").read_text()) if (ex / "diagnostics.json").exists() else {}
+    if "priors" in hyper(fmt)[1]:      # a model with sized priors has a page of its own
+        from models.intl import method_sized
+        text = method_sized.page(key, fmt, MD, dg, m, len(json.loads((ex / "teams.json").read_text())["teams"]), weather_text() if test else ("", "", ""),
+                                 lineup_text(key), ELO_SCHEDULE if test else ELO_SCHEDULE_ODI)
+        (ex / "method.md").write_text(text)
+        (ex / "schema.md").write_text(schema(test))
+        print(f"{key}: method.md written ({len(text):,} chars)")
+        return
     head, evidence = test_sections(dg) if test else ("", "")
     odi_evidence, odi_weak = ("", "") if test else odi_sections()
     sh_file = (dg.get("shock") or {}).get("file")

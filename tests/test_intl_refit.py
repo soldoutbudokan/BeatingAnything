@@ -106,6 +106,7 @@ class PutBack(unittest.TestCase):
             refit.put_back(files, d)
             self.assertEqual(sorted(p.name for p in d.iterdir()), ["a.json", "sub"])
             self.assertEqual((d / "a.json").read_text(), "old")
+            self.assertLess((d / "a.json").stat().st_mtime, 1)           # and the next build makes them again
 
 
 if __name__ == "__main__":

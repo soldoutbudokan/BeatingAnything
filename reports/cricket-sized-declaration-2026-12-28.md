@@ -29,7 +29,11 @@ design is frozen, by a commit of its settings and sizes, before the runs below. 
 
 **Frozen.** ODIs: December 29, 2026, with the commit that brings this paragraph; `odi_sized` with `static/priors_odi.json` as it stands there. One rehearsal came before it, on
 the ODIs of 2018: 101 decided matches, two-way log loss 0.575 new and 0.601 old before the toss (new minus old -0.026, interval -0.049 to -0.004). The sizes had seen 2018, so this
-flatters the new model a little. Both models are simulated 4,000 times a match. Tests and the IPL are frozen in the same way before their own runs, each on its own date.
+flatters the new model a little. Both models are simulated 4,000 times a match. The IPL: December 29, 2026, with the commit that brings this sentence; `ipl/design.py` with
+`static/hyper_t20.json` and `static/priors_t20.json`. Its rehearsal, the season of 2018: log loss a delivery -0.0089 (interval -0.0114 to -0.0063) new minus old; winners before the team news
+0.713 and 0.714, with the toss known 0.710 and 0.725, on 57 matches that cannot tell them apart. Tests: the same
+commit; `sized` with `static/priors_test.json`. Rehearsal: the Tests of 2018, of which 15 were decided; two-way log loss 0.632 new and 0.614 old, new minus old +0.018 (-0.044 to +0.075), which says
+nothing either way. (The old model's swings were sized on 2015 to 2018, so its side of that rehearsal had seen the year too.) On the deliveries of 2015 to 2018 the new Test model lost less in every year: by 0.0063, 0.0069, 0.0086 and 0.0062.
 
 Batting orders, bowling plans and new men's roles come from earlier matches, by the same rule for both models in Tests and ODIs. In the IPL each design has its
 own rule for the side and its order, as each would be published.
@@ -62,7 +66,22 @@ matches were moved there.
 | Day-night Tests, by innings | | -0.001 (-0.9) |
 | Day-night Tests, by the age of the ball | | 0.000 (0.3) |
 
-One of them reaches z = -2.2, at one of its two spreads, and is worse at the other. Out of some forty tries that is what chance gives, so none is taken. This stands in for the
+In the T20 model (summed over 2015 to 2018, all T20s of the year after each cut-off, then the IPL season alone):
+
+| Term | All T20s | IPL |
+|---|---|---|
+| Runs an over so far, by blocks of five overs, both innings | -0.255 (-6.5) | -0.005 (-0.1) |
+| The same, first innings only, with one row a block of overs | -0.107 (-4.2) | +0.028 (0.5) |
+| A batter's own score, by innings | -0.016 (-2.0) | -0.020 (-0.8), the other spread -0.056 (-1.2) |
+| Bowlers by how much they bowl | -0.017 (-1.6) | +0.020 (0.7) |
+| Price of a wicket: innings by five overs by wickets | +0.008 (1.6) | +0.013 (0.9) |
+| The bowler's balls so far, by innings | -0.016 (-2.2) | +0.024 (1.1) |
+| Internationals between associates, by innings | -0.004 (-0.6) | 0.000 |
+
+How fast an innings has gone so far says something of T20s at large, in 2015 and 2018 and not in the two years between, and nothing of the IPL, whose matches are the ones this model
+prices. It is left out, and is the first thing to look at again.
+
+One of the terms for ODIs reaches z = -2.2, at one of its two spreads, and is worse at the other. Out of some fifty tries that is what chance gives, so none is taken. This stands in for the
 terms that were lost: the designs of Tests and ODIs go into the runs without them.
 
 ## The runs, each made once
