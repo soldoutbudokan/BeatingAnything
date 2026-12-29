@@ -185,7 +185,10 @@ body.sh-app{height:100vh;height:100dvh;overflow:hidden}
 .sg-count{font-size:11.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .sg-btn{appearance:none;border:1px solid var(--base);background:var(--surface);border-radius:6px;font-size:12px;padding:0 9px;height:26px;cursor:pointer;color:var(--ink2);white-space:nowrap}
 .sg-btn:hover{color:var(--ink);border-color:var(--ink2)}
-.sg-vp{position:relative;overflow:auto;flex:1 1 auto;min-height:0;outline:none;overscroll-behavior:contain;contain:strict}
+/* Sideways, a table keeps the scroll, so a swipe does not turn into the browser's back. Up and down it hands the scroll on to the
+   sheet: with contain on both axes the page stood still under the pointer, even over a table with nothing of its own to scroll. */
+.sg-vp{position:relative;overflow:auto;flex:1 1 auto;min-height:0;outline:none;overscroll-behavior:contain auto;contain:strict}
+.sh-fill .sg-vp{overscroll-behavior:contain}
 .sg:not(.sg-fill) .sg-vp{contain:none}
 .sg-vp:focus-visible{box-shadow:inset 0 0 0 1px var(--accent)}
 .sg table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px;line-height:1}
