@@ -382,6 +382,8 @@ def assemble(fmt, team, base, picks, players, rated):
         n = float((b.get("career") or {}).get("inns") or 0) if b.get("pos") else 0.0
         key[x["id"]] = (n * (b["pos"] - 1) + POS_INNS * prior) / (n + POS_INNS) + 0.01 if n else prior + 0.01
     order = sorted(key, key=lambda p: key[p])
+    if len(order) != 11:
+        raise ValueError(f"{team.get('name')}: an eleven of {len(order)} men, {order}")
     roles, names = ({p: x for p, x in base.get(k, {}).items() if p in key} for k in ("roles", "names"))
     for v, x in picks:
         names[x["id"]] = x["name"]
@@ -425,16 +427,11 @@ def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
         vac.append({"out": p, "slot": k, "kind": kind, "load": load(fmt, e) if e else 0.0})
     vac.sort(key=lambda v: (v["kind"] == "bat", -v["load"]))   # bowling places first, the biggest share first
     pool = [x for x in mem.values() if x["id"] not in kept]
-    picks, close = [], []
+    picks, settled = [], None
     for v in vac:
-        r = rank(pool, v["kind"])
-        picks.append((v, r[0][2]))
-        if len(r) > 1 and r[1][0] == r[0][0]:
-            gap = r[0][1] - r[1][1]
-            lim = CLOSE["bat" if v["kind"] == "bat" else "bowl"]
-            if gap < lim:
-                close.append((gap / lim, len(picks) - 1, r[1][2]))
-        pool.remove(r[0][2])
+        x = rank(pool, v["kind"])[0][2]
+        picks.append((v, x))
+        pool.remove(x)
     why = {x["id"]: "not in the announced squad" for _, x in picks}
     # a keeper: ESPN's flagged keeper when it names one, else any wicketkeeper-batter
     flagged = [x for x in mem.values() if x["keeper"]]
@@ -445,14 +442,26 @@ def squad_lineup(fmt, team, base, squad, ids, players, rated=None):
         bats = [i for i, (v, _) in enumerate(picks) if v["kind"] == "bat"]
         if bats:
             i = min(bats, key=lambda i: picks[i][1]["bat"] if picks[i][1]["bat"] is not None else UNRATED["bat"])
-            picks[i] = (picks[i][0], kp)
-            close = [c for c in close if c[1] != i]
+            pool.append(picks[i][1])
+            picks[i], settled = (picks[i][0], kp), i
         else:   # every vacancy is a bowling place: the weakest kept batter makes way
             bs = lambda p: UNRATED["bat"] if bat_score(players.get(p)) is None else bat_score(players.get(p))
             out = min((p for p in kept if p not in plan or load(fmt, plan[p]) < BOWLER_LOAD[fmt.key]), key=bs)
             kept.remove(out)
             picks.append(({"out": out, "slot": base["order"].index(out), "kind": "bat", "load": 0.0}, kp))
+            settled = len(picks) - 1
+        pool.remove(kp)
         why[kp["id"]] = "keeper"
+    # the runners-up come from the men left once every place is filled: one who takes a later vacancy is no alternative for an earlier one
+    close, xi = [], set(kept) | {x["id"] for _, x in picks}
+    for i, (v, x) in enumerate(picks):
+        left = [y for y in pool if not xi & keepers or (xi - {x["id"]} | {y["id"]}) & keepers]   # nor may the only keeper make way
+        if i == settled or not left:
+            continue
+        (tier, score, _), (tier2, score2, y) = rank([x], v["kind"])[0], rank(left, v["kind"])[0]
+        lim = CLOSE["bat" if v["kind"] == "bat" else "bowl"]
+        if tier2 == tier and score - score2 < lim:
+            close.append(((score - score2) / lim, i, y))
     main = assemble(fmt, team, base, picks, players, rated)
     pname = lambda p: (players.get(p) or {}).get("name") or (base.get("names") or {}).get(p) or p
     changes = [{"out": v["out"], "out_name": pname(v["out"]), "in": x["id"], "in_name": x["name"], "role": v["kind"],
@@ -523,6 +532,18 @@ def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=
             return lu
     return {"order": base["order"], "plan": base["plan"], "roles": dict(base.get("roles", {})), "names": dict(base.get("names", {})),
             "source": basis(base), "method": "last XI" if base.get("from_match") else "usual XI"}
+
+
+def fill_roles(fmt, lu, players, rated):
+    """Roles for the men of a line-up without a rating who have none yet, such as those of a last XI out of teams.json: by where each bats, as
+    the backtest gives them (backtest/simulate.new_men), with the hand and the type of bowling known of him."""
+    bowls, spin = {e["id"] for e in lu["plan"]}, spin_test(players, lu["roles"])
+    for k, p in enumerate(lu["order"]):
+        if p in lu["roles"] or p in rated["bat"] and (p not in bowls or p in rated["bowl"]):
+            continue
+        x = {"bat": BAT_SLOT_ROLE[min(k, 10)], "bowl": workload.new_role(k + 1, spin(p))}
+        hand, sub = ((players or {}).get(p) or {}).get("bat_hand"), known_sub(fmt, players, p)
+        lu["roles"][p] = dict(x, **({"hand": hand} if hand in ("L", "R") else {}), **({"sub": sub} if sub else {}))
 
 
 def with_match(fmt, team, men, fx, country, venue, ids, players=None, rated=None, ask=None, work=None):
@@ -620,6 +641,9 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None, qu
         sq = ann.get("squad", {}) if squads else {}
         xi = ann.get("xi", {}) if soon else {}
         r["lineups"] = {s: lineup(fmt, teams[t], fx["date"], xi.get(t), ids, sq.get(t), players, rated, ask, new.get("work")) for s, t in (("A", a), ("B", b))}
+        for s in "AB":
+            for lu in (r["lineups"][s], *(x["lineup"] for x in r["lineups"][s].get("alternates", []))):
+                fill_roles(fmt, lu, players, rated)
         if tj.get("spin_factors"):   # Tests: how much spin sides bowl in this part of the world
             for s, t in (("A", a), ("B", b)):
                 for lu in (r["lineups"][s], *(x["lineup"] for x in r["lineups"][s].get("alternates", []))):

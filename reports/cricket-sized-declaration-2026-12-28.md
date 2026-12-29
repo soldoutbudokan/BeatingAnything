@@ -112,3 +112,18 @@ the toss; draws; home sides; favourites; kinds of match; in the IPL the old desi
 Fresh reviewers look for faults before the runs and after them. A change they lead to is judged on 2015 to 2018, by the rule for terms above, except that a wrong
 input is corrected whatever the scores say. After the runs, 2019 to 2026 is no longer fresh: a later change can be reported on those matches, labelled as a second
 look, and never as confirmed by them.
+
+### What two fresh reviewers said of the Test and IPL designs, 29 December, before either was scored on 2019 to 2026
+
+None of it changes a design; both go into their runs as frozen on 29 December.
+
+* **Tests, the fourth innings.** Simulated with what was known before 2018, the Tests of 2015 to 2018 end their fourth innings with all out 49% of the time (62% did), and the side
+  batting first wins 59% of the decided ones (69% of 156 did). Eleven terms were tried on top of the fits of 2015 to 2018, at two spreads each: the innings by spin, the fourth innings by spin,
+  by wickets, by overs gone, by phase, and by the last four or eight years. Every one but the last four years raises the held-out log loss, by 0.002 to 0.090 per 1,000 deliveries,
+  and that one lowers it by 0.004 to 0.006 (z = -0.8 and -0.5). Earlier Tests do not have the gap either: the side batting first won 53%, 46%, 58% and 54% of the
+  decided ones in 2001-05, 2006-08, 2009-11 and 2012-14. So 2015 to 2018 were far from usual, and nothing was found to take from them.
+* **Tests, draws.** 22% simulated against 14% drawn in the same four years, and 20 to 30% in the periods before. It follows from the fourth innings, and is left alone with it.
+* **IPL, the first-innings range.** It holds 93.8% where it says 90. The part of it that stands for what the fit does not know (`doubt`) is worked out over all T20s, the IPL being the part it knows best.
+  Without that part altogether the range holds 91.1%, the loss of the range moves by -0.021 [-0.091, +0.059] a match on 2015 to 2018, and the winner's log loss
+  by +0.003 [-0.001, +0.007]. No gain, so it stays.
+* **IPL, a small look ahead, left in and stated.** A newcomer's listed role (batter, bowler, all-rounder) comes from today's player table. It enters the new design only, for men without T20 deliveries on record.

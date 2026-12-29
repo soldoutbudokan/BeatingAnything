@@ -122,7 +122,7 @@ had not seen, and where it is weak.
 * Every men's {name} on cricsheet.org with ball-by-ball data: {len(m):,} matches from {m['date'].min().date()} to {m['date'].max().date()}, {MD['n']:,} deliveries in the fit{'' if test else f" ({int(m['reduced'].sum())} shortened or abandoned matches are left out: an over means something else in them)"}.
   Cricsheet withholds Afghanistan's matches, so Afghanistan cannot be rated or simulated.
 * One row a delivery, with the state before it: innings, over, wickets, score, {'lead, target, overs bowled in the match and left in it' if test else 'target'}, who is on strike, with whom, against whom, and what each has done so far that day.
-* **Records from other cricket.** First-class, one-day and T20 records, {other} matches among them, enter as they stood on the day of each delivery.
+* **Records from other cricket.** First-class, one-day and T20 records, {other} matches among them, enter as they stood on the day of the fit: a man takes the same record to every ball he has played, and the fit learns what such a record is worth.
 * Birth dates, batting hands and bowling styles come from public player tables. A bowler without a style is classed as pace or spin by how his deliveries behave.
 * Fixtures and announced elevens come from ESPN's public scoreboard feed (section 8).
 
@@ -145,7 +145,7 @@ his sixes. The size of each distribution is the one that makes the deliveries be
 
 **Old deliveries fade**: a delivery's weight halves every {MD['half_life']:g} years.{f" Men change as well: each has a lasting level and one that drifts, and what is known of the second is worth 1/e as much {fade:g} years on." if fade else ''}
 
-**Nothing looks ahead.** Role, experience, age, side and outside records are those of the day of each delivery.
+**Nothing looks ahead.** Role, experience, age and side are those of the day of each delivery. Outside records stop at the day of the fit, which in every test comes before the matches it is scored on.
 
 **Men without a record here** start from their role, age, side and records in other cricket, sized on the newcomers who came before them.
 

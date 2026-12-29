@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from models.intl.config import FORMATS
-from models.intl.schedule import build, lineup, parse_summary, squad_lineup
+from models.intl.schedule import build, fill_roles, lineup, parse_summary, squad_lineup
 
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = json.loads((ROOT / "tests" / "fixtures" / "espn_1525671_squads.json").read_text())
@@ -98,6 +98,31 @@ class SquadLineups(unittest.TestCase):
         self.assertIn("x3", alt["lineup"]["order"])
         self.assertNotIn("x2", alt["lineup"]["order"])
         shares_ok(self, alt["lineup"]["plan"])
+
+    def test_alternative_eleven_has_eleven_men(self):
+        """The runner-up for one place may be the pick for the next: he is then no alternative, and nobody plays twice."""
+        team, base, players, ids, entry = side()
+        for p, v in (("y1", 1.00), ("y2", 0.99), ("y3", 0.98)):
+            players[p] = player(p, "pace", bat=-3.0, bowl=v, brole="pace_front", bat_role="tail")
+            ids["c" + p] = p
+        squad = [entry(p) for p in ["b0", "b1", "b2", "b3", "b4", "b5", "ar", "p1", "s1"]]   # p2 and p3 out
+        new = [{"cricinfo": "c" + p, "name": p, "pos": "BL", "keeper": False} for p in ("y1", "y2", "y3")]
+        lu = squad_lineup(FORMATS["test"], team, base, squad + new, ids, players)
+        self.assertEqual({c["in"] for c in lu["changes"]}, {"y1", "y2"})
+        self.assertEqual((lu["alternates"][0]["out"], lu["alternates"][0]["in"]), ("y2", "y3"))
+        for x in (lu, lu["alternates"][0]["lineup"]):
+            self.assertEqual(len(set(x["order"])), 11)
+        lu = squad_lineup(FORMATS["test"], team, base, squad + new[:2], ids, players)          # nobody left over
+        self.assertEqual(lu["alternates"], [])
+
+    def test_unrated_men_of_the_last_eleven_get_roles(self):
+        team, base, players, ids, entry = side()
+        rated = {"bat": set(base["order"]) - {"b1", "s1"}, "bowl": set(base["order"]) - {"s1", "b2"}}
+        lu = {"order": base["order"], "plan": base["plan"], "roles": {}}
+        fill_roles(FORMATS["test"], lu, players, rated)
+        self.assertEqual(set(lu["roles"]), {"b1", "s1"})                   # b2 lacks only a bowling rating and does not bowl
+        self.assertEqual(lu["roles"]["b1"]["bat"], "open")
+        self.assertEqual((lu["roles"]["s1"]["bat"], lu["roles"]["s1"]["bowl"]), ("eleven", "spin_front"))
 
     def test_unrated_squad_member_gets_the_role_prior(self):
         team, base, players, ids, entry = side()
