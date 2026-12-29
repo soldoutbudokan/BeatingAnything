@@ -447,6 +447,10 @@ class TwelfthMan(unittest.TestCase):
         side = lambda **k: set(process.project(types.SimpleNamespace(**vars(H), **k), "A", pd.Timestamp("2022-04-06"), 2022)["xii"])
         self.assertTrue({"p0", "p1"} & side())                                               # the older rule: how often lately
         self.assertFalse({"p0", "p1"} & side(words={}))
+        # and before a season's first match the men it picked most in the last one, whether the year has turned or not
+        H = types.SimpleNamespace(**vars(H), words={})
+        for day, year, more in (("2023-04-01", 2023, {}), ("2022-06-01", 2022, dict(over=True))):
+            self.assertTrue({"p0", "p1"} & set(process.project(H, "A", pd.Timestamp(day), year, **more)["xii"]))
 
     def test_a_place_is_where_he_has_batted_lately_and_for_this_side(self):
         f = pd.DataFrame([(k, pd.Timestamp(d), c, t, "x" if i == p else f"o{i}", "x" if i == p - 1 else f"o{i + 1}", 10 * i - 10) for k, (d, c, p, t) in enumerate([

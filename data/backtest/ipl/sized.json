@@ -35,45 +35,67 @@
   "pre_news": {
    "matches": 533,
    "old": 0.6980874379688563,
-   "new": 0.6977164726685666,
+   "new": 0.6981964748929059,
    "new_minus_old": {
-    "diff": -0.00037096530028983776,
-    "lo": -0.011187453898129583,
-    "hi": 0.010497495632478471
+    "diff": 0.00010903692404948538,
+    "lo": -0.010480494438706318,
+    "hi": 0.010753074411255052
    }
   },
   "post_toss": {
    "matches": 534,
    "old": 0.6914182865711648,
-   "new": 0.6951406495227247,
+   "new": 0.6948946945564728,
    "new_minus_old": {
-    "diff": 0.0037223629515599757,
-    "lo": -0.006520906144643575,
-    "hi": 0.013801447493052005
+    "diff": 0.003476407985308035,
+    "lo": -0.006768686825434747,
+    "hi": 0.01353383296818626
    }
   },
   "first_innings": {
    "matches": 534,
    "old": 16.60183520599251,
-   "new": 16.433,
+   "new": 16.431606741573034,
    "new_minus_old": {
-    "diff": -0.16883520599250953,
-    "lo": -0.4479881554307125,
-    "hi": 0.10792996254681722
+    "diff": -0.17022846441947587,
+    "lo": -0.44896956928839055,
+    "hi": 0.10671460674157225
    }
   },
   "stopped_by": [],
   "made": {
-   "at": "2026-12-29 14:22 UTC",
-   "commit": "69c78ef7d717d4dd40a10bc9d449585df4d46336",
+   "at": "2026-12-29 15:45 UTC",
+   "commit": "7948ceb432818ce3340ef7b7cf42bde2a171d994",
    "changed_since": [
-    "M data/backtest/ipl/sized.json",
-    " M data/backtest/ipl/sized_balls.csv",
-    " M data/backtest/ipl/sized_matches.csv",
-    " M models/intl/static/hyper_test.json",
-    " M models/ipl/final_fit.py",
-    " M models/ipl/run_all.py",
-    " M models/ipl/walkforward.py"
+    "M data/backtest/ipl/sized_matches.csv",
+    " M docs/models/cricket/app.js",
+    " M docs/models/ipl/data/matchups.json",
+    " M docs/models/ipl/data/matchups/CSK.json",
+    " M docs/models/ipl/data/matchups/DC.json",
+    " M docs/models/ipl/data/matchups/GT.json",
+    " M docs/models/ipl/data/matchups/KKR.json",
+    " M docs/models/ipl/data/matchups/LSG.json",
+    " M docs/models/ipl/data/matchups/MI.json",
+    " M docs/models/ipl/data/matchups/PBKS.json",
+    " M docs/models/ipl/data/matchups/RCB.json",
+    " M docs/models/ipl/data/matchups/RR.json",
+    " M docs/models/ipl/data/matchups/SRH.json",
+    " M docs/models/ipl/data/meta.json",
+    " M docs/models/ipl/data/players.json",
+    " M docs/models/ipl/data/teams.json",
+    " M docs/models/test/data/meta.json",
+    " M docs/models/test/data/method.md",
+    " M docs/models/test/data/schedule.json",
+    " M docs/models/test/data/teams.json",
+    " M models/intl/backtest/lineups.py",
+    " M models/intl/method_sized.py",
+    " M models/intl/schedule.py",
+    " M models/intl/team.py",
+    " M models/ipl/process.py",
+    " M models/ipl/team.py",
+    " M reports/cricket-sized-2026-12-29.md",
+    " M tests/test_intl_lineups.py",
+    " M tests/test_ipl_walkforward.py"
    ]
   }
  },
@@ -91,44 +113,44 @@
   "pre_news": {
    "matches": 533,
    "coin": 0.6931471805599453,
-   "new": 0.6977164726685666,
+   "new": 0.6981964748929059,
    "old": 0.6980874379688563,
    "old_with_season_corrections": 0.6911147969893666,
    "elo": 0.7045330509570594,
    "new_minus": {
     "old": {
-     "diff": -0.00037096530028983776,
-     "lo": -0.011187453898129583,
-     "hi": 0.010497495632478471
+     "diff": 0.00010903692404948538,
+     "lo": -0.010480494438706318,
+     "hi": 0.010753074411255052
     },
     "old_with_season_corrections": {
-     "diff": 0.006601675679200049,
-     "lo": -0.004389075686108745,
-     "hi": 0.017619805212588446
+     "diff": 0.007081677903539372,
+     "lo": -0.0036881948862299728,
+     "hi": 0.017821967874002025
     },
     "elo": {
-     "diff": -0.0068165782884929685,
-     "lo": -0.020388221406739553,
-     "hi": 0.0064026242063924665
+     "diff": -0.006336576064153646,
+     "lo": -0.01988023523352375,
+     "hi": 0.006948938120577854
     },
     "coin": {
-     "diff": 0.0045692921086212855,
-     "lo": -0.0065359375220200595,
-     "hi": 0.015493328694220427
+     "diff": 0.005049294332960609,
+     "lo": -0.005934782372798866,
+     "hi": 0.015907912429853163
     }
    },
    "favourites": [
     {
      "bin": "50-60%",
-     "n": 477,
-     "said": 0.5409984276729559,
-     "won": 0.5241090146750524
+     "n": 479,
+     "said": 0.5413079331941545,
+     "won": 0.5260960334029228
     },
     {
      "bin": "60-70%",
-     "n": 56,
-     "said": 0.6302544642857144,
-     "won": 0.44642857142857145
+     "n": 54,
+     "said": 0.6289583333333334,
+     "won": 0.4444444444444444
     },
     {
      "bin": "70-80%",
@@ -151,35 +173,35 @@
    ],
    "seasons": {
     "2019": {
-     "new": 0.6903954236720239,
+     "new": 0.690933092125873,
      "old": 0.6767597156503169
     },
     "2020": {
-     "new": 0.6952074680132228,
+     "new": 0.696171042009338,
      "old": 0.7116718399010734
     },
     "2021": {
-     "new": 0.7063962765694938,
+     "new": 0.706169037735287,
      "old": 0.7111295329091051
     },
     "2022": {
-     "new": 0.6849533755136256,
+     "new": 0.6815711778590748,
      "old": 0.6835281032022446
     },
     "2023": {
-     "new": 0.7094752640548698,
+     "new": 0.7137293140508082,
      "old": 0.679907707754336
     },
     "2024": {
-     "new": 0.6795746454178389,
+     "new": 0.681811261495125,
      "old": 0.6977457325892344
     },
     "2025": {
-     "new": 0.6997094773808279,
+     "new": 0.7045985830134373,
      "old": 0.6987541101415408
     },
     "2026": {
-     "new": 0.7158986758002438,
+     "new": 0.7106999448437897,
      "old": 0.7261473969026288
     }
    }
@@ -187,43 +209,43 @@
   "post_toss": {
    "matches": 534,
    "coin": 0.6931471805599453,
-   "new": 0.6951406495227247,
+   "new": 0.6948946945564728,
    "old": 0.6914182865711648,
    "old_with_season_corrections": 0.6867898876118148,
    "elo": 0.7045117291023834,
    "new_minus": {
     "old": {
-     "diff": 0.0037223629515599757,
-     "lo": -0.006520906144643575,
-     "hi": 0.013801447493052005
+     "diff": 0.003476407985308035,
+     "lo": -0.006768686825434747,
+     "hi": 0.01353383296818626
     },
     "old_with_season_corrections": {
-     "diff": 0.008350761910909898,
-     "lo": -0.0015799595362554926,
-     "hi": 0.018358626551330793
+     "diff": 0.008104806944657957,
+     "lo": -0.0018418729414210148,
+     "hi": 0.018048384694983023
     },
     "elo": {
-     "diff": -0.009371079579658588,
-     "lo": -0.024598311316233183,
-     "hi": 0.005728167038696467
+     "diff": -0.00961703454591053,
+     "lo": -0.02488220617536051,
+     "hi": 0.0055845286828656625
     },
     "coin": {
-     "diff": 0.0019934689627794217,
-     "lo": -0.010684428785310085,
-     "hi": 0.01519652971284785
+     "diff": 0.0017475139965274806,
+     "lo": -0.010899899085187983,
+     "hi": 0.014996065319088833
     }
    },
    "favourites": [
     {
      "bin": "50-60%",
      "n": 438,
-     "said": 0.5432134703196347,
+     "said": 0.5433550228310503,
      "won": 0.545662100456621
     },
     {
      "bin": "60-70%",
      "n": 92,
-     "said": 0.6319755434782608,
+     "said": 0.6322635869565216,
      "won": 0.5434782608695652
     },
     {
@@ -263,27 +285,27 @@
      "old": 0.6661816016398908
     },
     "2023": {
-     "new": 0.7126288370072245,
+     "new": 0.7125457831623789,
      "old": 0.685118759081939
     },
     "2024": {
-     "new": 0.6945533123954473,
+     "new": 0.6947504081238176,
      "old": 0.702890823329132
     },
     "2025": {
-     "new": 0.7254433336618716,
+     "new": 0.7244063060236393,
      "old": 0.7085931418171768
     },
     "2026": {
-     "new": 0.6951748442342468,
+     "new": 0.6942215354604101,
      "old": 0.73921032905749
     }
    }
   },
   "first_innings": {
    "new": {
-    "bias": -6.8121694756554305,
-    "rmse": 33.282485107840905
+    "bias": -6.820556179775281,
+    "rmse": 33.28275289204656
    },
    "old": {
     "bias": -4.260049157303371,
@@ -295,16 +317,39 @@
    }
   },
   "made": {
-   "at": "2026-12-29 14:22 UTC",
-   "commit": "69c78ef7d717d4dd40a10bc9d449585df4d46336",
+   "at": "2026-12-29 15:46 UTC",
+   "commit": "7948ceb432818ce3340ef7b7cf42bde2a171d994",
    "changed_since": [
     "M data/backtest/ipl/sized.json",
-    " M data/backtest/ipl/sized_balls.csv",
     " M data/backtest/ipl/sized_matches.csv",
-    " M models/intl/static/hyper_test.json",
-    " M models/ipl/final_fit.py",
-    " M models/ipl/run_all.py",
-    " M models/ipl/walkforward.py"
+    " M docs/models/cricket/app.js",
+    " M docs/models/ipl/data/matchups.json",
+    " M docs/models/ipl/data/matchups/CSK.json",
+    " M docs/models/ipl/data/matchups/DC.json",
+    " M docs/models/ipl/data/matchups/GT.json",
+    " M docs/models/ipl/data/matchups/KKR.json",
+    " M docs/models/ipl/data/matchups/LSG.json",
+    " M docs/models/ipl/data/matchups/MI.json",
+    " M docs/models/ipl/data/matchups/PBKS.json",
+    " M docs/models/ipl/data/matchups/RCB.json",
+    " M docs/models/ipl/data/matchups/RR.json",
+    " M docs/models/ipl/data/matchups/SRH.json",
+    " M docs/models/ipl/data/meta.json",
+    " M docs/models/ipl/data/players.json",
+    " M docs/models/ipl/data/teams.json",
+    " M docs/models/test/data/meta.json",
+    " M docs/models/test/data/method.md",
+    " M docs/models/test/data/schedule.json",
+    " M docs/models/test/data/teams.json",
+    " M models/intl/backtest/lineups.py",
+    " M models/intl/method_sized.py",
+    " M models/intl/schedule.py",
+    " M models/intl/team.py",
+    " M models/ipl/process.py",
+    " M models/ipl/team.py",
+    " M reports/cricket-sized-2026-12-29.md",
+    " M tests/test_intl_lineups.py",
+    " M tests/test_ipl_walkforward.py"
    ]
   }
  },
@@ -605,6 +650,287 @@
     "commit": "35b696c58b01a4a0430279b858fc8e9913378d68",
     "changed_since": [
      "M models/intl/terms.py"
+    ]
+   }
+  },
+  {
+   "part": "matches",
+   "run_again_because": "men and grounds drawn in after the first run (amendment of 29 December in the declaration), and a side's first match of a season forecast with its most picked men: a second look",
+   "pre_news": {
+    "matches": 533,
+    "old": 0.6980874379688563,
+    "new": 0.6977164726685666,
+    "new_minus_old": {
+     "diff": -0.00037096530028983776,
+     "lo": -0.011187453898129583,
+     "hi": 0.010497495632478471
+    }
+   },
+   "post_toss": {
+    "matches": 534,
+    "old": 0.6914182865711648,
+    "new": 0.6951406495227247,
+    "new_minus_old": {
+     "diff": 0.0037223629515599757,
+     "lo": -0.006520906144643575,
+     "hi": 0.013801447493052005
+    }
+   },
+   "first_innings": {
+    "matches": 534,
+    "old": 16.60183520599251,
+    "new": 16.433,
+    "new_minus_old": {
+     "diff": -0.16883520599250953,
+     "lo": -0.4479881554307125,
+     "hi": 0.10792996254681722
+    }
+   },
+   "stopped_by": [],
+   "made": {
+    "at": "2026-12-29 14:22 UTC",
+    "commit": "69c78ef7d717d4dd40a10bc9d449585df4d46336",
+    "changed_since": [
+     "M data/backtest/ipl/sized.json",
+     " M data/backtest/ipl/sized_balls.csv",
+     " M data/backtest/ipl/sized_matches.csv",
+     " M models/intl/static/hyper_test.json",
+     " M models/ipl/final_fit.py",
+     " M models/ipl/run_all.py",
+     " M models/ipl/walkforward.py"
+    ]
+   }
+  },
+  {
+   "part": "context",
+   "run_again_because": "men and grounds drawn in after the first run (amendment of 29 December in the declaration), and a side's first match of a season forecast with its most picked men: a second look",
+   "elo": {
+    "K": 8.0,
+    "carry": 1.0,
+    "tune_log_loss": 0.6820310299998548,
+    "tune_matches": 441,
+    "tune_seasons": [
+     2012,
+     2018
+    ]
+   },
+   "pre_news": {
+    "matches": 533,
+    "coin": 0.6931471805599453,
+    "new": 0.6977164726685666,
+    "old": 0.6980874379688563,
+    "old_with_season_corrections": 0.6911147969893666,
+    "elo": 0.7045330509570594,
+    "new_minus": {
+     "old": {
+      "diff": -0.00037096530028983776,
+      "lo": -0.011187453898129583,
+      "hi": 0.010497495632478471
+     },
+     "old_with_season_corrections": {
+      "diff": 0.006601675679200049,
+      "lo": -0.004389075686108745,
+      "hi": 0.017619805212588446
+     },
+     "elo": {
+      "diff": -0.0068165782884929685,
+      "lo": -0.020388221406739553,
+      "hi": 0.0064026242063924665
+     },
+     "coin": {
+      "diff": 0.0045692921086212855,
+      "lo": -0.0065359375220200595,
+      "hi": 0.015493328694220427
+     }
+    },
+    "favourites": [
+     {
+      "bin": "50-60%",
+      "n": 477,
+      "said": 0.5409984276729559,
+      "won": 0.5241090146750524
+     },
+     {
+      "bin": "60-70%",
+      "n": 56,
+      "said": 0.6302544642857144,
+      "won": 0.44642857142857145
+     },
+     {
+      "bin": "70-80%",
+      "n": 0,
+      "said": NaN,
+      "won": NaN
+     },
+     {
+      "bin": "80-90%",
+      "n": 0,
+      "said": NaN,
+      "won": NaN
+     },
+     {
+      "bin": "90-100%",
+      "n": 0,
+      "said": NaN,
+      "won": NaN
+     }
+    ],
+    "seasons": {
+     "2019": {
+      "new": 0.6903954236720239,
+      "old": 0.6767597156503169
+     },
+     "2020": {
+      "new": 0.6952074680132228,
+      "old": 0.7116718399010734
+     },
+     "2021": {
+      "new": 0.7063962765694938,
+      "old": 0.7111295329091051
+     },
+     "2022": {
+      "new": 0.6849533755136256,
+      "old": 0.6835281032022446
+     },
+     "2023": {
+      "new": 0.7094752640548698,
+      "old": 0.679907707754336
+     },
+     "2024": {
+      "new": 0.6795746454178389,
+      "old": 0.6977457325892344
+     },
+     "2025": {
+      "new": 0.6997094773808279,
+      "old": 0.6987541101415408
+     },
+     "2026": {
+      "new": 0.7158986758002438,
+      "old": 0.7261473969026288
+     }
+    }
+   },
+   "post_toss": {
+    "matches": 534,
+    "coin": 0.6931471805599453,
+    "new": 0.6951406495227247,
+    "old": 0.6914182865711648,
+    "old_with_season_corrections": 0.6867898876118148,
+    "elo": 0.7045117291023834,
+    "new_minus": {
+     "old": {
+      "diff": 0.0037223629515599757,
+      "lo": -0.006520906144643575,
+      "hi": 0.013801447493052005
+     },
+     "old_with_season_corrections": {
+      "diff": 0.008350761910909898,
+      "lo": -0.0015799595362554926,
+      "hi": 0.018358626551330793
+     },
+     "elo": {
+      "diff": -0.009371079579658588,
+      "lo": -0.024598311316233183,
+      "hi": 0.005728167038696467
+     },
+     "coin": {
+      "diff": 0.0019934689627794217,
+      "lo": -0.010684428785310085,
+      "hi": 0.01519652971284785
+     }
+    },
+    "favourites": [
+     {
+      "bin": "50-60%",
+      "n": 438,
+      "said": 0.5432134703196347,
+      "won": 0.545662100456621
+     },
+     {
+      "bin": "60-70%",
+      "n": 92,
+      "said": 0.6319755434782608,
+      "won": 0.5434782608695652
+     },
+     {
+      "bin": "70-80%",
+      "n": 4,
+      "said": 0.7176875,
+      "won": 0.5
+     },
+     {
+      "bin": "80-90%",
+      "n": 0,
+      "said": NaN,
+      "won": NaN
+     },
+     {
+      "bin": "90-100%",
+      "n": 0,
+      "said": NaN,
+      "won": NaN
+     }
+    ],
+    "seasons": {
+     "2019": {
+      "new": 0.6622667261880667,
+      "old": 0.6547801604813801
+     },
+     "2020": {
+      "new": 0.682049387526705,
+      "old": 0.6766788268229659
+     },
+     "2021": {
+      "new": 0.7011918301967395,
+      "old": 0.6910752958924462
+     },
+     "2022": {
+      "new": 0.6825474821369931,
+      "old": 0.6661816016398908
+     },
+     "2023": {
+      "new": 0.7126288370072245,
+      "old": 0.685118759081939
+     },
+     "2024": {
+      "new": 0.6945533123954473,
+      "old": 0.702890823329132
+     },
+     "2025": {
+      "new": 0.7254433336618716,
+      "old": 0.7085931418171768
+     },
+     "2026": {
+      "new": 0.6951748442342468,
+      "old": 0.73921032905749
+     }
+    }
+   },
+   "first_innings": {
+    "new": {
+     "bias": -6.8121694756554305,
+     "rmse": 33.282485107840905
+    },
+    "old": {
+     "bias": -4.260049157303371,
+     "rmse": 33.47404943296263
+    },
+    "form": {
+     "bias": -1.2309358614232206,
+     "rmse": 32.833820536752604
+    }
+   },
+   "made": {
+    "at": "2026-12-29 14:22 UTC",
+    "commit": "69c78ef7d717d4dd40a10bc9d449585df4d46336",
+    "changed_since": [
+     "M data/backtest/ipl/sized.json",
+     " M data/backtest/ipl/sized_balls.csv",
+     " M data/backtest/ipl/sized_matches.csv",
+     " M models/intl/static/hyper_test.json",
+     " M models/ipl/final_fit.py",
+     " M models/ipl/run_all.py",
+     " M models/ipl/walkforward.py"
     ]
    }
   }

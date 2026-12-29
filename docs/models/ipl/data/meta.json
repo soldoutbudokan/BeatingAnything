@@ -1,5 +1,5 @@
 {
- "build_utc": "2026-12-29T15:06:10Z",
+ "build_utc": "2026-12-29T15:43:08Z",
  "data_source": "cricsheet.org all_male_json.zip (men's T20 / IT20, 20-over matches) + register/people.csv",
  "data_cutoff": "2026-12-21",
  "ipl_latest_season": 2026,
@@ -198,57 +198,57 @@
    "mean_abs_z": 0.7866726881097502,
    "pass": true
   },
-  "runs_to_win_prob": 0.009886397183437385,
+  "runs_to_win_prob": 0.009587653300724265,
   "runs_to_win_prob_detail": {
-   "slope": 0.009886397183437385,
+   "slope": 0.009587653300724265,
    "pairs": [
     {
-     "A": "Kolkata Knight Riders",
-     "B": "Rajasthan Royals",
-     "d_win": 0.05419999999999997,
-     "d_runs": 6.32820000000001
+     "A": "Delhi Capitals",
+     "B": "Gujarat Titans",
+     "d_win": 0.06170000000000003,
+     "d_runs": 4.974999999999994
     },
     {
-     "A": "Gujarat Titans",
-     "B": "Punjab Kings",
-     "d_win": 0.043899999999999995,
-     "d_runs": 4.163900000000012
-    },
-    {
-     "A": "Gujarat Titans",
-     "B": "Mumbai Indians",
-     "d_win": 0.05159999999999998,
-     "d_runs": 5.219999999999999
+     "A": "Chennai Super Kings",
+     "B": "Gujarat Titans",
+     "d_win": 0.06939999999999996,
+     "d_runs": 6.7024000000000115
     },
     {
      "A": "Lucknow Super Giants",
      "B": "Punjab Kings",
-     "d_win": 0.0615,
-     "d_runs": 5.251000000000005
-    },
-    {
-     "A": "Mumbai Indians",
-     "B": "Sunrisers Hyderabad",
-     "d_win": 0.05680000000000002,
-     "d_runs": 6.0471
-    },
-    {
-     "A": "Delhi Capitals",
-     "B": "Lucknow Super Giants",
-     "d_win": 0.05889999999999995,
-     "d_runs": 5.722499999999997
-    },
-    {
-     "A": "Chennai Super Kings",
-     "B": "Mumbai Indians",
-     "d_win": 0.06679999999999997,
-     "d_runs": 6.819999999999993
+     "d_win": 0.06280000000000002,
+     "d_runs": 5.926800000000014
     },
     {
      "A": "Chennai Super Kings",
      "B": "Punjab Kings",
-     "d_win": 0.05840000000000001,
-     "d_runs": 6.176799999999986
+     "d_win": 0.049900000000000055,
+     "d_runs": 6.247299999999996
+    },
+    {
+     "A": "Gujarat Titans",
+     "B": "Punjab Kings",
+     "d_win": 0.04930000000000001,
+     "d_runs": 5.332400000000007
+    },
+    {
+     "A": "Mumbai Indians",
+     "B": "Rajasthan Royals",
+     "d_win": 0.05259999999999998,
+     "d_runs": 6.2867999999999995
+    },
+    {
+     "A": "Chennai Super Kings",
+     "B": "Lucknow Super Giants",
+     "d_win": 0.06609999999999999,
+     "d_runs": 7.176299999999998
+    },
+    {
+     "A": "Kolkata Knight Riders",
+     "B": "Sunrisers Hyderabad",
+     "d_win": 0.04530000000000001,
+     "d_runs": 5.028899999999993
     }
    ],
    "delta": 0.06
@@ -259,27 +259,27 @@
   "diagnostics.json": 35092,
   "head_to_head.json": 95,
   "leagues.json": 7594,
-  "matchups/CSK.json": 1192738,
-  "matchups/DC.json": 1225504,
-  "matchups/GT.json": 1215897,
-  "matchups/KKR.json": 1234470,
-  "matchups/LSG.json": 1159353,
-  "matchups/MI.json": 1278177,
-  "matchups/PBKS.json": 1249996,
-  "matchups/RCB.json": 1256080,
-  "matchups/RR.json": 1223056,
-  "matchups/SRH.json": 1249617,
+  "matchups/CSK.json": 1200538,
+  "matchups/DC.json": 1223082,
+  "matchups/GT.json": 1218875,
+  "matchups/KKR.json": 1230904,
+  "matchups/LSG.json": 1182196,
+  "matchups/MI.json": 1264124,
+  "matchups/PBKS.json": 1238097,
+  "matchups/RCB.json": 1260877,
+  "matchups/RR.json": 1231218,
+  "matchups/SRH.json": 1248404,
   "matchups/index.json": 4878,
-  "matchups.json": 1260826,
-  "meta.json": 5887,
+  "matchups.json": 1256469,
+  "meta.json": 6045,
   "method.md": 15159,
-  "players.json": 5753626,
+  "players.json": 5753576,
   "schema.md": 30016,
   "sim_params.json": 1188812,
-  "teams.json": 57065,
+  "teams.json": 56904,
   "venues.json": 273134
  },
- "total_bytes": 20917072,
+ "total_bytes": 20926089,
  "matchups": {
   "files": [
    "matchups/CSK.json",

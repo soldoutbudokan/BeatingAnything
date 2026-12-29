@@ -6,12 +6,14 @@ import json
 
 from models.intl.config import ROOT
 from models.intl.final_fit import hyper
-from models.intl.team import BOWLS, FRESH_DAYS, USUAL_MATCHES
+from models.intl.team import BALANCED, BOWLS, FRESH_DAYS, USUAL_MATCHES
 from models.intl.terms import swing_rows, term_rows
 
 BACKTEST = ROOT / "data" / "backtest"
 WORDS = {"odi": dict(over="over", late="second innings", signed="", early="powerplay", late_phase="death overs"),
          "test": dict(over="age of the innings in overs", late="third and fourth innings", signed=" (one edge, for bat and ball alike)", early="new ball", late_phase="old ball")}
+BALANCE = """ That eleven then takes on the balance of the part of the world it plays in: where the side
+  has lately needed more spinners there, or fewer, the least picked regular bowler of one kind makes way for the most picked of the other."""
 REPORT = "reports/cricket-sized-2026-12-29.md"
 
 
@@ -205,7 +207,7 @@ dismissal priced in runs. The ± on a rating comes from the curvature of the fit
 ## 7. Sides
 
 * Before a squad is named, a side that played in the last {FRESH_DAYS[key]} days is expected to keep its last eleven. Any other gets the eleven it picked most over its last {USUAL_MATCHES} matches, recent ones
-  counting more, with at least {BOWLS[key][1]} regular bowlers.{lineups}
+  counting more, with at least {BOWLS[key][1]} regular bowlers.{lineups}{BALANCE if key in BALANCED else ''}
 * The batting order goes by each man's usual place, mostly where he went in last time.
 * **Who bowls.** {'Each bowler has a share of the overs with the new, middle and old ball over the last 30 matches.' if test else 'Each bowler has his usual overs by phase over the last 30 matches, at most ten in all.'} Over by over a captain then chooses: a rule fitted on
   every over of past matches weighs who has overs or wickets behind him, how long he has bowled and who is batting (`models/intl/captain.py`).

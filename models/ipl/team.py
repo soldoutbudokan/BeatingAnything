@@ -185,7 +185,7 @@ def build(season=None, H=None):
         plan, attack = [{"id": p, "pp": a[0], "mid": a[1], "death": a[2]} for p, a in plan.items() if sum(a) > 0], None
         if H is not None:
             from models.ipl.process import project
-            s = project(H, team, cur["date"].max() + pd.Timedelta(days=1), season)
+            s = project(H, team, cur["date"].max() + pd.Timedelta(days=1), season, over=True)      # the next match is a season's first
             chosen, order, plan, attack = (s[k] for k in ("xii", "order", "plan", "attack"))
             drop = next((p for p in chosen if p not in order), None)
         # home venue: most frequent venue in this and the previous season (this season counted double)

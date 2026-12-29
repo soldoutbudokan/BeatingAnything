@@ -34,7 +34,8 @@ def again(S):
     if not S.get("earlier"):
         return ", and it was run once"
     return """. **The numbers below are a second look, not that run.** The first run said to put the model in, but it was too sure of itself, so men and grounds were drawn
-together by amounts read off 2015 to 2018 and the same seasons were scored again. They describe this model and do not confirm it"""
+together by amounts read off 2015 to 2018 and a side's
+first match of a season is forecast with the men it picked most in the last one. The same seasons were scored again. They describe this model and do not confirm it"""
 
 
 def evidence(S, no):
@@ -149,7 +150,7 @@ the slope the simulator gives between even sides. A side's strength is not a sum
 ## 7. Sides
 
 * The squads are those of IPL {last}. Trades, retentions and the next auction are not in the model.
-* The default twelve are the most used, later matches counting more, with at most four from overseas.
+* The default twelve are the men the side picked most over the season, later matches counting more, with at most four from overseas.
 * **Who bats next.** At the fall of a wicket the next man is drawn, by his usual place and time and by the state of the innings (`models/ipl/nextin.py`).
 * **Who bowls.** Over by over a captain chooses: a rule fitted on every over of past franchise matches weighs a man's usual overs by phase, how he has gone so far, who has rested and who is batting
   (`models/ipl/captain.py`). Nobody bowls more than four.

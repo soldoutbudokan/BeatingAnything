@@ -49,7 +49,7 @@ CK.load = () => CK._l || (CK._l = Promise.all([S.load('data/players.json'), S.lo
   const known = lu => { if (!lu) return; for (const id in lu.names || {}) if (!D.names.has(id)) D.names.set(id, lu.names[id]); for (const id in lu.roles || {}) D.roles.set(id, lu.roles[id]); };
   // a side that has played since the ball-by-ball data ended: what the schedule build expects of it now (models/intl/recent.py)
   const sides = D.SCH.sides || {};
-  for (const t in sides) { const T0 = D.tByName.get(t); if (T0 && sides[t].last_match > T0.last_match) { Object.assign(T0, sides[t]); known(T0.default); known(T0.usual); } }
+  for (const t in sides) { const T0 = D.tByName.get(t); if (T0 && sides[t].last_match > T0.last_match) { Object.assign(T0, sides[t]); known(T0.default); known(T0.usual); Object.values(T0.usual_in || {}).forEach(known); } }
   D.fixtures.forEach(f => ['A', 'B'].forEach(k => known(f.lineups && f.lineups[k])));
   return D;
 }));
@@ -60,7 +60,7 @@ CK.pname = id => D.names.get(id) || String(id);
 CK.player = id => D.pById.get(id) || null;
 CK.venueName = id => { const v = D.vById.get(id); return v ? v.name : String(id || ''); };
 /** the lineup a side would be expected to pick today: its last XI when it has just played, else its usual XI (models/intl/team.py) */
-CK.lineupFor = t => t.usual && (Date.now() - Date.parse(t.last_match + 'T00:00:00Z')) / 864e5 > (D.T.fresh_days || 0) ? t.usual : t.default;
+CK.lineupFor = (t, country) => t.usual && (Date.now() - Date.parse(t.last_match + 'T00:00:00Z')) / 864e5 > (D.T.fresh_days || 0) ? (country && (t.usual_in || {})[D.regionOf[country] || 'other']) || t.usual : t.default;
 CK.basis = lu => lu.from_match ? `most recent XI (${lu.date}, ${lu.country})` : `usual XI (most picked over the side's last matches, to ${lu.date})`;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dateStr = s => { if (!s) return ''; const d = new Date(s + 'T00:00:00Z'); return isNaN(d) ? s : `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
@@ -170,7 +170,7 @@ CK.matchState = (sheet, SP) => {
   else g = GROUND_NEUTRAL;
   const home = country === a.name ? 'A' : country === b.name ? 'B' : null;
   const side = (k, t) => {
-    const K = k === 'a' ? 'A' : 'B', d0 = !custom ? fx.lineups[K] : CK.lineupFor(t);
+    const K = k === 'a' ? 'A' : 'B', d0 = !custom ? fx.lineups[K] : CK.lineupFor(t, country);
     const def = Object.assign({}, d0, { plan: CK.groundPlan(d0.plan, custom ? null : { country: fx.country, home: fx.home === K }, { country, home: home === K }) });
     const asked = (sheet.get(k + 'o') || '').split(',').filter(Boolean), eleven = asked.length === 11 && new Set(asked).size === 11;
     const order = eleven ? asked : def.order.slice(0, 11);

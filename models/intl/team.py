@@ -4,6 +4,7 @@ Before anything is announced a side is expected to keep its last XI when it has 
 usual XI: the eleven it picked most over its last matches, recent ones counting more. Until December 2026 a fixture used
 the side's last XI in the same part of the world, up to two years old; that named fewer of the players who played, in
 both formats and at every range (models/intl/backtest/lineups.py). Those XIs are still exported, for the page to show.
+Since December 29, 2026 the usual XI has the balance of spin and pace of the part of the world it is picked for (`balanced`).
 """
 # %% imports
 import json
@@ -20,6 +21,14 @@ USUAL_MATCHES = 30     # the usual XI counts selections over this many matches .
 USUAL_HALF_LIFE = 2.0  # ... weighted by recency (in matches)
 FRESH_DAYS = {"odi": 10, "test": 30}   # a side that played this few days before a fixture is expected to keep its last XI
 BOWLS = {"odi": (3.0, 5), "test": (0.10, 4)}   # (overs a match or share of the side's overs that make a regular bowler, how many an XI needs)
+
+
+# How many spinners an XI needs, by the part of the world (python -m models.intl.backtest.lineups balance): the mean of the side's own matches there in the
+# five years before, one two matches older counting half, with the mean of all sides as much at home there, or as far from it, as one match more
+SPINNER = {"test": 0.10, "odi": 0.06}      # share of the side's overs that makes a spinner one of its bowlers in a match
+MARGIN = {"test": 0.5, "odi": 1.0}         # how far from that mean an XI may be before a man makes way
+BALANCED = ("test",)                       # in ODIs the change names no more of the men who play (7.41 of 7.43), so the usual XI stays there
+SPIN_YEARS, SPIN_HALF, SPIN_ALL = 5, 2.0, 1.0
 
 
 # %% who plays
@@ -51,17 +60,57 @@ def usual_xi(sheets, bowlers=(), need=0):
     return most_picked(picked(sheets), bowlers, need)
 
 
+def spinners(f, spins, key):
+    """{(match, side): how many spinners bowled SPINNER of its overs}, from deliveries. spins: man -> whether he bowls spin."""
+    n = f[f["legal"]].groupby(["match_id", "bowl_team", "bowler"], observed=True).size()
+    share = (n / n.groupby(level=[0, 1]).transform("sum")).reset_index(name="s")
+    share["k"] = (share["s"] >= SPINNER[key]) & share["bowler"].map(lambda p: bool(spins(p)))
+    k = share.groupby(["match_id", "bowl_team"], observed=True)["k"].sum()
+    return {(str(i), str(t)): int(v) for (i, t), v in k.items()}
+
+
+def spin_wanted(t, side, region, date):
+    """The mean number of spinners `side` is expected to pick in `region` before `date`, or None. t: one row per side and match in order of date (date,
+    region, side, n: its spinners there)."""
+    t = t[(t["date"] < date) & (t["date"] >= date - pd.DateOffset(years=SPIN_YEARS)) & (t["region"] == region)]
+    at_home = lambda s: REGION.get(s, "other") == region
+    own, every = t.loc[t["side"] == side, "n"].to_numpy(float)[::-1], t.loc[t["side"].map(at_home) == at_home(side), "n"]
+    if not len(every):
+        return None
+    w = 0.5 ** (np.arange(len(own)) / SPIN_HALF)
+    return float((w @ own + SPIN_ALL * every.mean()) / (w.sum() + SPIN_ALL))
+
+
+def balanced(xi, w, bowlers, spins, wanted, key):
+    """An XI (most_picked) with the least picked regular bowler of one kind, spin or pace, making way for the most picked of the other left out, until it
+    is within MARGIN of the spinners wanted. w: picked; bowlers: the side's regular bowlers."""
+    xi, rank = list(xi), sorted(w, key=lambda p: -w[p])
+    rest = [p for p in rank if p in bowlers and p not in xi]
+    while wanted is not None:
+        n = sum(p in bowlers and bool(spins(p)) for p in xi)
+        more = wanted - n >= MARGIN[key]
+        if not more and n - wanted < MARGIN[key]:
+            break
+        out = [p for p in rank if p in xi and p in bowlers and bool(spins(p)) != more]
+        new = [p for p in rest if bool(spins(p)) == more]
+        if not out or not new:
+            break
+        xi[xi.index(out[-1])] = new[0]
+        rest.remove(new[0])
+    return xi
+
+
 def regulars(usage, key):
     """The regular bowlers among men whose usual overs are known ({man: [3]}, overs or shares of the side's by phase), and how many an XI needs."""
     floor, need = BOWLS[key]
     return {p for p, u in usage.items() if sum(u) / (3 if key == "test" else 1) >= floor}, need
 
 
-def expected_lineup(team, date, key):
+def expected_lineup(team, date, key, region=None):
     """The line-up a side is expected to field on `date` (YYYY-MM-DD) before anything is announced: its last XI when it
-    played within FRESH_DAYS of it, else its usual XI."""
+    played within FRESH_DAYS of it, else its usual XI, for `region` if it differs there."""
     gap = (pd.Timestamp(date) - pd.Timestamp(team["last_match"])).days
-    return team["default"] if gap <= FRESH_DAYS[key] else team.get("usual") or team["default"]
+    return team["default"] if gap <= FRESH_DAYS[key] else (team.get("usual_in") or {}).get(region) or team.get("usual") or team["default"]
 
 
 # %% plans
@@ -142,6 +191,13 @@ def with_ground(plan, spin, factors, region, home):
 # %% build
 
 
+def sheets_spun(m, n):
+    """The table `spin_wanted` reads, from the matches and `spinners`."""
+    rows = [(str(r.match_id), r.date, REGION.get(r.country, "other"), t) for r in m.itertuples() for t in (r.team1, r.team2)]
+    t = pd.DataFrame([(*r, n[r[0], r[3]]) for r in rows if (r[0], r[3]) in n], columns=["match_id", "date", "region", "side", "n"])
+    return t.sort_values(["date", "match_id"], kind="stable")
+
+
 def build(key):
     fmt = FORMATS[key]
     m = pd.read_parquet(fmt.proc / "matches.parquet").sort_values(["date", "match_id"]).reset_index(drop=True)
@@ -153,6 +209,8 @@ def build(key):
     since = ref - pd.DateOffset(months=SQUAD_MONTHS)
     got, records, asof = workload.bowled(f, key), workload.on_record(), ref + pd.Timedelta(days=1)
     slots, teams = orders.Slots(f, records=records), {}
+    spin_of = lambda pid: bool(styles["bowl_group"].get(pid) == "spin")
+    spun = sheets_spun(m, spinners(f, spin_of, key))
     names = sorted(set(m.loc[m["date"] >= since, "team1"]) | set(m.loc[m["date"] >= since, "team2"]))
     for team in names:
         tm = m[(m["team1"] == team) | (m["team2"] == team)].reset_index(drop=True)
@@ -172,7 +230,6 @@ def build(key):
                 a[0] += 1
                 a[1] = str(r.date.date())
         use = workload.recent([(r.xi[:11], got[str(r.match_id), team]) for r in tm.itertuples() if (str(r.match_id), team) in got])
-        spin_of = lambda pid: bool(styles["bowl_group"].get(pid) == "spin")
         pos = {pid: slots.place(team, pid, asof) for pid in {*app, *use}}
 
         def expects(pid, place):
@@ -188,7 +245,14 @@ def build(key):
                     "venue": row.venue, "country": row.country}
 
         last, w = tm.iloc[-1], picked(list(tm["xi"]))
-        usual = dict(lineup(last, most_picked(w, *regulars(usage, key))), from_match=None, venue=None, country=None)   # date: the last team sheet counted
+        bowls = regulars(usage, key)
+        most = most_picked(w, *bowls)
+        plain = dict(from_match=None, venue=None, country=None)                      # date: the last team sheet counted
+        usual = dict(lineup(last, most), **plain)
+        wanted = {reg: spin_wanted(spun, team, reg, asof) for reg in ("asia", "sena", "other") if key in BALANCED}
+        wanted = {reg: round(v, 3) for reg, v in wanted.items() if v is not None}
+        there = {reg: balanced(most, w, bowls[0], spin_of, v, key) for reg, v in wanted.items()}
+        usual_in = {reg: dict(lineup(last, xi), **plain) for reg, xi in there.items() if set(xi) != set(most)}
         by_region = {}
         for reg in ("asia", "sena", "other"):
             rr = tm[(tm["region"] == reg) & (tm["date"] >= ref - pd.DateOffset(months=REGION_MONTHS))]
@@ -199,7 +263,7 @@ def build(key):
                  for pid, a in sorted(app.items(), key=lambda kv: (-kv[1][0], kv[0]))]
         teams[team] = dict(name=team, short=TEAM_SHORT.get(team, team[:3].upper()), region=REGION.get(team, "other"),
                            matches=int(len(recent)), last_match=str(last.date.date()), default=lineup(last),
-                           usual=usual, picked={p: round(x, 4) for p, x in w.items() if x >= .001}, by_region=by_region, squad=squad)
+                           usual=usual, usual_in=usual_in, spinners=wanted, picked={p: round(x, 4) for p, x in w.items() if x >= .001}, by_region=by_region, squad=squad)
     return teams
 
 

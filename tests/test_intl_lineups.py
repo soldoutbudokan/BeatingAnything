@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from models.intl.backtest import lineups
-from models.intl.team import FRESH_DAYS, USUAL_HALF_LIFE, expected_lineup, usual_xi
+from models.intl.team import FRESH_DAYS, USUAL_HALF_LIFE, balanced, expected_lineup, sheets_spun, spin_wanted, spinners, usual_xi
 
 A = [f"a{i}" for i in range(11)]
 
@@ -34,7 +34,44 @@ class UsualXi(unittest.TestCase):
         self.assertEqual(usual_xi([A]), A)
 
 
+class Balance(unittest.TestCase):
+    W = {**{f"b{i}": 3.0 for i in range(6)}, "p1": 3.0, "p2": 2.5, "p3": 2.0, "p4": 1.5, "s1": 2.2, "s2": 0.5, "s3": 0.1, "p5": 0.4}
+    XI, BOWL = [f"b{i}" for i in range(6)] + ["p1", "p2", "s1", "p3", "p4"], {"p1", "p2", "p3", "p4", "p5", "s1", "s2", "s3"}
+    spins = staticmethod(lambda p: p.startswith("s"))
+
+    def test_the_least_picked_of_one_kind_makes_way_for_the_most_picked_of_the_other(self):
+        got = lambda wanted, key="test": set(balanced(self.XI, self.W, self.BOWL, self.spins, wanted, key))
+        self.assertEqual(got(2.0), set(self.XI) - {"p4"} | {"s2"})
+        self.assertEqual(got(2.8), set(self.XI) - {"p4", "p3"} | {"s2", "s3"})
+        self.assertEqual(got(0.4), set(self.XI) - {"s1"} | {"p5"})
+        for near in (None, 0.51, 1.0, 1.49):
+            self.assertEqual(got(near), set(self.XI))
+        self.assertEqual(got(1.9, "odi"), set(self.XI))
+        self.assertEqual(len(got(9.0)), 11)                                 # nobody left to call on
+        self.assertEqual(len(self.XI), len(set(self.XI)))                   # and the eleven it was given stays as it was
+
+    def test_what_a_side_needs_comes_from_its_own_matches_there_before_the_day(self):
+        m = pd.DataFrame(dict(match_id=list("1234"), date=pd.to_datetime(["2020-01-01", "2021-01-01", "2021-06-01", "2022-01-01"]), country=["India", "India", "England", "India"],
+                              team1=["India"] * 4, team2=["England"] * 4))
+        n = {("1", "India"): 2, ("2", "India"): 4, ("3", "India"): 1, ("4", "India"): 9, ("1", "England"): 1, ("2", "England"): 2, ("3", "England"): 0}
+        t = sheets_spun(m, n)
+        w = 0.5 ** 0.5
+        self.assertAlmostEqual(spin_wanted(t, "India", "asia", pd.Timestamp("2022-01-01")), (4 + 2 * w + 3) / (2 + w))     # its own two, the later first, and the mean of all at home
+        self.assertAlmostEqual(spin_wanted(t, "Australia", "asia", pd.Timestamp("2022-01-01")), 1.5)                       # never there: the other visitors
+        self.assertIsNone(spin_wanted(t, "India", "other", pd.Timestamp("2022-01-01")))
+
+    def test_who_counts_as_a_spinner_of_a_match(self):
+        f = pd.DataFrame(dict(match_id=["1"] * 20, bowl_team=["X"] * 20, bowler=["s1"] * 2 + ["s2"] + ["p1"] * 17, legal=True))
+        self.assertEqual(spinners(f, self.spins, "test"), {("1", "X"): 1})
+        self.assertEqual(spinners(f, self.spins, "odi"), {("1", "X"): 1})
+
+
 class Expected(unittest.TestCase):
+    def test_the_eleven_for_the_part_of_the_world(self):
+        t = dict(last_match="2026-01-01", default="last", usual="usual", usual_in={"asia": "spin"})
+        self.assertEqual([expected_lineup(t, "2026-10-01", "test", r) for r in ("asia", "sena", None)], ["spin", "usual", "usual"])
+        self.assertEqual(expected_lineup(t, "2026-01-20", "test", "asia"), "last")
+
     def test_last_xi_only_when_fresh(self):
         t = dict(last_match="2026-10-01", default="last", usual="usual")
         for key, days in FRESH_DAYS.items():

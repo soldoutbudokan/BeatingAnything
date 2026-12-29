@@ -100,3 +100,30 @@ The first is below zero, in all sixteen half-years, and nothing in the second li
 These matches are no longer fresh either: **all three formats have now met 2019 to 2026.**
 
 Files: `data/backtest/test/sized.json`, `sized_balls.csv`, `sized_matches.csv`, `sized_misses.csv`, `sized_calibration.json`.
+
+## Who is expected to play, December 29, 2026
+
+Two fresh reviewers went over the live Test and IPL models. Neither found a fault in the ball models or the simulators. Both found one in the elevens a price rests on before they are named. Tests of 2019 to 2026
+above were priced with the elevens that played, so nothing there changes. Rules were chosen on matches up to 2018; 2019 to 2026 is a second look.
+
+**Tests: the balance of spin and pace.** The usual eleven is close to a side's last two team sheets, wherever those were played, so India were priced at home to Australia with one spinner. Now the least picked regular bowler of one kind
+makes way for the most picked of the other until the eleven is within half a man of the spinners that side is expected to need in that part of the world (`models/intl/team.py`, `balanced`).
+Sides that had not played for 30 days (`python -m models.intl.backtest.lineups balance`):
+
+| | sides | men named right of 11 | change | spinners: mean miss | change |
+|---|---|---|---|---|---|
+| 2008 to 2018 | 294 | 8.26 to 8.30 | +0.04 ± 0.03 | 0.60 to 0.34 | −0.26 ± 0.04 |
+| of them come from elsewhere | 145 | 7.92 to 7.99 | +0.07 ± 0.05 | 0.77 to 0.37 | −0.41 ± 0.07 |
+| 2019 to 2026, second look | 188 | 7.61 to 7.73 | +0.12 ± 0.05 | 0.89 to 0.46 | −0.43 ± 0.06 |
+
+(± one standard error.) Counting team sheets from the same part of the world twice, as the reviewer proposed, named fewer men right on matches up to 2018 (−0.18 ± 0.04). In ODIs the balance named no more men right (−0.02 ± 0.01), so they keep the usual eleven.
+
+**IPL: the twelve between seasons.** The page took each side as it stood in its last match, which left out Bumrah, Marsh and Markram. That rule is right within a season and wrong before a new one. Of the eleven in a side's first match it named
+5.64 right over 69 sides of 2010 to 2018, and counting the whole last season, later matches more, names 5.94 (+0.30 ± 0.11). Second look, 72 sides of 2019 to 2026: 6.03 and 6.44. On prices it shows nothing either way: before the news the winners' loss goes from 0.7003 to 0.6988 on 2015 to 2018 (12 of 220 matches change) and from 0.6977 to 0.6982 on 2019 to 2026 (36 of 533).
+`data/backtest/ipl/sized.json` and the method page hold the forecasts with this rule; the table of the second look above is from before it.
+
+**Tried and left out.**
+
+* *Drawing in what whole Test sides are worth*, as was done for batters: held-out deliveries of 2015 to 2018 ask for 1.06 ± 0.08 of it, so there is nothing to draw in.
+* *A term for Indian batters new to the IPL*, who beat their forecasts by 18 runs per 120 balls in 2015 to 2018. Learnt on the seasons before and scored on the next, it gains 3.8 ± 3.2 nats over 2016 to 2018, under a hundredth of a per cent of the loss, and nothing on winners.
+* *Shrinking the final price.* The IPL's slope is 0.54 ± 0.35 on 2015 to 2018 with the toss known, and that of the Tests of 2018 1.27 ± 0.49. Neither can be told from one.

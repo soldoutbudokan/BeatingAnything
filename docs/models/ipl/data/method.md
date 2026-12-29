@@ -135,7 +135,7 @@ the slope the simulator gives between even sides. A side's strength is not a sum
 ## 7. Sides
 
 * The squads are those of IPL 2026. Trades, retentions and the next auction are not in the model.
-* The default twelve are the most used, later matches counting more, with at most four from overseas.
+* The default twelve are the men the side picked most over the season, later matches counting more, with at most four from overseas.
 * **Who bats next.** At the fall of a wicket the next man is drawn, by his usual place and time and by the state of the innings (`models/ipl/nextin.py`).
 * **Who bowls.** Over by over a captain chooses: a rule fitted on every over of past franchise matches weighs a man's usual overs by phase, how he has gone so far, who has rested and who is batting
   (`models/ipl/captain.py`). Nobody bowls more than four.
@@ -149,24 +149,25 @@ and a tie goes to a simplified super over.
 
 The model was fitted before each season from 2019 to 2026, on what had been bowled by then, and forecast that season's matches. The rules were written down and the model frozen before the
 run. **The numbers below are a second look, not that run.** The first run said to put the model in, but it was too sure of itself, so men and grounds were drawn
-together by amounts read off 2015 to 2018 and the same seasons were scored again. They describe this model and do not confirm it (`reports/cricket-sized-declaration-2026-12-28.md`, `reports/cricket-sized-2026-12-29.md`). "Old" is the model published until then, fitted on the same deliveries. Below, the winner
+together by amounts read off 2015 to 2018 and a side's
+first match of a season is forecast with the men it picked most in the last one. The same seasons were scored again. They describe this model and do not confirm it (`reports/cricket-sized-declaration-2026-12-28.md`, `reports/cricket-sized-2026-12-29.md`). "Old" is the model published until then, fitted on the same deliveries. Below, the winner
 is priced with the toss and the elevens known.
 
 | measure (lower is better) | on | old model | this model | difference, 95% interval |  |
 |---|---|---|---|---|---|
 | Log loss a delivery | 129,413 deliveries | 1.6337 | 1.6276 | -0.0061 [-0.0068, -0.0054] | better |
-| Winner, decided matches | 534 matches | 0.691 | 0.695 | +0.004 [-0.007, +0.014] | no clear difference |
+| Winner, decided matches | 534 matches | 0.691 | 0.695 | +0.003 [-0.007, +0.014] | no clear difference |
 | Range quoted for the first innings, runs | 534 matches | 16.60 | 16.43 | -0.17 [-0.45, +0.11] | no clear difference |
 
 Winners, log loss (lower is better):
 
 | what is known | matches | this model | old model | old, corrected in season | Elo | coin |
 |---|---|---|---|---|---|---|
-| before the team news | 533 | 0.6977 | 0.6981 | 0.6911 | 0.7045 | 0.6931 |
-| toss and elevens | 534 | 0.6951 | 0.6914 | 0.6868 | 0.7045 | 0.6931 |
+| before the team news | 533 | 0.6982 | 0.6981 | 0.6911 | 0.7045 | 0.6931 |
+| toss and elevens | 534 | 0.6949 | 0.6914 | 0.6868 | 0.7045 | 0.6931 |
 
-* **Before the team news** this model minus the old one is -0.0004 [-0.0112, +0.0105]: no clear difference.
-* **Against a coin**, with the toss known, it is +0.0020 [-0.0107, +0.0152]: no clear difference. IPL sides are close to one another, and one match says little.
+* **Before the team news** this model minus the old one is +0.0001 [-0.0105, +0.0108]: no clear difference.
+* **Against a coin**, with the toss known, it is +0.0017 [-0.0109, +0.0150]: no clear difference. IPL sides are close to one another, and one match says little.
 * **First innings.** The mean forecast was 6.8 runs below the mean total; its typical error is 33 runs.
 
 Favourites, with the toss known:
@@ -199,7 +200,7 @@ In sample: a check that simulated cricket looks like cricket, not evidence of sk
 ## 11. Known weaknesses
 
 * **Not shown to beat the market.** The rebuilt model has not met closing odds.
-* **Not shown to beat a coin at picking winners** (+0.0020 [-0.0107, +0.0152] on 534 matches). What it does better than the old one is price a delivery.
+* **Not shown to beat a coin at picking winners** (+0.0017 [-0.0109, +0.0150] on 534 matches). What it does better than the old one is price a delivery.
 * **First innings were forecast 6.8 runs too low** over the eight seasons. A season's level is only known once it is played, and scoring has risen.
 * The page's squads are last season's until the next one starts, and injuries are not known.
 * No ball tracking, fielding or captaincy beyond who bowls and who bats next.

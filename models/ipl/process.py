@@ -42,6 +42,7 @@ WORK_DAYS = 730                       # the other T20s behind the usual overs of
 # the newer design's sides (chosen on 2015-18: 9.28 of the eleven named right before the team news against 8.73 by the older rule, and the
 # first seven 0.72 of a place off, both elevens known, against 0.88)
 LAST_FIRST = 0.5                      # half-life in matches of an appearance: the last side first, then the one before it
+# before a side's first match of a season its last eleven says less: HALF_LIFE_MATCHES names 5.94 right of it against 5.64 (69 sides, 2010 to 2018)
 # places: last season's count a fifth, a third of that for another side; his mean in all T20s of four years as much as 0.6 of a match
 PLACE_HALF_LIFE, PLACE_PREV, PLACE_OTHER, PLACE_USUAL, PLACE_DAYS = 2.0, 0.2, 0.3, 0.6, 1460
 NEWCOMER_SPLIT = (0.30, 0.45, 0.25)   # powerplay, middle, death shares of a man with no T20 record
@@ -175,12 +176,12 @@ def newcomers_overs(q):
     return {p: [each * s for s in NEWCOMER_SPLIT] if v is None else v for p, v in q.items()}
 
 
-def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False):
+def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False, over=False):
     """Returns {order, coming, plan, attack, xii, n_prior} or None when the side has no earlier match to go on: the batting order with what `usual_spot`
     says of each man (None for one without a T20 innings), by which the next man is chosen (models/ipl/nextin.py), whole overs by phase
     for a fixed list of bowlers, and the usual overs a captain goes by (models/ipl/captain.py). fixed: the players who
     took part, if known; fill completes such a list to twelve with the side's next most-used available players. Before the
-    Impact Player rule (2023) a side is eleven."""
+    Impact Player rule (2023) a side is eleven. over: season `year` is over and the match is the next one's first."""
     size, word = side_size(year), getattr(H, "words", None)                      # word: the newer design's
     a = H.apps[(H.apps["date"] < date) & H.apps["year"].isin([year, year - 1])]
     mine = a[a["team"] == team]
@@ -190,7 +191,7 @@ def project(H, team, date, year, fixed=None, unavailable=frozenset(), fill=False
         return None
     if len(mids) and (fixed is None or (fill and len(chosen) < size)):
         n = len(mids)
-        half, prev = (HALF_LIFE_MATCHES, PREV_SEASON_WEIGHT) if word is None else (LAST_FIRST, 1.0)
+        half, prev = (HALF_LIFE_MATCHES, PREV_SEASON_WEIGHT) if word is None else (HALF_LIFE_MATCHES if over or mids["year"].iloc[-1] < year else LAST_FIRST, 1.0)
         w = 0.5 ** ((n - 1 - np.arange(n)) / half) * np.where(mids["year"] == year, 1.0, prev)
         wapps = mine["match_id"].map(dict(zip(mids["match_id"], w))).groupby(mine["id"]).sum()
         # a player whose latest appearance this season is for another side has moved

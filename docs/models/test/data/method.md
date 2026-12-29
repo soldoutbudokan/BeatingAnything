@@ -209,7 +209,8 @@ dismissal priced in runs. The ± on a rating comes from the curvature of the fit
 * Before a squad is named, a side that played in the last 30 days is expected to keep its last eleven. Any other gets the eleven it picked most over its last 30 matches, recent ones
   counting more, with at least 4 regular bowlers.
   For sides idle longer than that it named 7.6 of the eleven who played since 2019 (191 cases); the last XI in the same
-  part of the world, used until December 2026, named 7.2.
+  part of the world, used until December 2026, named 7.2. That eleven then takes on the balance of the part of the world it plays in: where the side
+  has lately needed more spinners there, or fewer, the least picked regular bowler of one kind makes way for the most picked of the other.
 * The batting order goes by each man's usual place, mostly where he went in last time.
 * **Who bowls.** Each bowler has a share of the overs with the new, middle and old ball over the last 30 matches. Over by over a captain then chooses: a rule fitted on
   every over of past matches weighs who has overs or wickets behind him, how long he has bowled and who is batting (`models/intl/captain.py`).

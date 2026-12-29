@@ -31,7 +31,7 @@ from pathlib import Path
 from beating.power import get_json
 from models.intl import elo_blend, recent, workload
 from models.intl.config import BAT_SLOT_ROLE, FORMATS, UTC_OFFSET
-from models.intl.team import expected_lineup, most_picked, plan_of, regulars, share_plan, with_ground
+from models.intl.team import balanced, expected_lineup, most_picked, plan_of, regulars, share_plan, with_ground
 from models.ipl.ingest import canon_venue
 
 API = "https://site.api.espn.com/apis/site/v2/sports/cricket"
@@ -498,11 +498,11 @@ def basis(base):
 SHEET_PLACE = {"bowl": 11, "allround": 7}   # what a team sheet's word for a man says about his bowling, as a place in the order; others: 1
 
 
-def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=None, work=None):
+def lineup(fmt, team, date, ann, ids, squad=None, players=None, rated=None, ask=None, work=None, region=None):
     """Announced XI when the feed has one for this side; else the XI the side is expected to pick for a match on `date`
     (models/intl/team.py), changed to fit the announced squad when there is one. ask: gives the facts of a man without a
-    rating from his cricinfo id (facts); work: {id: [work, matches]}, what men without a rating have bowled in all cricket (newcomers.json)."""
-    base = expected_lineup(team, date, fmt.key)
+    rating from his cricinfo id (facts); region: the part of the world it is played in; work: {id: [work, matches]}, what men without a rating have bowled in all cricket (newcomers.json)."""
+    base = expected_lineup(team, date, fmt.key, region)
     if ann:
         order, names, roles, sheet = [], {}, {}, {}
         for k, p in enumerate(ann):
@@ -563,9 +563,14 @@ def with_match(fmt, team, men, fx, country, venue, ids, players=None, rated=None
     if team.get("picked"):
         w, sheet = recent.recount(team["picked"], last["xi"]), {who(p): p for p in men}
         roles = last["roles"]
-        bowls = regulars(usual_bowling(fmt, team, sorted(w, key=lambda p: place.get(p, 11)), players, work, None, spin_test(players, roles)), fmt.key)
-        most = [sheet.get(p) or {"id": p, "cricinfo": "", "name": ((players or {}).get(p) or {}).get("name") or p, "pos": ""} for p in most_picked(w, *bowls)]
-        out.update(picked=w, usual=line(most, from_match=None, venue=None, country=None) or team["usual"])
+        spin = spin_test(players, roles)
+        bowls = regulars(usual_bowling(fmt, team, sorted(w, key=lambda p: place.get(p, 11)), players, work, None, spin), fmt.key)
+        eleven = lambda xi: line([sheet.get(p) or {"id": p, "cricinfo": "", "name": ((players or {}).get(p) or {}).get("name") or p, "pos": ""} for p in xi],
+                                 from_match=None, venue=None, country=None)
+        most = most_picked(w, *bowls)
+        there = {reg: balanced(most, w, bowls[0], spin, v, fmt.key) for reg, v in (team.get("spinners") or {}).items()}
+        there = {reg: eleven(xi) for reg, xi in there.items() if set(xi) != set(most)}
+        out.update(picked=w, usual=eleven(most) or team["usual"], usual_in={reg: x for reg, x in there.items() if x})
     return out
 
 
@@ -640,7 +645,8 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None, qu
         ann = fetch(fx) if near else {}
         sq = ann.get("squad", {}) if squads else {}
         xi = ann.get("xi", {}) if soon else {}
-        r["lineups"] = {s: lineup(fmt, teams[t], fx["date"], xi.get(t), ids, sq.get(t), players, rated, ask, new.get("work")) for s, t in (("A", a), ("B", b))}
+        r["lineups"] = {s: lineup(fmt, teams[t], fx["date"], xi.get(t), ids, sq.get(t), players, rated, ask, new.get("work"),
+                                   tj.get("region_of", {}).get(country, "other")) for s, t in (("A", a), ("B", b))}
         for s in "AB":
             for lu in (r["lineups"][s], *(x["lineup"] for x in r["lineups"][s].get("alternates", []))):
                 fill_roles(fmt, lu, players, rated)
@@ -712,7 +718,7 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None, qu
         print(f"{key}: {attach(rows, quotes, last, now)} fixtures with a market price")
     out = {"generated_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "ESPN cricket scoreboard API", "fmt": key,
            "sims_per_fixture": SIMS[key] if sim else 0, "fixtures": rows, "since": since,
-           "sides": {t: {k: teams[t][k] for k in ("last_match", "default", "usual") if k in teams[t]} for t in sorted(moved)}}
+           "sides": {t: {k: teams[t][k] for k in ("last_match", "default", "usual", "usual_in") if k in teams[t]} for t in sorted(moved)}}
     if elo and blend_w:   # what the Match sheet needs to blend its own prices as these are
         out["elo"] = elo_blend.for_page(elo, key, blend_w)
     dest = Path(out_dir) if out_dir else ex
