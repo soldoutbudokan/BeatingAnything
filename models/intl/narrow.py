@@ -8,6 +8,9 @@ to 2018, a fit a year, all asked by how much to multiply what it says of a batte
     Tests   batters 0.85 +- 0.06    bowlers 0.94 +- 0.06    grounds 0.87 +- 0.20         (two full members)
     ODIs    batters 0.97 +- 0.06    bowlers 0.91 +- 0.10    grounds 0.97 +- 0.22         (two full members, 2015 to 2017)
 
+ODIs are not drawn in. Asked again on all of 2015 to 2018 the deliveries wanted a little of it (0.95, 0.90, 0.90), but prices made that way were no better:
+winners +0.0010 [-0.0020, +0.0038] on 407 matches, the first innings' range +0.09 runs [-0.03, +0.20] (reports/cricket-sized-2026-12-29.md, the seventh round).
+
 A design names the sizes it uses under "narrow". They are put into the saved fit itself, so ratings, simulator and held-out checks all read the same one.
 """
 # %% imports

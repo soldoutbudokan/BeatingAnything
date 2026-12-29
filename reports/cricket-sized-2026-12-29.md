@@ -200,3 +200,27 @@ count in markets on a lead bowler's overs or wickets, whose means are about 4% l
 * **Expected elevens after a rest:** the memory of two matches is the right one in Tests; in ODIs three would name 0.02 ± 0.03 more men.
 * **New Zealand's ODIs from 16 January** are priced with the side of November, which rested several regulars: 59% at home to Sri Lanka, where Elo alone says 74%. The rule is right on average, but this price is probably low until the squad is named.
 * **IPL scoring since 2019** runs above the first-innings mean given, by about 7 runs. The fit does not fully take up the last season's level. Before 2019 the sign was the other way, so there is nothing to adopt; it is the first thing to look at before totals are quoted.
+
+## The seventh round of reviewers, December 29, 2026
+
+One followed the path from held-out forecast to published number and price, one the ball-by-ball model under Tests and ODIs. They tried 2 and about 40 ideas. One was worth a full test, and it failed. **The model did not change.** That makes five reviewers in a row whose
+findings led to no better model.
+
+**ODI men and grounds, drawn in a little?** On the deliveries of 2015 to 2018 the reviewer found a gain from cutting the distance to the average man or ground: batters to 0.95 of it, bowlers and grounds to 0.90 (-0.087 per 1,000 deliveries, z = -3.25). The
+[rule](cricket-sized-declaration-2026-12-28.md) left it to prices, simulated again with the same random numbers:
+
+| ODIs of 2015 to 2018, lower is better | Matches | Today's | Drawn in | Difference, 95% interval |
+|---|---|---|---|---|
+| Winner, before the toss | 407 | 0.5623 | 0.5633 | +0.0010 [-0.0020, +0.0038] |
+| Range quoted for the first innings, runs | 384 | 30.87 | 30.96 | +0.09 [-0.03, +0.20] |
+
+Both are higher, so ODIs stay as they are.
+
+**The numbers in this report** come out the same when worked out again from the files of single matches, for Tests, ODIs and the IPL. Intervals are as wide when matches are drawn by series. The fits, tables and sizes that were looked at hold nothing from after their cut-offs, and the
+Test and ODI pages run the design that was scored. The IPL page was looked at only lightly this time.
+
+**Tests, half of Elo mixed in:** that rests on 2019 to 2026 (0.5882 against 0.6003 without it, 260 decided). On 2015 to 2018 the rebuilt model does as well or better alone: half of Elo costs +0.0088 [-0.0076, +0.0241] on 156. Both together: -0.0043 [-0.0155, +0.0068] on 416.
+So the half stays, but whether it helps the rebuilt model is not settled, and it moves live prices more than anything else: India at home to Australia on 21 January go from 78% in the simulator to 71% of the decided matches. The page also moves Elo after every result with K = 28, where the sixteen folds used
+K = 32 frozen at each cut-off. On the same 260 Tests the page's way has 0.5860, a difference of -0.0021 [-0.0071, +0.0028].
+
+**Tried on held-out deliveries and found to be nothing beyond chance:** age, workload, rest, day-night, bowling type by batter's hand, left-right pairs, wear of the pitch for spin, the month in a country, the match's place in a series, World Cups, and strong bowlers against strong batters.

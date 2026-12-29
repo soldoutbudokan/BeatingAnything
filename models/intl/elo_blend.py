@@ -33,7 +33,8 @@ from models.intl.config import FORMATS, FULL_MEMBERS
 ENV = {"test": "INTL_TEST_ELO_BLEND", "odi": "INTL_ODI_ELO_BLEND"}
 START = {"Bangladesh": 1250.0, "Zimbabwe": 1250.0, "Ireland": 1250.0, "Afghanistan": 1250.0}
 # the walk-forward benchmarks' settings. A side's first rating: START's, 1500 for another full member, `other` for the rest.
-# Tests: tuned on decided Tests from 2008 to July 2022 (models/intl/backtest/elo.py). ODIs: on decided ODIs from 2008 to
+# Tests: tuned on decided Tests from 2008 to July 2022 (models/intl/backtest/elo.py); the sixteen folds of 2019 to 2026 were scored with K = 32, tuned to
+# 2018 and frozen at each cut-off, which does no better (reports/cricket-sized-2026-12-29.md, the seventh round). ODIs: on decided ODIs from 2008 to
 # 2018, and again to 2022 with the same answer (models/intl/backtest/odi.py).
 SETTINGS = {"test": dict(K=28.0, H=120.0, decay=0.0, other=1500.0), "odi": dict(K=20.0, H=80.0, decay=0.0, other=750.0)}
 

@@ -178,3 +178,10 @@ A reviewer measured the simulator giving a side's two men of most usual overs 0.
 Two candidates, each fitted season by season on what came before: (a) a term for being one of those two men, one a phase; (b) the captain's weights from
 the IPL alone. A candidate goes in only if the choices of 2015 to 2018 cost less by more than two standard errors, taken by match, **and** the
 one-step-ahead gap of the two men at least halves. If both pass, the one that costs least. Otherwise nothing changes. 2019 to 2026 is a second look.
+
+## Round 7: ODI men and grounds drawn in a little (declared 29 December, before any simulation)
+
+A reviewer applied `models/intl/narrow.py` to the saved ODI fits: batters 0.95, bowlers 0.90, grounds 0.90 lower the held-out loss of 2015 to 2018 by 0.087 per 1,000 deliveries (z = -3.25, 388 matches, all four years).
+The amendment above had left the ODI design alone on three years. Prices decide: the matches of 2015 to 2018 are simulated again from the drawn-in fits, everything else the same, random numbers included. Those three sizes, no others, go in
+only if the winners' log loss before the toss **and** the loss of the first innings' range are both no higher than today's. If either is higher, ODIs stay as they are.
+2019 to 2026 has been scored and decides nothing.
