@@ -260,8 +260,8 @@ def write_params(year, f=None, styles=None):
 
 
 # %% forecasts
-def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
-    """Both information states for every full-length IPL match of `year` with a result, from the fold's parameters. Same loop
+def forecast_season(year, n=None, verbose=True, suffix="", corrected=False, states=STATES):
+    """Both information states (or those of `states`) for every full-length IPL match of `year` with a result, from the fold's parameters. Same loop
     and seeds as models.ipl.process.run; the lineup fallbacks read the fold's covariates. n: simulations a match (default:
     4,000 from 2023, as declared for the first block, and SIMS_LONG before). corrected: put back, before each match, what the
     ratings have missed so far (models/ipl/form.py). Saved as process_<year><suffix>.parquet."""
@@ -279,7 +279,7 @@ def forecast_season(year, n=None, verbose=True, suffix="", corrected=False):
     rows = []
     for k, r in enumerate(ms.itertuples()):
         Q = P if F is None else form.Adjusted(P, *F.before(r.date), unit)
-        for state in STATES:
+        for state in states:
             fc = process.forecast(Q, H, r, state, n=n, seed=10 * k + (state == "post_toss"))
             if fc is None:
                 continue

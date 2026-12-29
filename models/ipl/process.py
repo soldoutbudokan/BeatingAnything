@@ -8,6 +8,7 @@ and bowling plan fed to the simulator are projected from that alone:
   post_toss  toss and both elevens are known (cricsheet). Order and bowling plan are still projected from earlier
              matches, and so is the Impact Player: at the toss a side only names five options, so the man who came
              on is taken out of the list and the projection fills his place.
+  known_xi   the elevens as at post_toss, the toss unknown: what knowing the sides is worth by itself (models/intl/backtest/two_ways.py)
   hindsight  real order of appearance and real overs per phase (models/ipl/replay.py). Not available before
              the match; kept as the ceiling for what better lineup information could buy.
 
@@ -246,7 +247,7 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
     sides, over = {}, {}
     for t in (r.team1, r.team2):
         came_on = H.subs.get((str(r.match_id), t), set())
-        fixed = [i for i in actual.get(t, []) if i not in came_on] or None if state == "post_toss" else None
+        fixed = [i for i in actual.get(t, []) if i not in came_on] or None if state in ("post_toss", "known_xi") else None
         s = project(H, t, r.date, r.year, fixed=fixed, unavailable=H.unavailable(t, r.date, r.date + NEWS_BY), fill=True)
         if s is None:
             return None
@@ -258,7 +259,7 @@ def forecast(P, H, r, state, n=N_SIMS, seed=0):
         P.new = {p: x for order, plan in plans for p, x in
                  newmen.records(P, order, plan, *H.style, newmen.ages(H.born, [*order, *(b["id"] for b in plan)], r.date)).items()}
     first = H.bat_first.get(r.match_id)
-    bf = None if state == "pre_news" else ("A" if first == r.team1 else "B")
+    bf = None if state in ("pre_news", "known_xi") else ("A" if first == r.team1 else "B")
     home = {r.team1: "A", r.team2: "B"}.get(H.home.get(r.match_id)) if P.raw.get("ha") is not None else None
     res = sim_match(P, A, B, r.venue, n=n, seed=seed, bat_first=bf, home=home)
     parts = res.get("parts", [res])

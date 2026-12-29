@@ -27,7 +27,7 @@ from models.intl import workload
 from models.intl.backtest import folds
 from models.intl.config import FORMATS, TYPES6
 from models.intl.orders import eleven, order_seen, slots
-from models.intl.plans import RULE, Before
+from models.intl.plans import FIRST, RULE, Before
 from models.intl.prep import night_matches
 from models.intl.team import plan_of
 
@@ -84,6 +84,14 @@ def new_men(sp, order, bowls, spin, known):
     """{man: what the simulator needs of one without a rating}: his roles by where he bats, as the fit has a newcomer's, and the facts known of him."""
     return {p: {"bat": config.BAT_SLOT_ROLE[k], "bowl": workload.new_role(k + 1, spin.get(p, False)), **known(p)}
             for k, p in enumerate(order) if p not in sp["batters"] or (p in bowls and p not in sp["bowlers"])}
+
+
+def with_named(m, named):
+    """Matches with the elevens of `named` ({(match, side): eleven}) as their team sheets."""
+    if named is None:
+        return m
+    sheet = lambda r: json.dumps({t: named.get((str(r.match_id), t), xi) for t, xi in json.loads(r.players).items()})
+    return m.assign(players=[sheet(r) for r in m.itertuples()])
 
 
 def build_jobs(sp, m, f, styles, fold, n=3000, before=None, own=None, slots=None):
@@ -163,11 +171,12 @@ def apply_job_edit(jobs, rows, fold, job_edit, variant=None):
     return [job_edit(j, by[j["id"].split("|")[0]], fold) or j for j in jobs]
 
 
-def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months=folds.MONTHS, base=None, procs=3, force=False,
-                  job_edit=None, plans="before", params=None):
+def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months=None, base=None, procs=3, force=False,
+                  job_edit=None, plans="before", params=None, named=None):
     """Simulate a fold's held-out Tests with the variant's sim parameters (edited by `edit` if given), per-match
     options (job_edit) and the given simulator CLI. plans: "before" (bowling plans and batting orders from earlier matches) or
-    "real" (the match's own). params: start from the saved sim_params_<params>.json instead of the fold's own. Writes and returns
+    "real" (the match's own). params: start from the saved sim_params_<params>.json instead of the fold's own. named: {(match, side): eleven}, elevens in
+    place of the ones that played (models/intl/backtest/two_ways.py). Writes and returns
     <variant>/<fold>/sim_<name>.parquet."""
     if plans not in ("before", "real"):
         raise ValueError(f"unknown plans: {plans}")
@@ -182,7 +191,8 @@ def simulate_fold(variant, fold, name="base", edit=None, cli=CLI, n=3000, months
         sp_path.write_text(json.dumps(sp, separators=(",", ":")))
     lo, hi = folds.window(fold, months)
     m, f, styles = held_out(lo, hi)
-    known = (Before("test", folds.cut_of(fold)), newcomers(d), slots("test")) if plans == "before" else (None, newcomers(d))
+    m, asked = with_named(m, named), None if named is None else workload.table("test", FIRST, named=named)
+    known = (Before("test", folds.cut_of(fold), d=asked), newcomers(d), slots("test")) if plans == "before" else (None, newcomers(d))
     jobs, rows = build_jobs(sp, m, f, styles, fold, n, *known)
     jobs = apply_job_edit(jobs, rows, fold, job_edit, variant)
     rows = collect(rows, run_jobs(sp_path, jobs, Path(cli), procs))

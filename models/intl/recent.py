@@ -38,6 +38,12 @@ def unseen(fixtures, key, counted, last):
     return sorted(out, key=lambda f: (f.get("end_utc") or f["date"], str(f["id"])))
 
 
+def in_play(fixtures, key):
+    """The matches of a format that are being played, oldest first. They have no result yet, but both elevens are known, and the sides'
+    next matches start from them."""
+    return sorted((f for f in fixtures if f["fmt"] == key and f["status"] == "in"), key=lambda f: (f["date"], str(f["id"])))
+
+
 # %% the usual XI
 def recount(picked, xi):
     """The weights behind a side's usual XI ({man: weight}, models/intl/team.py) after one more team sheet."""

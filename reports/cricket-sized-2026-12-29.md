@@ -127,3 +127,20 @@ Sides that had not played for 30 days (`python -m models.intl.backtest.lineups b
 * *Drawing in what whole Test sides are worth*, as was done for batters: held-out deliveries of 2015 to 2018 ask for 1.06 ± 0.08 of it, so there is nothing to draw in.
 * *A term for Indian batters new to the IPL*, who beat their forecasts by 18 runs per 120 balls in 2015 to 2018. Learnt on the seasons before and scored on the next, it gains 3.8 ± 3.2 nats over 2016 to 2018, under a hundredth of a per cent of the loss, and nothing on winners.
 * *Shrinking the final price.* The IPL's slope is 0.54 ± 0.35 on 2015 to 2018 with the toss known, and that of the Tests of 2018 1.27 ± 0.49. Neither can be told from one.
+
+## The fourth round of reviewers, December 29, 2026
+
+One read the ODIs and the shared code, one the Tests and the IPL. The rebuilt designs were fitted on what was known before 2015, 2016 and 2017 as well, so that their ideas could be judged on more than one
+year before 2019. The questions and rules were [declared first](cricket-sized-declaration-2026-12-28.md).
+
+**Put right, whatever the scores say:** a Test being played did not change the elevens expected in the sides' next match, though both were known; and a side that lost an ODI to Afghanistan, of which Cricsheet has no matches, would for a while have
+been docked as if it had lost to a newcomer (no such match was waiting, so no price was wrong).
+
+| Idea | On 2015 to 2018 | Decision |
+|---|---|---|
+| ODIs between full members: a quarter Elo | 2015 to 2017: -0.0021 [-0.0075, +0.0034] on 275. With 2018: -0.0046 [-0.0097, +0.0006] on 356 | Left out. The rule asked for an interval wholly below zero; it misses by little |
+| Tests: spinners by region, on prices | -0.0028 [-0.0284, +0.0243] on 38 decided, three-way -0.021 [-0.046, +0.003] on 44 | Stays: no sign that it hurts |
+| Tests: favourites fade late in the match | Weight on the pre-match odds given the lead +0.15 ± 0.23 on 156 (2019 to 2026: -0.43 ± 0.14) | Nothing to change. Before 2019 favourites were not overrated: the pre-match slope is 1.20 ± 0.20 |
+| Tests: what a known eleven is worth | The step from the guessed price to the known one gets a weight of 1.23 ± 0.69 on 156 ([report](cricket-two-ways-2026-12-29.md)) | Nothing to change |
+
+Looked at and left alone, with the reviewers' evidence: home advantage in ODIs (home sides won 51% of 77 in 2018 and 62% since), New Zealand's expected ODI eleven, rain-shortened ODIs, ties, the toss.

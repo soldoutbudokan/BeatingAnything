@@ -59,6 +59,8 @@ class Ratings(unittest.TestCase):
         odi = {"K": 20.0, "H": 80.0, "as_of": "2026-12-19", "ratings": {"Nepal": 830.0}, "other": 750.0}
         x = 1 / (1 + 10 ** (-(830 + 80 - 750) / 400))
         self.assertEqual(eb.catch_up(odi, game)["ratings"], {"Nepal": round(830 + 20 * (1 - x), 2), "Kuwait": round(750 - 20 * (1 - x), 2)})
+        away = [dict(id="2", date="2026-12-21", A="Nepal", B="Afghanistan", home=None, sA=0.0)]      # no ball-by-ball data, but no newcomer
+        self.assertAlmostEqual(sum(eb.catch_up(odi, away)["ratings"].values()), 830.0 + eb.START["Afghanistan"], places=1)
         test = {k: v for k, v in odi.items() if k != "other"}                                 # Tests: every side has one
         self.assertEqual(eb.catch_up(test, game)["ratings"], {"Nepal": 830.0})
 

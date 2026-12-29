@@ -133,11 +133,12 @@ def recent(sheets):
 
 
 # %% every eleven
-def table(key, first=None, proc=None, records=None, slots=None):
+def table(key, first=None, proc=None, records=None, slots=None, named=None):
     """One row per man of every eleven since `first`, with what was known before the match: his batting place by the usual order (slots:
     models.intl.orders.Slots), the weight of the matches his side picked him for (w) and his mean in them (u0-u2, NaN when it had not), his
     record's level in all cricket and what it points to (e0-e2). Then what he bowled (b0-b2: balls by phase) and `whole`: the innings was
-    on full terms."""
+    on full terms. named: {(match, side): eleven}, elevens to ask about in place of the ones that played; the matches after them still
+    build on who did play."""
     from models.intl.orders import Slots
     proc = FORMATS[key].proc if proc is None else Path(proc)
     first = pd.Timestamp(FIRST[key] if first is None else first)
@@ -161,7 +162,7 @@ def table(key, first=None, proc=None, records=None, slots=None):
                 continue
             if r.date >= first:
                 had = recent(side.get(t, []))
-                for k, p in enumerate(slots.order(t, r.date, xi)):
+                for k, p in enumerate(slots.order(t, r.date, xi if named is None else named.get((i, t), xi))):
                     w, u = had.get(p, (0.0, None))
                     lv = records.work(p, r.date, key)
                     rows.append((i, r.date, t, p, bool(spin.get(p, False)), REGION.get(r.country, "other"), t == r.country, k + 1, w,

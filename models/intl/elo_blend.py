@@ -131,9 +131,14 @@ def is_current(key="test"):
 
 
 # %% the blend
+def first(elo, t):
+    """The rating of a side the data holds no match of: in ODIs what `ratings` would start it at (Cricsheet has none of Afghanistan's), in Tests none."""
+    return START.get(t, elo["other"]) if "other" in elo else None
+
+
 def elo_p(elo, a, b, home):
     """Elo's chance that a beats b given a result, or None if either side has no rating. home: "A", "B" or None."""
-    ra, rb = (elo["ratings"].get(t, elo.get("other")) for t in (a, b))
+    ra, rb = (elo["ratings"].get(t, first(elo, t)) for t in (a, b))
     if ra is None or rb is None:
         return None
     h = elo["H"] if home == "A" else (-elo["H"] if home == "B" else 0.0)
@@ -150,7 +155,7 @@ def catch_up(doc, games):
         if g["sA"] is None or x is None:
             continue
         for t, step in ((g["A"], g["sA"] - x), (g["B"], x - g["sA"])):
-            R[t] = round(R.get(t, doc.get("other")) + doc["K"] * step, 2)
+            R[t] = round(R.get(t, first(doc, t)) + doc["K"] * step, 2)
         out["since"].append(g)
         out["as_of"] = max(out["as_of"], g["date"])
     return out

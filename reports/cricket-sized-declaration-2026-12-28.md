@@ -146,3 +146,18 @@ So, by the rule for terms (judged on 2015 to 2018), `models/intl/narrow.py` draw
 
 In-season corrections (`models/ipl/form.py`) were tried on the rebuilt IPL design first: a batter's own misses since the season began help on the deliveries of 2015 to 2018 (z = 2.2) and not on winners (+0.004 [-0.016, +0.025]),
 so they are not used.
+
+### Declared 29 December, after the fourth round of reviewers and before the runs: 2015 to 2017 fitted as well
+
+The rebuilt designs had been simulated before 2019 on the matches of 2018 only (81 ODIs between full members, 47 Tests), too few to judge a change of prices on. So both are fitted on what was known before
+2015, 2016 and 2017 too and simulated on the matches of those years. The sizes of the priors were chosen on all of 2015 to 2018, as before. Three questions:
+
+* **ODIs between two full members: a quarter Elo?** The reviewer found -0.0128 [-0.026, +0.000] on 2018 with a weight of 0.25 on the log-odds. It is taken up if the difference before the toss is below zero on 2015 to
+  2017, which nobody has looked at, and its 95% interval on 2015 to 2018 together lies wholly below zero. The weight stays 0.25: no other is tried for adoption. Elo's own settings were tuned on ODIs from 2008 to 2018, which
+  flatters it a little.
+* **Tests: the balance of spin and pace on prices.** The reviewer found more names right and no better price (2019 to 2026, 72 decided: +0.017 [-0.010, +0.047]). On 2015 to 2018, for sides back from a break: it stays unless
+  the price is worse there with an interval wholly above zero.
+* **Tests: favourites late in the match.** Given the lead after two innings, the favourite of 2019 to 2026 won less than the simulator said: a weight of -0.43 ± 0.14 on the pre-match log-odds beside the simulator's chance given the lead.
+  Asked again on 2015 to 2018. Something is looked for only if the weight is below zero by two standard errors there.
+* **Tests: what a known eleven is worth.** On 2019 to 2026 the known elevens forecast winners no better than the guessed ones ([report](cricket-two-ways-2026-12-29.md)); the results gave the step from one price to the other a weight of -0.17 ± 0.47.
+  Both ways again on 2015 to 2018. If the weight is below one by two standard errors there, the differences between the men of a side are looked at; otherwise nothing is changed.

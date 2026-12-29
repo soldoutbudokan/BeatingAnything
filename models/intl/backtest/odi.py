@@ -312,9 +312,10 @@ def held_out_shocks(fold, variant=VARIANT, base=None, fold_list=None):
 
 
 def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs=3, force=False, cli=simulate.CLI, plans="before",
-                  shocks="insample"):
+                  shocks="insample", named=None):
     """Simulate a fold's held-out ODIs with ratings frozen at the cut-off. Writes <variant>/<fold>/sim_<name>.parquet.
-    plans: overs and batting orders from earlier matches ("before"), or the match's own ("real"). shocks: the fold's own "insample" sizes, or "heldout" from the other folds' held-out innings."""
+    plans: overs and batting orders from earlier matches ("before"), or the match's own ("real"). shocks: the fold's own "insample" sizes, or "heldout" from the other folds' held-out innings.
+    named: {(match, side): eleven}, elevens in place of the ones that played (models/intl/backtest/two_ways.py)."""
     if plans not in ("before", "real"):
         raise ValueError(f"unknown plans: {plans}")
     d = folds.fold_dir(variant, fold, base)
@@ -333,7 +334,8 @@ def simulate_fold(fold, variant=VARIANT, name="base", n=N_SIMS, base=None, procs
     m, f, styles = held_out(lo, hi)
     before = pd.read_parquet(folds.data_dir(fold, "odi", base) / "frame.parquet", columns=["match_id", "date", "bowler", "phase", "legal"])
     assert before["date"].max() < lo
-    known = (Before("odi", folds.cut_of(fold)), simulate.newcomers(d), slots("odi")) if plans == "before" else (None, simulate.newcomers(d))
+    m, asked = simulate.with_named(m, named), None if named is None else workload.table("odi", lo, named=named)
+    known = (Before("odi", folds.cut_of(fold), d=asked), simulate.newcomers(d), slots("odi")) if plans == "before" else (None, simulate.newcomers(d))
     jobs, rows = build_jobs(sp, m, f, styles, fold, n, usual_overs(before), *known)
     rows = collect(rows, simulate.run_jobs(sp_path, jobs, Path(cli), procs))
     rows["variant"], rows["sim"], rows["plans"], rows["rule"], rows["made_from"] = variant, name, plans, RULE, source

@@ -94,6 +94,18 @@ class Builder(unittest.TestCase):
         lu = next(f for f in got["fixtures"] if f["id"] == "78")["lineups"]["B"]
         self.assertEqual((lu["method"], [(c["out"], c["out_name"]) for c in lu["changes"]]), ("squad", [("espn:999999999", "A Stranger")]))
 
+    def test_the_eleven_of_a_match_in_play_is_the_side_expected_next(self):
+        if len(self.order) < 11:
+            self.skipTest("a man of the published eleven has no ESPN id")
+        live = dict(self.done, status="in", status_text="Day 2", winner=None)
+        self.assertEqual([f["id"] for f in recent.in_play([self.next, live, dict(live, id="9", fmt="odi"), dict(self.done, id="8")], "test")], ["77"])
+        with tempfile.TemporaryDirectory() as td:
+            got = build("test", [live, self.next], sim=False, out_dir=td, fetch=lambda f: {"xi": {"England": self.men}} if f["id"] == "77" else {})
+        now, nxt = (next(f for f in got["fixtures"] if f["id"] == i)["lineups"]["B"] for i in ("77", "78"))
+        self.assertEqual((now["method"], nxt["method"], sorted(now["order"])), ("announced XI", "last XI", sorted(nxt["order"])))
+        self.assertIn("espn:999999999", nxt["order"])
+        self.assertEqual(got["since"], [])                                          # it has no result yet, so Elo does not hear of it
+
     def test_the_count_of_team_sheets_goes_on(self):
         team = dict(copy.deepcopy(self.team), picked={p: 1.0 for p in self.order})
         ids = json.loads((FORMATS["test"].export / "ids.json").read_text())["cricinfo"]

@@ -8,6 +8,7 @@ sim_params.json), so it can run on a schedule without the model data.
 
 Matches that ended after the last one in the data count too: their results in the Elo ratings, their elevens in the line-ups the sides are
 expected to pick (models/intl/recent.py); schedule.json lists them under "since" and carries the sides and ratings they changed.
+The elevens of a match being played count for the sides' next matches in the same way; its result does not exist yet.
 
 Tests: the overs available come from the weather at the ground (models/intl/weather/fixture.py): forecast days
 from models.intl.weather.live when the first day is within 16 days, the ground's climatology otherwise; each
@@ -612,13 +613,16 @@ def build(key, raw_fixtures, sim=True, squads=True, out_dir=None, fetch=None, qu
     by_id, by_city = venue_index(venues)
     now = datetime.now(timezone.utc)
     rows, jobs, since, moved = [], [], [], set()
-    for fx in recent.unseen(raw_fixtures, key, tj.get("counted"), data_to(tj)):
+    done = recent.unseen(raw_fixtures, key, tj.get("counted"), data_to(tj))
+    for fx in [*done, *recent.in_play(raw_fixtures, key)]:
         a, b, country, vid = sides(fx, by_id, by_city)
         xi = fetch(fx).get("xi", {}) if a in teams or b in teams else {}
         for t in (a, b):
             if t in teams and xi.get(t) and fx["date"] > teams[t]["last_match"]:
                 teams[t] = with_match(fmt, teams[t], xi[t], fx, country, vid, ids, players, rated, ask, new.get("work"))
                 moved.add(t)
+        if fx["status"] != "post":
+            continue
         s = recent.points(fx)
         since.append({"id": str(fx["id"]), "date": fx["date"], "A": a, "B": b, "home": "A" if a == country else None,
                       "sA": s if s is None or a == fx["teams"][0] else 1 - s, "desc": fx["desc"], "text": fx["status_text"]})
