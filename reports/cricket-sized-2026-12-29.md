@@ -178,3 +178,25 @@ Forecasts: `data/backtest/ipl/other_leagues.csv`, made by `tools/cricket_other_l
 * The weights differ by league more than one would like. Low ones in the IPL, the Big Bash and Pakistan may mean that sides there are closer than the men's ratings say. It was seen after the fact and is not a finding.
 
 **Clean:** every innings total of the raw files against the processed ones (30,583 innings), winners and super overs, grounds, home sides, ages, hands and bowling types, how Tests flow from innings to innings, and home advantage in Tests and ODIs.
+
+## The sixth round of reviewers, December 29, 2026
+
+One read the Tests and ODIs as a bettor would, one the T20 model and its simulator. They tried 8 and about 12 ideas on matches up to 2018, and neither found a change that makes the forecasts better. **The model did not change.**
+
+**The IPL's captain gives his two lead bowlers too little.** Against the matches of 2015 to 2018 the simulator has a side's two men of most usual overs bowl 0.27 ± 0.05 of an over too few. The [rule came first](cricket-sized-declaration-2026-12-28.md):
+
+| Captain's choices, IPL 2015 to 2018, each season from what came before | Cost of a choice, nats | Against today's | The two men, actual less given, overs an innings |
+|---|---|---|---|
+| Today's | 1.1152 | | +0.21 ± 0.08 |
+| A term for the two men | 1.1145 | -0.0007 ± 0.0005 | -0.04 ± 0.08 |
+| Weights from the IPL alone | 1.1166 | +0.0013 ± 0.0009 | +0.17 ± 0.08 |
+
+The term closes the gap, but the choices cost less by only 1.4 standard errors where the rule asked for two, so it stays out. A second look at 2019 to 2024 reads the same (-0.0004 ± 0.0004). By the reviewer's estimate it is worth about a tenth of a run an innings and nothing on winners. It would
+count in markets on a lead bowler's overs or wickets, whose means are about 4% low.
+
+**Looked at and left alone:**
+
+* **Home sides in ODIs** win more than they are given: 60.6% against 56.6% on 315 to 2018 (+0.195 ± 0.124 on the log-odds), 62.1% against 56.5% on 660 since. Ball by ball there is no missing home edge, and before 2019 the miss is not clear of chance.
+* **Expected elevens after a rest:** the memory of two matches is the right one in Tests; in ODIs three would name 0.02 ± 0.03 more men.
+* **New Zealand's ODIs from 16 January** are priced with the side of November, which rested several regulars: 59% at home to Sri Lanka, where Elo alone says 74%. The rule is right on average, but this price is probably low until the squad is named.
+* **IPL scoring since 2019** runs above the first-innings mean given, by about 7 runs. The fit does not fully take up the last season's level. Before 2019 the sign was the other way, so there is nothing to adopt; it is the first thing to look at before totals are quoted.

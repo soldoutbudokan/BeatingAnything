@@ -171,3 +171,10 @@ The rebuilt designs had been simulated before 2019 on the matches of 2018 only (
   same ball model rates the men of the other leagues, and nobody has scored it on their winners. So the Big Bash, the Pakistan, Caribbean and Bangladesh leagues of April 2015 to 2026 are priced with the elevens known and the toss not, each match by the last IPL
   fit made before it. Half the edge is taken up for the IPL if the weight of the sides there is below one by two standard errors, and half the edge beats the whole with a 95% interval wholly below zero. If the weight there is near one,
   the IPL's is taken for chance or for the way its sides are made, and nothing is changed.
+
+## Round 6: the T20 captain and the two lead bowlers (declared 29 December, before the test)
+
+A reviewer measured the simulator giving a side's two men of most usual overs 0.27 ± 0.05 of an over an innings too few on the IPL of 2015 to 2018.
+Two candidates, each fitted season by season on what came before: (a) a term for being one of those two men, one a phase; (b) the captain's weights from
+the IPL alone. A candidate goes in only if the choices of 2015 to 2018 cost less by more than two standard errors, taken by match, **and** the
+one-step-ahead gap of the two men at least halves. If both pass, the one that costs least. Otherwise nothing changes. 2019 to 2026 is a second look.
