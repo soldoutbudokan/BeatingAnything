@@ -35,39 +35,54 @@ FX = pd.DataFrame([("99", "ipl", "Rajasthan Royals", "Punjab Kings", START), ("5
 
 @unittest.skipIf(pt is None, "model dependencies not installed")
 class PolyTrades(unittest.TestCase):
-    def test_reads_the_last_trade_before_the_real_start(self):
-        # listed four hours late: the 0.05 traded during the match must not be read
-        rows = [[at(-60), 0, 0.05, 100], [at(5), 0, 0.30, 10], [at(20), 1, 0.60, 30], [at(40), 0, 0.50, 10]]
+    def test_reads_the_latest_dollars_before_the_real_start(self):
+        # listed four hours late: the 0.05 traded during the match must not be read; the one-dollar 0.90 must not set the price
+        rows = [[at(-60), 0, 0.05, 1000], [at(5), 0, 0.30, 100], [at(12), 0, 0.90, 1 / 0.9], [at(20), 1, 0.60, 30], [at(40), 0, 0.50, 100]]
         p, t, u = pt.table([{"event": ipl(), "trades": {"ab": rows}}], FX, {})
         r = p.set_index("state").loc["post_toss"]
         self.assertEqual((r.match_id, r.start), ("99", START))
-        self.assertAlmostEqual(r.p_team1, 0.40)                          # 1 - 0.60, bought on the other side
-        self.assertAlmostEqual(r.p_vwap, (0.40 * 30 + 0.50 * 10) / 40)
-        self.assertEqual((r.n_hour, r.age_min, r.market_won), (2, 10.0, "Punjab Kings"))
-        self.assertAlmostEqual(r.usd, 0.60 * 30 + 0.50 * 10)
-        self.assertEqual(len(t), 3)                                      # the trade at five minutes is kept, the one in play is not
+        self.assertAlmostEqual(r.p_team1, (0.90 * 1 + 0.40 * 18 + 0.50 * 50) / 69)    # $1 + $18 (1 - 0.60) + $50: past $25 at the third
+        self.assertEqual((r.n_hour, r.age_min, r.after_toss, r.market_won), (3, 2.0, True, "Punjab Kings"))
+        self.assertAlmostEqual(r.usd, 69)
+        self.assertEqual(len(t), 4)                                      # the trade at five minutes is kept, the one in play is not
         self.assertEqual(len(u), 0)
 
-    def test_an_old_trade_is_not_a_price(self):
-        p, _, _ = pt.table([{"event": ipl(), "trades": {"ab": [[at(10 + pt.MAX_AGE + 1), 0, 0.5, 10]]}}], FX, {})
-        self.assertNotIn("post_toss", set(p.state))
-        self.assertIn("pre_news", set(p.state))
+    def test_trades_of_one_second_come_newest_first(self):
+        d = pt.leg_trades([[at(20), 0, 0.42, 100], [at(20), 0, 0.40, 100]], START)
+        self.assertAlmostEqual(pt.recent(d), 0.42)
+
+    def test_too_old_or_too_small_is_not_a_price(self):
+        for row, states in (([at(10 + pt.MAX_AGE + 1), 0, 0.5, 100], {"pre_news"}), ([at(200), 0, 0.5, 40], set())):
+            p, _, _ = pt.table([{"event": ipl(), "trades": {"ab": [row]}}], FX, {})
+            self.assertEqual(set(p.state), states)
 
     def test_three_way_test(self):
-        tr = {"a": [[at(30), 0, 0.45, 10]], "b": [[at(90), 1, 0.65, 10]], "draw": [[at(20), 0, 0.30, 10]]}
+        tr = {"a": [[at(30), 0, 0.46, 100]], "b": [[at(90), 1, 0.68, 100]], "draw": [[at(20), 0, 0.26, 100]]}
         p, _, _ = pt.table([{"event": test_event(), "trades": tr}], FX, {})
         r = p.set_index("state").loc["post_toss"]
         self.assertEqual((r.team1, r.team2, r.market_won), ("England", "India", "England"))
-        self.assertAlmostEqual(r.overround, 0.10)
+        self.assertAlmostEqual(r.overround, 0.04)
         self.assertAlmostEqual(r.p_team1 + r.p_team2 + r.p_draw, 1)
-        self.assertAlmostEqual(r.p_team2, 0.35 / 1.10)
-        self.assertEqual(r.age_min, 80.0)                                # the stalest leg
-        self.assertTrue(pd.isna(r.p_vwap))                               # one leg has no trade in the hour
-        del tr["draw"][0]
+        self.assertAlmostEqual(r.p_team2, 0.32 / 1.04)
+        self.assertEqual((r.age_min, r.after_toss), (80.0, False))       # the stalest leg
+        tr["draw"][0][2] = 0.36                                          # the three no longer fit together
         self.assertEqual(len(pt.table([{"event": test_event(), "trades": tr}], FX, {})[0]), 0)
 
+    def test_first_ball(self):
+        h = lambda x: START + pd.Timedelta(hours=x)
+        self.assertEqual(pt.first_ball(START, h(0.5)), START)            # listed at the toss
+        self.assertEqual(pt.first_ball(START, h(5)), h(5))               # listed hours early, or a day before a postponed match
+        self.assertEqual(pt.first_ball(h(4), START), START)              # listed late
+        self.assertEqual(pt.first_ball(START, pd.NaT), START)
+
+    def test_ipl_fixture_in_an_unnamed_group(self):
+        ev = {"id": "5", "date": "2025-05-21T14:00Z", "name": "Mumbai Indians v Delhi Capitals"}
+        one = lambda text: pt.fixtures([{"scores": [{"leagues": [{}], "events": [dict(ev, description=text)]}]}])
+        self.assertEqual(list(one("63rd Match (N), Indian Premier League at Mumbai").match_id), ["5"])
+        self.assertEqual(len(one("a friendly")), 0)
+
     def test_two_markets_on_one_match(self):
-        small, big = [[at(30), 0, 0.50, 1]], [[at(30), 0, 0.40, 500]]
+        small, big = [[at(30), 0, 0.50, 60]], [[at(30), 0, 0.40, 500]]
         p, _, _ = pt.table([{"event": ipl("1"), "trades": {"ab": big}}, {"event": ipl("2"), "trades": {"ab": small}}], FX, {})
         self.assertEqual(set(p.event), {"1"})
 

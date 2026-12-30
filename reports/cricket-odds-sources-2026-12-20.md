@@ -245,34 +245,37 @@ Asked for by the owner after Betfair's archive fell away (Betfair blocks Canada)
 older Tests.
 
 **Polymarket's trades.** `/v2/trades` lists every fill to the second for three years, where `/v2/prices-history` fades to three-hour
-buckets. `python -m models.intl.market.poly_trades fetch`, then `table`, writes `data/markets/poly_trades/`: 31,013 trades made before
-the first ball, and a price 24 hours, 3 hours and 10 minutes before it.
+buckets. `python -m models.intl.market.poly_trades fetch`, then `table`, writes `data/markets/poly_trades/`: 30,181 trades made before
+the first ball, and a price 24 hours, 3 hours and 10 minutes before it. A price is the mean of the latest trades that add up to $25.
 
-| | Matches with a price 10 minutes before | What is new |
-|---|---|---|
-| IPL 2025 | 71 of 74 | The tracked table had nine of them, three hours before the start, and none at the close |
-| ODIs | 92 | 16 the tracked table lacks, 12 of them Afghanistan's or not in Cricsheet. India's three in Sri Lanka (August 2024) are new |
-| Tests | 48 | Better prices, hardly more matches |
+| | Matches priced 10 minutes before | Of these, traded after the toss | What is new |
+|---|---|---|---|
+| IPL 2025 | 71 | 69 | The tracked table had nine, three hours before the start, and none at the close |
+| ODIs | 86 | 85 | Closer prices for matches already held. Two of India's ODIs in Sri Lanka (August 2024) are the only new ones a model can be scored on |
+| Tests | 37 | 25 | Two new Tests (Australia v India, January 2025; England v India, June 2025). Too little is traded for the rest |
 
 Checks:
 
-* **Winners.** Of 212 matches, Cricsheet holds 196. The market paid Cricsheet's winner in 192 and paid half each in the other four (a
-  tie and three no results).
+* **Winners.** Of the 197 matches with a price at any time, Cricsheet holds 183. The market paid Cricsheet's winner in 179 and paid half
+  each in the other four (a tie and three no results).
 * **Against the other sources,** ten minutes before the start (median gap to the median of the others). The bucketed history is what
   the tracked tables hold.
 
 | | Matches | From trades | From buckets |
 |---|---|---|---|
-| ODIs, all | 55 | 0.006 | 0.012 |
+| ODIs, all | 55 | 0.008 | 0.012 |
 | ODIs before September 2026 | 24 | 0.007 | 0.025 |
-| Tests, all | 32 | 0.016 | 0.015 |
-| Tests before September 2026 | 17 | 0.015 | 0.035 |
+| Tests, all | 25 | 0.013 | 0.015 |
+| Tests before September 2026 | 13 | 0.016 | 0.028 |
 
-* **IPL 2025 against the OddsPortal closing file:** median gap 0.010 on 63 matches, correlation 0.975. A day before the start the
-  gap is 0.023, and one price is plainly a stray trade (Delhi v Lucknow, 24 March, at 0.06): `usd` and `n_hour` say how thin each is.
+* **IPL 2025 against the OddsPortal closing file:** median gap 0.012 on 63 matches, correlation 0.978. A day before the start the IPL
+  market was too thin to use: 25 matches, correlation 0.52, and one price of 0.06 where the file closes at 0.53.
+* **A fresh review** recomputed the first version from the raw trades. It found no price from during play and no wrong match or side. It
+  did find prices set by one-dollar trades, and seven ODIs and an IPL match read hours early because Polymarket had listed the wrong
+  start. Both are fixed: the $25 rule, and ESPN's start in place of a listing more than an hour from it.
 
-Nothing has been scored against these prices yet. A test on them has to be declared first, and the ODI and Test ones are mostly matches the
-model has met at other sources.
+Nothing has been scored against these prices yet. A test on them has to be declared first, and the ODIs and Tests are mostly matches the
+models have already met at other sources.
 
 **What else was looked at**
 

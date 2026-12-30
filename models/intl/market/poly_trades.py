@@ -6,21 +6,25 @@
 
 Why: Polymarket's price history (/v2/prices-history, read by collect.py, odi.py and models/ipl/market) keeps five-minute
 buckets for about two months and three-hour or twelve-hour ones after that, so for older matches it has no price near the
-start. Its trade feed (/v2/trades) keeps every fill to the second for three years. The first cricket market is of November
-2023, so nothing had been lost by December 2026; the ODIs of August 2024 leave the feed in August 2027.
+start. Its trade feed (/v2/trades) keeps every fill to the second for three years. The earliest match here is an ODI of August
+2024, which leaves the feed in August 2027; the three Tests of 2022 in the sources report were already past it.
 
-What a row of prices.csv.gz is: one match at one state (STATES, the names of odi.py), from the last trade at or before it.
+What a row of prices.csv.gz is: one match at one state (STATES, the names of odi.py). A market's price there is the mean of
+its latest trades, weighted by dollars, going back until they add up to MIN_USD, so that a one-dollar trade does not set it.
   p_team1      the chance of `team1`, 1 - price where the trade was in the other side. In a two-sided market a tie, a no
                result or (one Test structure) a draw pays both sides half, as in odi.py
-  p_draw       Tests with three Yes/No markets only; then the three last prices are divided by their sum (`overround` + 1)
-  p_vwap       the same from the size-weighted mean of the hour up to the state; empty when nothing traded in it
-  age_min      minutes since the last trade; for a Test, since the stalest of the three. Older than MAX_AGE: no row
-  n_hour, usd  trades in that hour; dollars paid from the market's opening to the state
-A trade is at the bid or the offer, not between them, so a price is off by half a spread either way.
+  p_draw       Tests with three Yes/No markets only; then the three prices are divided by their sum (`overround` + 1), and
+               a sum further than MAX_SUM_GAP from 1 is three prices of different times, not a price: no row
+  age_min      minutes since the latest trade; for a Test, since that of the stalest of the three. Older than MAX_AGE: no row
+  after_toss   on post_toss rows, whether every market traded after the toss, 30 minutes before the start. Where it is False
+               the price is a pre-toss one
+  n_hour, usd  trades in the last hour; dollars paid from the market's opening to the state
+A trade is at the bid or the offer, not between them, so a price can be off by half a spread either way.
 
 A market is keyed to ESPN's fixture (its id is Cricsheet's) by the two sides and a start within a day, or takes the match
-the tracked Test and ODI tables already gave it. A state is read against the earlier of the market's start and ESPN's:
-Polymarket gives Rajasthan v Punjab of 18 May 2025 four hours late, and Kolkata v Hyderabad of 3 April 2025 three and a half.
+the tracked Test and ODI tables already gave it. `start` is ESPN's, or the market's own where that is up to TOSS_LISTED
+earlier (a listing at the toss) or ESPN has none. Polymarket's can be hours out: four late for Rajasthan v Punjab of 18 May
+2025, five early for Sri Lanka v England of January 2026, a day early for a postponed match.
 Two markets on one match: the one with more dollars before the start is kept.
 
 Trades are kept without the wallets that made them. Only those before the start are tracked (data/markets/poly_trades).
@@ -48,12 +52,16 @@ TRADES = "https://data-api.polymarket.com/v2/trades"
 RAW = c.ROOT / "data" / "raw" / "markets" / "poly_trades"
 OUT = c.ROOT / "data" / "markets" / "poly_trades"
 STATES = {"h24": timedelta(hours=-24), "pre_news": timedelta(hours=-3), "post_toss": timedelta(minutes=-10)}
-MAX_AGE = 360          # minutes: a last trade older than this is not a price
+MAX_AGE = 360          # minutes: when the latest trade is older than this there is no price
+MIN_USD = 25.0         # dollars of trades behind a market's price
+MAX_SUM_GAP = 0.05     # three Yes/No prices may sum to this much more or less than 1
+TOSS_BEFORE = timedelta(minutes=30)        # the toss before the start
+TOSS_LISTED = timedelta(minutes=60)        # a market's start this much before ESPN's is a listing at the toss
 WINDOW = timedelta(hours=24)       # between the market's start and ESPN's for one fixture
 IPL_2025 = ("2025-03-20", "2025-06-10")   # IPL 2026 has Pinnacle, Betfair and Kalshi (models/ipl/market)
 WORKERS = 4
 COLS = ["match_id", "fmt", "state", "event", "team1", "team2", "start", "market_start", "espn_start", "price_ts", "age_min",
-        "p_team1", "p_draw", "p_team2", "p_vwap", "overround", "n_hour", "usd", "market_won"]
+        "after_toss", "p_team1", "p_draw", "p_team2", "overround", "n_hour", "usd", "market_won"]
 
 
 # %% which markets
@@ -166,9 +174,10 @@ def fixtures(payloads):
             if ab:
                 rows.append((mid, fmt, *ab, pd.Timestamp(when)))
         for s in payload.get("scores") or []:
-            if (s.get("leagues") or [{}])[0].get("name") != "Indian Premier League":
-                continue
+            named = (s.get("leagues") or [{}])[0].get("name") == "Indian Premier League"
             for ev in s.get("events", []):
+                if not named and "Indian Premier League" not in (ev.get("description") or ""):
+                    continue
                 ab = team_in(ev.get("name") or "")
                 if ev.get("id") and ev.get("date") and len(ab) == 2:
                     rows.append((str(ev["id"]), "ipl", *ab, pd.Timestamp(ev["date"])))
@@ -176,7 +185,7 @@ def fixtures(payloads):
 
 
 def with_cricsheet(fx, m):
-    """`fx` and the IPL 2025 matches of Cricsheet's table `m` (closing_file.matches) that ESPN's panels leave out. Cricsheet has
+    """`fx` and the IPL 2025 matches of Cricsheet's table `m` (closing_file.matches) that ESPN's panels lack. Cricsheet has
     the day, not the hour, so `start` is noon and `day_only` tells table() to keep the market's own start."""
     m = m[pd.to_datetime(m["date"]).between(*IPL_2025) & ~m["match_id"].astype(str).isin(fx["match_id"])]
     add = pd.DataFrame(dict(match_id=m["match_id"].astype(str), fmt="ipl", a=[franchise(x) for x in m["team1"]],
@@ -188,38 +197,50 @@ def with_cricsheet(fx, m):
 # %% trades -> prices
 
 
+def first_ball(listed, espn):
+    """The time to treat as the first ball, from the market's start and ESPN's (NaT if none)."""
+    return listed if pd.isna(espn) or timedelta(0) <= espn - listed <= TOSS_LISTED else espn
+
+
 def leg_trades(rows, start):
-    """One market's fills before `start` as ts, price of its first outcome, size, dollars; oldest first."""
-    d = pd.DataFrame(rows, columns=["t", "outcome", "paid", "size"])
+    """One market's fills before `start` as ts, price of its first outcome, size, dollars; oldest first. `rows` come newest
+    first, and several can share a second."""
+    d = pd.DataFrame(rows[::-1], columns=["t", "outcome", "paid", "size"])
     d["ts"] = pd.to_datetime(d["t"], unit="s", utc=True)
     d = d[(d["ts"] < start) & (d["paid"] > 0) & (d["paid"] < 1)].sort_values("ts", kind="stable")
     return d.assign(price=np.where(d["outcome"] == 0, d["paid"], 1 - d["paid"]), usd=d["paid"] * d["size"])[["ts", "price", "size", "usd"]]
 
 
-def read(legs, when):
-    """The market at `when` from {leg: leg_trades}: last trade and the hour's size-weighted mean per leg, or None if a leg
-    has no trade within MAX_AGE."""
-    last, hour, age, ts, n, usd = {}, {}, 0.0, None, 0, 0.0
+def recent(d):
+    """Dollar-weighted mean price of the latest trades of `d` that add up to MIN_USD; None if all of them do not."""
+    back = d.iloc[::-1]
+    total = back["usd"].cumsum().to_numpy()
+    if not len(d) or total[-1] < MIN_USD:
+        return None
+    n = int(np.argmax(total >= MIN_USD)) + 1
+    return float(np.average(back["price"].iloc[:n], weights=back["usd"].iloc[:n]))
+
+
+def read(legs, when, toss):
+    """The market at `when` from {leg: leg_trades}, or None if a leg has no price there."""
+    px, last, n, usd = {}, [], 0, 0.0
     for k, d in legs.items():
         d = d[d["ts"] <= when]
-        if not len(d):
+        px[k] = recent(d[d["ts"] >= when - timedelta(minutes=MAX_AGE)])
+        if px[k] is None:
             return None
-        a = (when - d["ts"].iloc[-1]).total_seconds() / 60
-        if a > MAX_AGE:
-            return None
-        if ts is None or d["ts"].iloc[-1] < ts:
-            ts, age = d["ts"].iloc[-1], a
-        h = d[d["ts"] > when - timedelta(hours=1)]
-        last[k] = float(d["price"].iloc[-1])
-        hour[k] = float(np.average(h["price"], weights=h["size"])) if len(h) else np.nan
-        n, usd = n + len(h), usd + d["usd"].sum()
+        last.append(d["ts"].iloc[-1])
+        n, usd = n + int((d["ts"] > when - timedelta(hours=1)).sum()), usd + d["usd"].sum()
     if "ab" in legs:
-        out = dict(p_team1=last["ab"], p_team2=1 - last["ab"], p_draw=np.nan, p_vwap=hour["ab"], overround=0.0)
+        out = dict(p_team1=px["ab"], p_team2=1 - px["ab"], p_draw=np.nan, overround=0.0)
     else:
-        s = sum(last.values())
-        out = dict(p_team1=last["a"] / s, p_team2=last["b"] / s, p_draw=last["draw"] / s, p_vwap=hour["a"] / sum(hour.values()),
-                   overround=s - 1)
-    return dict(out, price_ts=ts, age_min=round(age, 1), n_hour=n, usd=round(usd, 2))
+        s = sum(px.values())
+        if abs(s - 1) > MAX_SUM_GAP:
+            return None
+        out = dict(p_team1=px["a"] / s, p_team2=px["b"] / s, p_draw=px["draw"] / s, overround=s - 1)
+    ts = min(last)
+    return dict(out, price_ts=ts, age_min=round((when - ts).total_seconds() / 60, 1), after_toss=bool(ts >= toss), n_hour=n,
+                usd=round(usd, 2))
 
 
 def winner(a, b, legs):
@@ -267,20 +288,21 @@ def table(records, fx, known, espn=None):
             unmatched.append((ev["id"], fmt, a, b, listed, ev["title"]))
             continue
         first = espn.get(mid, pd.NaT) if pd.isna(first) else first
-        start = listed if pd.isna(first) else min(listed, first)
+        start = first_ball(listed, first)
         d = {k: leg_trades(rec["trades"][k], start) for k in legs}
         for k, x in d.items():
             if len(x):
                 kept.append(x.assign(match_id=mid, event=ev["id"], leg=k))
         for state, off in STATES.items():
-            q = read(d, start + off)
+            q = read(d, start + off, start - TOSS_BEFORE)
             if q:
                 rows.append(dict(q, match_id=mid, fmt=fmt, state=state, event=ev["id"], team1=a, team2=b, start=start,
                                  market_start=listed, espn_start=first, market_won=winner(a, b, legs)))
     p = pd.DataFrame(rows, columns=COLS)
     top = p.groupby(["match_id", "event"])["usd"].max().reset_index().sort_values("usd").drop_duplicates("match_id", keep="last")
     p = p[p["event"].isin(top["event"])].sort_values(["start", "match_id", "state"]).reset_index(drop=True)
-    t = pd.concat(kept, ignore_index=True)[["match_id", "event", "leg", "ts", "price", "size"]] if kept else pd.DataFrame()
+    t = pd.concat(kept, ignore_index=True)[["match_id", "event", "leg", "ts", "price", "size"]] if kept else pd.DataFrame(columns=["event"])
+    t = t[t["event"].isin(p["event"])].reset_index(drop=True)
     return p, t, pd.DataFrame(unmatched, columns=["event", "fmt", "a", "b", "start", "title"])
 
 
@@ -297,6 +319,7 @@ def build():
     u.to_csv(OUT / "unmatched.csv", index=False)
     print(f"{len(p)} rows, {p['match_id'].nunique()} matches, {len(t)} trades, {len(u)} markets with no fixture")
     print(p.groupby(["fmt", "state"])["match_id"].nunique().unstack().to_string())
+    print("after the toss:", p[(p["state"] == "post_toss") & p["after_toss"]].groupby("fmt").size().to_dict())
 
 
 # %% against the other sources
