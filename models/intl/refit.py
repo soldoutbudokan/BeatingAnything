@@ -10,6 +10,7 @@ printed and the run fails. --check only says which formats are due. --force goes
 import json
 import os
 import sys
+import traceback
 import urllib.error
 
 import numpy as np
@@ -144,5 +145,23 @@ def main(argv):
         raise SystemExit("not published: " + "; ".join(f"{k}: {x}" for k, v in bad.items() for x in v))
 
 
+def leave(run, *args):
+    """Run it and end the process there and then with its exit code. The first scheduled run had done its work when a thread of one of the compiled
+    libraries, still going while Python shut down, aborted it (exit code 134), and the job failed."""
+    code = 0
+    try:
+        run(*args)
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else int(e.code is not None)
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+    except BaseException:
+        traceback.print_exc()
+        code = 1
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    leave(main, sys.argv[1:])

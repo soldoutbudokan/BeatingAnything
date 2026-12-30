@@ -1,5 +1,7 @@
 """The weekly refit: when it is due, and what keeps a new build from being published."""
 # %% imports
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,6 +109,19 @@ class PutBack(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in d.iterdir()), ["a.json", "sub"])
             self.assertEqual((d / "a.json").read_text(), "old")
             self.assertLess((d / "a.json").stat().st_mtime, 1)           # and the next build makes them again
+
+
+class Leave(unittest.TestCase):
+    def run_(self, body):
+        code = f"import atexit\nfrom models.intl.refit import leave\natexit.register(lambda: print('shut down'))\ndef run(x):\n    print('worked', x)\n    {body}\nleave(run, 7)"
+        return subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=Path(refit.__file__).parents[2], capture_output=True, text=True)
+
+    def test_the_process_ends_with_the_run(self):       # and not in Python's shutdown, where a library's thread aborted the first scheduled run
+        for body, code, err in (("pass", 0, ""), ("raise SystemExit", 0, ""), ("raise SystemExit(3)", 3, ""),
+                                ("raise SystemExit('not published: x')", 1, "not published: x"), ("raise ValueError('bad')", 1, "ValueError: bad")):
+            r = self.run_(body)
+            self.assertEqual((r.returncode, r.stdout), (code, "worked 7\n"), body)
+            self.assertIn(err, r.stderr)
 
 
 if __name__ == "__main__":
