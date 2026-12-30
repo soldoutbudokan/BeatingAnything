@@ -44,12 +44,13 @@ class PolyTrades(unittest.TestCase):
         self.assertAlmostEqual(r.p_team1, (0.90 * 1 + 0.40 * 18 + 0.50 * 50) / 69)    # $1 + $18 (1 - 0.60) + $50: past $25 at the third
         self.assertEqual((r.n_hour, r.age_min, r.after_toss, r.market_won), (3, 2.0, True, "Punjab Kings"))
         self.assertAlmostEqual(r.usd, 69)
+        self.assertEqual(r.oldest_min, 30.0)                             # the $50 were traded before the toss
         self.assertEqual(len(t), 4)                                      # the trade at five minutes is kept, the one in play is not
         self.assertEqual(len(u), 0)
 
     def test_trades_of_one_second_come_newest_first(self):
         d = pt.leg_trades([[at(20), 0, 0.42, 100], [at(20), 0, 0.40, 100]], START)
-        self.assertAlmostEqual(pt.recent(d), 0.42)
+        self.assertAlmostEqual(pt.recent(d)[0], 0.42)
 
     def test_too_old_or_too_small_is_not_a_price(self):
         for row, states in (([at(10 + pt.MAX_AGE + 1), 0, 0.5, 100], {"pre_news"}), ([at(200), 0, 0.5, 40], set())):

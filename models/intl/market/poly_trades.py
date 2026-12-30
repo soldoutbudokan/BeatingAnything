@@ -18,6 +18,8 @@ its latest trades, weighted by dollars, going back until they add up to MIN_USD,
   age_min      minutes since the latest trade; for a Test, since that of the stalest of the three. Older than MAX_AGE: no row
   after_toss   on post_toss rows, whether every market traded after the toss, 30 minutes before the start. Where it is False
                the price is a pre-toss one
+  oldest_min   minutes since the oldest trade the price is made of. On a post_toss row above 20, some of its dollars are from
+               before the toss even where after_toss is True
   n_hour, usd  trades in the last hour; dollars paid from the market's opening to the state
 A trade is at the bid or the offer, not between them, so a price can be off by half a spread either way.
 
@@ -61,7 +63,7 @@ WINDOW = timedelta(hours=24)       # between the market's start and ESPN's for o
 IPL_2025 = ("2025-03-20", "2025-06-10")   # IPL 2026 has Pinnacle, Betfair and Kalshi (models/ipl/market)
 WORKERS = 4
 COLS = ["match_id", "fmt", "state", "event", "team1", "team2", "start", "market_start", "espn_start", "price_ts", "age_min",
-        "after_toss", "p_team1", "p_draw", "p_team2", "overround", "n_hour", "usd", "market_won"]
+        "oldest_min", "after_toss", "p_team1", "p_draw", "p_team2", "overround", "n_hour", "usd", "market_won"]
 
 
 # %% which markets
@@ -212,23 +214,26 @@ def leg_trades(rows, start):
 
 
 def recent(d):
-    """Dollar-weighted mean price of the latest trades of `d` that add up to MIN_USD; None if all of them do not."""
+    """(dollar-weighted mean price, time of the oldest) of the latest trades of `d` that add up to MIN_USD; None if all of them
+    do not."""
     back = d.iloc[::-1]
     total = back["usd"].cumsum().to_numpy()
     if not len(d) or total[-1] < MIN_USD:
         return None
     n = int(np.argmax(total >= MIN_USD)) + 1
-    return float(np.average(back["price"].iloc[:n], weights=back["usd"].iloc[:n]))
+    return float(np.average(back["price"].iloc[:n], weights=back["usd"].iloc[:n])), back["ts"].iloc[n - 1]
 
 
 def read(legs, when, toss):
     """The market at `when` from {leg: leg_trades}, or None if a leg has no price there."""
-    px, last, n, usd = {}, [], 0, 0.0
+    px, last, first, n, usd = {}, [], [], 0, 0.0
     for k, d in legs.items():
         d = d[d["ts"] <= when]
-        px[k] = recent(d[d["ts"] >= when - timedelta(minutes=MAX_AGE)])
-        if px[k] is None:
+        got = recent(d[d["ts"] >= when - timedelta(minutes=MAX_AGE)])
+        if got is None:
             return None
+        px[k] = got[0]
+        first.append(got[1])
         last.append(d["ts"].iloc[-1])
         n, usd = n + int((d["ts"] > when - timedelta(hours=1)).sum()), usd + d["usd"].sum()
     if "ab" in legs:
@@ -239,7 +244,8 @@ def read(legs, when, toss):
             return None
         out = dict(p_team1=px["a"] / s, p_team2=px["b"] / s, p_draw=px["draw"] / s, overround=s - 1)
     ts = min(last)
-    return dict(out, price_ts=ts, age_min=round((when - ts).total_seconds() / 60, 1), after_toss=bool(ts >= toss), n_hour=n,
+    return dict(out, price_ts=ts, age_min=round((when - ts).total_seconds() / 60, 1),
+                oldest_min=round((when - min(first)).total_seconds() / 60, 1), after_toss=bool(ts >= toss), n_hour=n,
                 usd=round(usd, 2))
 
 
