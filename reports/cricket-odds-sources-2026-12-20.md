@@ -4,6 +4,10 @@ December 20, 2026. A search for match-result odds for Tests, ODIs and the IPL, w
 captured, and what was wrong with prices already in hand. Model results are in
 [cricket-test-books-2026-12-20.md](cricket-test-books-2026-12-20.md).
 
+> **Added 30 December.** Polymarket's trade records give back what its price history had lost, including the detail of IPL 2025, so
+> "lost for good" below is wrong. No free source of Test odds from before 2025 turned up. See
+> [the second search](#30-december-a-second-search) at the end.
+
 ## Summary
 
 * **Before today** the repo priced 45 Tests at four sources (Kalshi, Polymarket, Pinnacle, Betfair), all from
@@ -234,3 +238,53 @@ not refitted between matches.
    either side, against 0.057 on the 34 priced now; on 526 ODIs the model's would be about 0.016, against 0.05. The
    dates and prices here are from search results for the provider's own pages, which this environment cannot open;
    check them before paying. The collector is not written: it needs the key and `api.the-odds-api.com` allowed.
+
+## 30 December: a second search
+
+Asked for by the owner after Betfair's archive fell away (Betfair blocks Canada). One new free source for prices, none for
+older Tests.
+
+**Polymarket's trades.** `/v2/trades` lists every fill to the second for three years, where `/v2/prices-history` fades to three-hour
+buckets. `python -m models.intl.market.poly_trades fetch`, then `table`, writes `data/markets/poly_trades/`: 31,013 trades made before
+the first ball, and a price 24 hours, 3 hours and 10 minutes before it.
+
+| | Matches with a price 10 minutes before | What is new |
+|---|---|---|
+| IPL 2025 | 71 of 74 | The tracked table had nine of them, three hours before the start, and none at the close |
+| ODIs | 92 | 16 the tracked table lacks, 12 of them Afghanistan's or not in Cricsheet. India's three in Sri Lanka (August 2024) are new |
+| Tests | 48 | Better prices, hardly more matches |
+
+Checks:
+
+* **Winners.** Of 212 matches, Cricsheet holds 196. The market paid Cricsheet's winner in 192 and paid half each in the other four (a
+  tie and three no results).
+* **Against the other sources,** ten minutes before the start (median gap to the median of the others). The bucketed history is what
+  the tracked tables hold.
+
+| | Matches | From trades | From buckets |
+|---|---|---|---|
+| ODIs, all | 55 | 0.006 | 0.012 |
+| ODIs before September 2026 | 24 | 0.007 | 0.025 |
+| Tests, all | 32 | 0.016 | 0.015 |
+| Tests before September 2026 | 17 | 0.015 | 0.035 |
+
+* **IPL 2025 against the OddsPortal closing file:** median gap 0.010 on 63 matches, correlation 0.975. A day before the start the
+  gap is 0.023, and one price is plainly a stray trade (Delhi v Lucknow, 24 March, at 0.06): `usd` and `n_hour` say how thin each is.
+
+Nothing has been scored against these prices yet. A test on them has to be declared first, and the ODI and Test ones are mostly matches the
+model has met at other sources.
+
+**What else was looked at**
+
+| Source | What it holds | Verdict |
+|---|---|---|
+| Newspaper previews (Racing Post, Sporting Life, Before You Bet) | A Test's three prices sometimes appear in the text | Eight read: one gave all three. Too few, and the ones that quote a price are not a random sample |
+| [Raw Sports Vault](https://rawsportsvault.com/cricket/packages) | "Opening and closing lines from 20+ bookmakers", 2018-2026, T20, ODI and Test, $99 once | No company named, no source given, no count of Tests. Not to be bought before its free ten-row sample is checked |
+| [BettingIsCool](https://api.bettingiscool.com/) | Pinnacle, cricket match odds, January 2021 to June 2025 | €99 a month. Sharper than an average, dearer than The Odds API |
+| [The Odds API](https://the-odds-api.com/historical-odds-data/) | Its own coverage table confirms Tests from 6 June 2020, ODIs from 6 July 2020, IPL from 18 September 2020 | Paid. Its free plan can list which old matches it holds. Still the cheapest route I trust to older Tests |
+| [Odds-API.io](https://odds-api.io/historical-odds-api) | Closing odds from December 2025, 413 cricket leagues | New free keys are paused, and it starts after what is needed |
+| [Betfair's data scientists](https://betfair-datascientists.github.io/data/dataListing/) | Free files for the men's and women's Big Bash from 2020 | No Tests, ODIs or IPL |
+| [Decimal Data Group](https://www.decimaldatagroup.com/historical) | Ball-by-ball prices, several formats | Price on request |
+| Melbourne "Datathon" set | All Betfair bets on the 2015 World Cup | Never made public |
+| An ODI project on GitHub (`shaon842`) | Says it uses 1,192 priced ODIs | The odds are not in the repository and their source is not named |
+| Wayback Machine | | Answers 429 (too many requests) |
