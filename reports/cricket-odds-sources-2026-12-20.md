@@ -291,3 +291,4 @@ models have already met at other sources.
 | Melbourne "Datathon" set | All Betfair bets on the 2015 World Cup | Never made public |
 | An ODI project on GitHub (`shaon842`) | Says it uses 1,192 priced ODIs | The odds are not in the repository and their source is not named |
 | Wayback Machine | | Answers 429 (too many requests) |
+| SX Bet (`api.sx.bet`) | A betting exchange. It lists leagues for Tests, the IPL and World Cups | Markets open now can be read. The path its own client uses for past trades answers 404, so no history |
